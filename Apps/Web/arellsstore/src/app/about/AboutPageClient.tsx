@@ -70,7 +70,7 @@ const AboutPageClient = () => {
                         <p className="about-text about-text--mid about-genre-text about-genre-lead">A new non-fiction genre</p>
                         <span className="about-phase-title-rule" aria-hidden="true" />
                         <p className="about-text about-text--mid about-genre-text">
-                          <strong>Reality-Integration</strong>
+                          <strong>Reality Integration</strong>
                         </p>
                         <span className="about-phase-title-rule" aria-hidden="true" />
                         <p className="about-text about-text--mid about-genre-text about-genre-body">
