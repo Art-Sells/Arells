@@ -74,11 +74,11 @@ export default function Rules() {
             <h2 className={styles.sectionTitle}>Autonomous Protections</h2>
             
             <p className={styles.paragraph}>
-              Humans don&apos;t control the environment, alter the system, or introduce volatility, so panic doesn&apos;t affect others.
+              Vavity removes human psychology from financial systems.
             </p>
             
             <p className={styles.paragraph}>
-              Once inside, the system protects humans from their own worst instincts by removing:
+              The system protects humans by removing:
             </p>
             
             <ul className={styles.bulletList}>
@@ -96,18 +96,6 @@ export default function Rules() {
           </section>
           
           <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Anchored Upward Limit</h2>
-            
-            <p className={styles.paragraph}>prevents:</p>
-            
-            <ul className={styles.bulletList}>
-              <li>price hyperinflation</li>
-              <li>runaway psychological valuation</li>
-              <li>unbounded optimism or mania</li>
-            </ul>
-          </section>
-          
-          <section className={styles.section}>
             <h2 className={styles.sectionTitle}>Self-Limiting</h2>
             
             <ul className={styles.bulletList}>
@@ -121,12 +109,11 @@ export default function Rules() {
             <h2 className={`${styles.sectionTitle} ${styles.longTitle}`}>Why Previous Bear Market Obfuscating Financial Architectures Failed</h2>
             
             <p className={styles.paragraph}>
-              Every failed monetary invention created to eliminate (or limit) investment losses was human and gravity dependent:
+              Every failed monetary invention created to eliminate (or limit) investment losses was human dependent:
             </p>
             
             <ul className={styles.bulletList}>
               <li>human trust → issuance → risk</li>
-              <li>gravity → falling → loss as default</li>
             </ul>
             
             <p className={styles.paragraph}>Vavity is:</p>
