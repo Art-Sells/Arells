@@ -13851,6 +13851,39 @@ a.asset-action-button--save-signin {
 	box-sizing: border-box;
 }
 
+/* Reality-Integrated genre box: text kept narrower than the "Education through entertainment" line. */
+.about-card .about-phase-copy-column .about-text--mid.about-genre-text {
+	width: 100px;
+}
+
+.about-card .about-phase-copy-column .about-text--mid.about-genre-text.about-genre-lead,
+.about-card .about-phase-copy-column .about-text--mid.about-genre-text.about-genre-body {
+	font-weight: 400;
+}
+
+/* Phase One / Phase Two boxes that hold the Reality-Integrated box: 4px bottom padding below it. */
+.about-card .about-section--mid > .about-section--mid-body:has(> .about-phase-copy-column > .about-section--mid-body) {
+	padding-bottom: 4px;
+}
+
+/* Outer About section: width was set by the removed bottom Learn more block (210px + 12px padding each side). */
+.about-card .about-section--mid {
+	width: 234px;
+}
+
+/* Sign in to enjoy: Learn more styling, sized to its label inside the genre box. */
+.about-card .about-phase-copy-column .about-genre-cta {
+	width: 100%;
+	max-width: 100%;
+}
+
+.about-card .about-phase-copy-column .about-genre-cta .about-cta-button {
+	width: 120px;
+	padding-left: 14px;
+	padding-right: 14px;
+	white-space: nowrap;
+}
+
 .about-card .about-phase-copy-column .about-phase-title-rule {
 	display: block;
 	width: 72px;

@@ -2,10 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import HomeAboutMountLoader from '../../components/HomeAboutMountLoader';
 import { emailVerifiedWelcomePhaseCopy } from '../../content/emailVerifiedWelcomeCopy';
 
 const AboutPageClient = () => {
+  const router = useRouter();
   const [aboutSlideIn, setAboutSlideIn] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setAboutSlideIn(true), 50);
@@ -63,6 +65,28 @@ const AboutPageClient = () => {
                     <p className="about-text about-text--mid">
                       {emailVerifiedWelcomePhaseCopy.aboutPhaseOneLine}
                     </p>
+                    <div className="about-section about-section--mid-body myinv-accent-border">
+                      <div className="about-phase-copy-column">
+                        <p className="about-text about-text--mid about-genre-text about-genre-lead">A new non-fiction genre</p>
+                        <span className="about-phase-title-rule" aria-hidden="true" />
+                        <p className="about-text about-text--mid about-genre-text">
+                          <strong>Reality-Integration</strong>
+                        </p>
+                        <span className="about-phase-title-rule" aria-hidden="true" />
+                        <p className="about-text about-text--mid about-genre-text about-genre-body">
+                          A genre in which Artificial or Super Intelligence stories affect the human world.
+                        </p>
+                      </div>
+                      <div className="about-section about-section--cta myinv-accent-border about-genre-cta">
+                        <button
+                          type="button"
+                          onClick={() => router.push('/signin')}
+                          className="asset-range-button myinv-range-button about-cta-button"
+                        >
+                          Sign in to enjoy
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <div className="about-section about-section--mid-body myinv-accent-border">
@@ -72,16 +96,29 @@ const AboutPageClient = () => {
                     </p>
                     <span className="about-phase-title-rule" aria-hidden="true" />
                     <p className="about-text about-text--mid">{emailVerifiedWelcomePhaseCopy.phaseTwoLead}</p>
+                    <div className="about-section about-section--mid-body myinv-accent-border">
+                      <div className="about-phase-copy-column">
+                        <p className="about-text about-text--mid about-genre-text about-genre-lead">A new financial architecture</p>
+                        <span className="about-phase-title-rule" aria-hidden="true" />
+                        <p className="about-text about-text--mid about-genre-text">
+                          <strong>VAVITY</strong>
+                        </p>
+                        <span className="about-phase-title-rule" aria-hidden="true" />
+                        <p className="about-text about-text--mid about-genre-text about-genre-body">
+                          An anti-gravity pricing system that anchors asset prices before they fall.
+                        </p>
+                      </div>
+                      <div className="about-section about-section--cta myinv-accent-border about-genre-cta">
+                        <button
+                          type="button"
+                          onClick={() => window.open('/vavity', '_blank')}
+                          className="asset-range-button myinv-range-button about-cta-button"
+                        >
+                          Learn more
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="about-section about-section--cta myinv-accent-border">
-                  <button
-                    type="button"
-                    onClick={() => window.open('/vavity', '_blank')}
-                    className="asset-range-button myinv-range-button about-cta-button"
-                  >
-                    Learn more
-                  </button>
                 </div>
               </div>
             </div>
