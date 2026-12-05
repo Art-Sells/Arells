@@ -49,7 +49,8 @@ function PostCard({ entry }: { entry: AgentPreviewPost }) {
           <div className={styles.identity}>
             <h2>{entry.name}</h2>
             <p className={gained ? styles.gain : styles.loss}>
-              {gained ? 'Gained: +' : 'Lost: −'}{Math.abs(entry.change).toFixed(1)}%
+              <span className={styles.performanceLabel}>{gained ? 'Gained:' : 'Lost:'}</span>{' '}
+              {gained ? '+' : '−'}{Math.abs(entry.change).toFixed(1)}%
             </p>
           </div>
           <span className={styles.age}>{entry.age}</span>

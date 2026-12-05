@@ -11829,6 +11829,14 @@ a.growth-metrics-about-button:focus-visible {
 	box-sizing: border-box;
 }
 
+.metrics-waitlist {
+	text-align: center;
+}
+
+.metrics-waitlist-panel:not([hidden]) {
+	margin-top: 10px;
+}
+
 @media (max-width: 750px) {
 	/* Match asset page main column / header panel width (see .asset-header-panel 340px, .myinv-shell min(340px, …)). */
 	.growth-metrics-card-wrap {

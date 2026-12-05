@@ -4,6 +4,7 @@ import Link from 'next/link';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import GrowthMetricsPanel from '../../components/Metrics/GrowthMetricsPanel';
 import MetricsPageActivityPanel from '../../components/Metrics/MetricsPageActivityPanel';
+import MetricsWaitlistPanel from '../../components/Metrics/MetricsWaitlistPanel';
 
 export default function MetricsPageClient() {
   const [slideIn, setSlideIn] = useState(false);
@@ -100,6 +101,7 @@ export default function MetricsPageClient() {
             <div ref={growthMetricsCardInnerRef} className="growth-metrics-card-inner">
               <div className="growth-metrics-card-content">
                 <div className="growth-metrics-panels">
+                  <MetricsWaitlistPanel />
                   <GrowthMetricsPanel />
                   <MetricsPageActivityPanel />
                 </div>

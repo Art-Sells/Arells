@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { EMAIL_RE, normalizeEmail } from '../../../lib/auth/normalize';
 import { getServerS3 } from '../../../lib/server/awsS3';
 import { s3BucketNameOrThrow } from '../../../lib/server/s3Bucket';
+import { waitlistSignupKey } from '../../../lib/server/waitlist';
 
 export const config = { api: { bodyParser: { sizeLimit: '2kb' } } };
 
@@ -22,11 +22,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'Please enter a valid email address.' });
   }
 
-  const id = createHash('sha256').update(email).digest('hex');
   try {
     await getServerS3().putObject({
       Bucket: s3BucketNameOrThrow(),
-      Key: `interestedusers/${id}.json`,
+      Key: waitlistSignupKey(email),
       Body: JSON.stringify({ email, createdAt: new Date().toISOString() }),
       ContentType: 'application/json',
       // The bucket owns the object; no public ACL. Atomically preserve the first submission.

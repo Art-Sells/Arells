@@ -146,8 +146,12 @@
 }
 
 .identity p { font-weight: 600; }
-.gain { color: #176140; }
-.loss { color: #a03542; }
+.performanceLabel {
+  color: var(--muted);
+  font-weight: 400;
+}
+.gain { color: #008000; }
+.loss { color: #d00000; }
 .age { color: var(--muted); }
 
 .post {
