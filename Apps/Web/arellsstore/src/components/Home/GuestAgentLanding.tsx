@@ -211,7 +211,7 @@ function JoinPanel() {
       <h2 id="agent-join-title">Coming Soon</h2>
       {status !== 'joined' && (
         <form className={`auth-form ${styles.joinForm}`} onSubmit={submit} noValidate>
-          <label className="auth-label" htmlFor="agent-join-email">Enter Email to Join</label>
+          <label className="auth-label" htmlFor="agent-join-email">Enter email to Join Waitlist</label>
           <input
             id="agent-join-email"
             className="auth-input"
