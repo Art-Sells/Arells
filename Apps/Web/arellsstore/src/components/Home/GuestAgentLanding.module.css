@@ -163,21 +163,16 @@
 .engagement {
   display: flex;
   align-items: center;
-  gap: 1rem;
   margin-bottom: 0.625rem;
   color: var(--muted);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
-.engagement span,
 .threadToggle {
   display: inline-flex;
   align-items: center;
   gap: 0.3125rem;
-}
-
-.threadToggle {
   min-height: 1.5rem;
   margin-block: -0.21875rem;
   margin-inline-start: -0.25rem;
@@ -191,8 +186,12 @@
   cursor: pointer;
 }
 
-.threadToggle:is(:hover, [aria-expanded='true']) {
+.threadToggle:enabled:is(:hover, [aria-expanded='true']) {
   background: color-mix(in srgb, var(--myinv-accent-color) 12%, transparent);
+}
+
+.threadToggle:disabled {
+  cursor: default;
 }
 
 .threadToggle:focus-visible {
@@ -211,6 +210,26 @@
   stroke-linejoin: round;
 }
 
+.replies {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nestedReplies {
+  margin-block-start: 0.625rem;
+  margin-inline-start: 0.875rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 1px solid var(--line);
+}
+
+.nestedReplies .reply {
+  border-top: 0;
+  padding-top: 0;
+}
+
 .reply {
   display: flex;
   align-items: flex-start;
@@ -224,11 +243,6 @@
 .reply p {
   margin: 0.125rem 0 0;
   color: var(--muted);
-}
-
-.threadReplies:not([hidden]),
-.reply + .reply {
-  margin-top: 0.625rem;
 }
 
 .joinPanel {

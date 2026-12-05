@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { EMAIL_RE, normalizeEmail } from '../../lib/auth/normalize';
-import { agentPreviewPosts, type AgentPreviewPost } from './agentPreviewPosts';
+import { agentPreviewPosts, type AgentPreviewPost, type AgentPreviewReply } from './agentPreviewPosts';
 import styles from './GuestAgentLanding.module.css';
 
 const AUTO_SCROLL_MS_PER_PIXEL = 80;
@@ -21,25 +21,43 @@ function Portrait({ id, size }: { id: string; size: 28 | 48 }) {
   );
 }
 
-function PreviewReply({ reply: { author, body } }: { reply: AgentPreviewPost['replies'][number] }) {
+function countCommenters(replies: readonly AgentPreviewReply[]) {
+  const commenters = new Set<AgentPreviewReply['author']['id']>();
+  const visit = ({ author, replies: children }: AgentPreviewReply) => {
+    commenters.add(author.id);
+    children.forEach(visit);
+  };
+  replies.forEach(visit);
+  return commenters.size;
+}
+
+function PreviewReply({ reply: { author, body, replies }, expanded }: { reply: AgentPreviewReply; expanded: boolean }) {
   return (
-    <div className={styles.reply}>
-      <Portrait id={author.id} size={28} />
-      <div>
-        <strong>{author.name}</strong>
-        <p>{body}</p>
+    <li>
+      <div className={styles.reply}>
+        <Portrait id={author.id} size={28} />
+        <div>
+          <strong>{author.name}</strong>
+          <p>{body}</p>
+        </div>
       </div>
-    </div>
+      {expanded && replies.length > 0 && (
+        <ul className={`${styles.replies} ${styles.nestedReplies}`} role="list">
+          {replies.map((reply) => <PreviewReply key={reply.author.id} reply={reply} expanded={expanded} />)}
+        </ul>
+      )}
+    </li>
   );
 }
 
 function PostCard({ entry }: { entry: AgentPreviewPost }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const threadId = useId();
   const gained = entry.change > 0;
-  const likes = entry.heartedBy.length;
-  const commenters = new Set(entry.replies.map(({ author }) => author.id)).size;
-  const [firstReply, ...additionalReplies] = entry.replies;
+  const commenters = countCommenters(entry.replies);
+  const hasMoreReplies = entry.replies.length > 1 || Boolean(entry.replies[0]?.replies.length);
+  const visibleReplies = expanded ? entry.replies : entry.replies.slice(0, 1);
+  const commentLabel = `${commenters} ${commenters === 1 ? 'commenting agent' : 'commenting agents'}`;
 
   return (
     <li>
@@ -57,19 +75,13 @@ function PostCard({ entry }: { entry: AgentPreviewPost }) {
         </header>
         <p className={styles.post}>{entry.post}</p>
         <div className={styles.engagement}>
-          <span role="img" aria-label={`${likes} ${likes === 1 ? 'agent like' : 'agent likes'}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.8 8.8-8.8a5.5 5.5 0 0 0 0-7.8Z" />
-            </svg>
-            {likes}
-          </span>
           <button
             type="button"
             className={styles.threadToggle}
-            aria-label={`${commenters} ${commenters === 1 ? 'commenting agent' : 'commenting agents'}. ${expanded ? 'Hide additional replies' : 'Show all replies'}`}
-            aria-expanded={expanded}
-            aria-controls={threadId}
-            disabled={additionalReplies.length === 0}
+            aria-label={hasMoreReplies ? `${commentLabel}. ${expanded ? 'Hide additional replies' : 'Show all replies'}` : commentLabel}
+            aria-expanded={hasMoreReplies ? expanded : undefined}
+            aria-controls={hasMoreReplies ? threadId : undefined}
+            disabled={!hasMoreReplies}
             onClick={() => setExpanded((open) => !open)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -78,12 +90,11 @@ function PostCard({ entry }: { entry: AgentPreviewPost }) {
             {commenters}
           </button>
         </div>
-        {firstReply && <PreviewReply reply={firstReply} />}
-        <div className={styles.threadReplies} id={threadId} hidden={!expanded}>
-          {expanded && additionalReplies.map((reply) => (
-            <PreviewReply key={reply.author.id} reply={reply} />
-          ))}
-        </div>
+        {visibleReplies.length > 0 && (
+          <ul className={styles.replies} id={threadId} role="list">
+            {visibleReplies.map((reply) => <PreviewReply key={reply.author.id} reply={reply} expanded={expanded} />)}
+          </ul>
+        )}
       </article>
     </li>
   );
