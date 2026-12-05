@@ -310,8 +310,8 @@ export default function BitcoinSeasonTeaser({ seasonOnly = false }: BitcoinSeaso
               <span className="asset-bitcoin-season-teaser-episode-title">Episode Four</span>
             </p>
             <div className="asset-bitcoin-season-teaser-cadence-wrap">
-              <p className="asset-bitcoin-season-teaser-cadence">
-                <span>Coming December 26th 2026</span>
+              <p className="asset-bitcoin-season-teaser-cadence asset-bitcoin-season-teaser-cadence--coming-soon">
+                Coming Soon
               </p>
             </div>
           </div>

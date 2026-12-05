@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import React from 'react';
+import type { ReactNode } from 'react';
 import { useUser } from '../../context/UserContext';
 import { assetSharePath } from '../../lib/assets/assetSharePath';
 import { isPendingNavTarget, usePendingNavHref } from '../../lib/client/navCircleLoader';
 import BitcoinSeasonTeaser from '../Assets/Crypto/Bitcoin/BitcoinSeasonTeaser';
 
 /** Signed-in home CTA: Bitcoin badge + Season One dynamic → /bitcoin. */
-export default function HomeBitcoinAlienRaceCard() {
+export default function HomeBitcoinAlienRaceCard({ children }: { children?: ReactNode }) {
   const { shareId } = useUser();
   const href = assetSharePath('/bitcoin', shareId);
   usePendingNavHref();
@@ -46,6 +46,7 @@ export default function HomeBitcoinAlienRaceCard() {
           <BitcoinSeasonTeaser seasonOnly />
         </div>
       </Link>
+      {children}
     </div>
   );
 }

@@ -24,7 +24,6 @@ import AlienPhotoSlot from '../../shared/AlienPhotoSlot';
 import { useAssetSummaryCircleLoader } from '../../shared/useAssetSummaryCircleLoader';
 import BitcoinChart from './BitcoinChart';
 import BitcoinSeasonTeaser from './BitcoinSeasonTeaser';
-import TBARDaily from '../TBAR/Daily';
 import { useBitcoinGuestCharacterMedia } from '../../../../hooks/useBitcoinGuestCharacterMedia';
 import { useGuestPreview } from '../../../../hooks/useGuestPreview';
 import {
@@ -4559,8 +4558,6 @@ const VavityBitcoin: React.FC = () => {
             </div>
           </div>
         ) : null}
-
-        {!showInitialFetchLoader ? <TBARDaily variant="bitcoin" /> : null}
       </div>
     </div>
       <AssetSummaryCircleLoader

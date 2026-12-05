@@ -1996,6 +1996,10 @@ a.asset-alien-photo-hit {
 	row-gap: 0;
 }
 
+.asset-bitcoin-season-teaser-cadence--coming-soon {
+	display: block;
+}
+
 /* Episode One / Two titles + dates: same type scale as week-segment `.tbar-date` */
 .asset-bitcoin-season-teaser-cadence--dated {
 	font-size: 15px;
@@ -10520,13 +10524,16 @@ a.myinv-about-button:focus-visible {
 	animation: none !important;
 }
 
+.home-section-width {
+	width: min(920px, 90%);
+	min-width: min(350px, 100%);
+	margin-inline: auto;
+}
+
 .home-asset-category-stack {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	width: min(920px, 90%);
-	min-width: 350px;
-	margin: 0 auto;
 }
 
 .home-market-search-card.home-assets-wrapper {
@@ -14006,10 +14013,11 @@ a.asset-action-button--save-signin {
 	max-width: 95px;
 }
 
-/* Homepage guest only: icon + wordmark smaller than shared guest defaults */
+/* Guest home branding is smaller than the shared asset guest defaults. */
 .myinv-page--weekly-guest:not(.not-found-page) .home-guest-icon-wrap {
 	width: 45px;
 	height: 45px;
+	margin-top: 40px;
 }
 
 .myinv-page--weekly-guest:not(.not-found-page) .home-guest-icon-img {
@@ -14017,8 +14025,13 @@ a.asset-action-button--save-signin {
 	height: 45px !important;
 }
 
-.myinv-page--weekly-guest:not(.not-found-page) .home-guest-logo {
+.myinv-page--weekly-guest:not(.not-found-page) .home-guest-logo,
+.home-guest-agent-hero .home-guest-logo {
 	max-width: 60px;
+}
+
+.home-guest-agent-hero .home-guest-logo {
+	margin-top: 30px;
 }
 
 .asset-mission-header {
@@ -17197,10 +17210,6 @@ a.is-nav-loading .home-asset-name.asset-action-button.is-nav-loading-chip::after
 	margin-bottom: 0;
 }
 
-.myinv-page--weekly-guest:not(.not-found-page) .home-guest-icon-wrap {
-	margin-top: 40px;
-}
-
 .myinv-page--weekly-guest .home-guest-signin-shell {
 	margin-bottom: 8px;
 }
@@ -17255,7 +17264,8 @@ a.is-nav-loading .home-asset-name.asset-action-button.is-nav-loading-chip::after
 	-webkit-text-fill-color: var(--myinv-accent-color);
 }
 
-.myinv-page--weekly-guest .home-guest-slogan.myportfolio-weekly-guest-mission {
+.myinv-page--weekly-guest .home-guest-slogan.myportfolio-weekly-guest-mission,
+.home-guest-agent-hero .home-guest-slogan {
 	font-size: 15px;
 	letter-spacing: -.5px;
 	color: var(--myinv-accent-color);

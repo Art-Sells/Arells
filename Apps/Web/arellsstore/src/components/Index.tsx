@@ -8,8 +8,8 @@ import Link from 'next/link';
 import { useUser } from '../context/UserContext';
 import { useGuestPreview } from '../hooks/useGuestPreview';
 import HomeAboutMountLoader from './HomeAboutMountLoader';
+import GuestAgentLanding, { AgentPreviewFeed } from './Home/GuestAgentLanding';
 import HomeBitcoinAlienRaceCard from './Home/HomeBitcoinAlienRaceCard';
-import PortfolioWeeklyGuestPageView from './MyPortfolio/PortfolioWeeklyGuestPageView';
 
 const Index = () => {
   const imageLoader = ({ src, width, quality }: ImageLoaderProps) => {
@@ -20,8 +20,7 @@ const Index = () => {
   const guestPreview = useGuestPreview();
   const showGuestLanding =
     guestPreview || (!authSessionLoading && !email);
-  const showSignedInHome =
-    !guestPreview && (authSessionLoading || !!email);
+  const showSignedInHome = !guestPreview && !!email;
 
   // Home should always own/reset the global background so asset-page tint never bleeds into `/`.
   useEffect(() => {
@@ -45,7 +44,7 @@ const Index = () => {
 
   return (
     <>
-      {showSignedInHome ? <HomeAboutMountLoader /> : null}
+      {!guestPreview && (authSessionLoading || showSignedInHome) ? <HomeAboutMountLoader /> : null}
 
       {showSignedInHome ? (
         <>
@@ -74,8 +73,10 @@ const Index = () => {
             </div>
           </div>
 
-          <div className="home-asset-category-stack">
-            <HomeBitcoinAlienRaceCard />
+          <div className="home-asset-category-stack home-section-width">
+            <HomeBitcoinAlienRaceCard>
+              <AgentPreviewFeed title="News Feed · coming soon" />
+            </HomeBitcoinAlienRaceCard>
           </div>
 
           <div className={`home-assets-about-wrap${homeSlideIn ? ' page-slide-in' : ''}`}>
@@ -87,7 +88,7 @@ const Index = () => {
         </>
       ) : null}
 
-      {showGuestLanding ? <PortfolioWeeklyGuestPageView /> : null}
+      {showGuestLanding ? <GuestAgentLanding /> : null}
     </>
   );
 };

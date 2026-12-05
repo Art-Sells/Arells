@@ -1,10 +1,12 @@
 'use client';
 
 import axios from 'axios';
+import { usePathname } from 'next/navigation';
 import { logClientApiError } from '../lib/client/logClientApiError';
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useUser } from './UserContext';
 import { getAssetVapaUrl } from '../lib/assets/assetKind';
+import { useGuestPreview } from '../hooks/useGuestPreview';
 
 interface Investment {
   cVatop: number;
@@ -66,7 +68,10 @@ const emptySessionPayload = () => ({
 });
 
 export const VavityProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { sessionId } = useUser();
+  const { sessionId, isSignedIn } = useUser();
+  const pathname = usePathname();
+  const guestPreview = useGuestPreview();
+  const isGuestHome = pathname === '/' && (!isSignedIn || guestPreview);
   const [assets, setAssets] = useState<Record<string, AssetSnapshot>>({});
   const [investments] = useState<Investment[]>([]);
   const [totals] = useState<TotalsState>({ ...emptySessionTotals });
@@ -144,12 +149,14 @@ export const VavityProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [refreshAssets]);
 
   useEffect(() => {
+    // The guest home is a scripted preview; it doesn't need a live asset prefetch.
+    if (isGuestHome) return;
     void refreshAssets(initialLoadedIds);
     const interval = setInterval(() => {
       void refreshAssets([...loadedIdsRef.current]);
     }, 60000);
     return () => clearInterval(interval);
-  }, [initialLoadedIds, refreshAssets]);
+  }, [initialLoadedIds, isGuestHome, refreshAssets]);
 
   const getAsset = useCallback((assetId: string) => assets[assetId], [assets]);
 

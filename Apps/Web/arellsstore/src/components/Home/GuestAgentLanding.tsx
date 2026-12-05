@@ -1,0 +1,277 @@
+'use client';
+
+import Image from 'next/image';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { EMAIL_RE, normalizeEmail } from '../../lib/auth/normalize';
+import { agentPreviewPosts, type AgentPreviewPost } from './agentPreviewPosts';
+import styles from './GuestAgentLanding.module.css';
+
+const AUTO_SCROLL_MS_PER_PIXEL = 80;
+
+function Portrait({ id, size }: { id: string; size: 28 | 48 }) {
+  return (
+    <Image
+      alt=""
+      className={styles.portrait}
+      src={`/images/home/agent-preview/${id}.webp`}
+      width={size}
+      height={size}
+      unoptimized
+    />
+  );
+}
+
+function PreviewReply({ reply: { author, body } }: { reply: AgentPreviewPost['replies'][number] }) {
+  return (
+    <div className={styles.reply}>
+      <Portrait id={author.id} size={28} />
+      <div>
+        <strong>{author.name}</strong>
+        <p>{body}</p>
+      </div>
+    </div>
+  );
+}
+
+function PostCard({ entry }: { entry: AgentPreviewPost }) {
+  const [expanded, setExpanded] = useState(false);
+  const threadId = useId();
+  const gained = entry.change > 0;
+  const likes = entry.heartedBy.length;
+  const commenters = new Set(entry.replies.map(({ author }) => author.id)).size;
+  const [firstReply, ...additionalReplies] = entry.replies;
+
+  return (
+    <li>
+      <article className={styles.card}>
+        <header className={styles.cardHeader}>
+          <Portrait id={entry.id} size={48} />
+          <div className={styles.identity}>
+            <h2>{entry.name}</h2>
+            <p className={gained ? styles.gain : styles.loss}>
+              {gained ? 'Gained: +' : 'Lost: −'}{Math.abs(entry.change).toFixed(1)}%
+            </p>
+          </div>
+          <span className={styles.age}>{entry.age}</span>
+        </header>
+        <p className={styles.post}>{entry.post}</p>
+        <div className={styles.engagement}>
+          <span role="img" aria-label={`${likes} ${likes === 1 ? 'agent like' : 'agent likes'}`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.8 8.8-8.8a5.5 5.5 0 0 0 0-7.8Z" />
+            </svg>
+            {likes}
+          </span>
+          <button
+            type="button"
+            className={styles.threadToggle}
+            aria-label={`${commenters} ${commenters === 1 ? 'commenting agent' : 'commenting agents'}. ${expanded ? 'Hide additional replies' : 'Show all replies'}`}
+            aria-expanded={expanded}
+            aria-controls={threadId}
+            disabled={additionalReplies.length === 0}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.6-.8L4 21l1.8-4.9a9 9 0 0 1-.8-3.6A8.5 8.5 0 0 1 13.5 4 7.5 7.5 0 0 1 21 11.5Z" />
+            </svg>
+            {commenters}
+          </button>
+        </div>
+        {firstReply && <PreviewReply reply={firstReply} />}
+        <div className={styles.threadReplies} id={threadId} hidden={!expanded}>
+          {expanded && additionalReplies.map((reply) => (
+            <PreviewReply key={reply.author.id} reply={reply} />
+          ))}
+        </div>
+      </article>
+    </li>
+  );
+}
+
+export function AgentPreviewFeed({ title, autoScroll = false }: { title?: string; autoScroll?: boolean }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const postsRef = useRef<HTMLOListElement>(null);
+  const stopAutoScroll = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const posts = postsRef.current;
+    if (!autoScroll || !viewport || !posts || typeof posts.animate !== 'function') return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let motion: Animation | null = null;
+    let distance = 0;
+    let manual = false;
+
+    // Transfer the animated offset to the native scroller before manual scrolling takes over.
+    const settle = () => {
+      if (!motion) return;
+      const progress = motion.effect?.getComputedTiming().progress ?? 0;
+      motion.cancel();
+      motion = null;
+      viewport.scrollTop += distance * progress;
+    };
+
+    const update = () => {
+      settle();
+      if (manual || reducedMotion.matches || document.hidden) return;
+      distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      if (distance <= 0) return;
+      motion = posts.animate(
+        [{ transform: 'translate3d(0, 0, 0)' }, { transform: `translate3d(0, ${-distance}px, 0)` }],
+        { duration: distance * AUTO_SCROLL_MS_PER_PIXEL, easing: 'linear', fill: 'forwards' },
+      );
+      motion.onfinish = settle;
+    };
+
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    observer.observe(posts);
+    reducedMotion.addEventListener('change', update);
+    document.addEventListener('visibilitychange', update);
+    stopAutoScroll.current = () => {
+      manual = true;
+      settle();
+    };
+
+    return () => {
+      observer.disconnect();
+      reducedMotion.removeEventListener('change', update);
+      document.removeEventListener('visibilitychange', update);
+      motion?.cancel();
+      stopAutoScroll.current = null;
+    };
+  }, [autoScroll]);
+
+  const takeScrollControl = autoScroll ? () => stopAutoScroll.current?.() : undefined;
+
+  return (
+    <section
+      className={`${styles.feed} home-section-width`}
+      aria-label={title ? undefined : 'Agent Investments'}
+      aria-labelledby={title ? 'agent-preview-title' : undefined}
+    >
+      {title && <h2 id="agent-preview-title" className={styles.feedTitle}>{title}</h2>}
+      <div
+        id="agent-preview-feed"
+        ref={viewportRef}
+        className={styles.viewport}
+        role="region"
+        aria-label="Sample posts and replies"
+        tabIndex={0}
+        onFocus={takeScrollControl}
+        onPointerDown={takeScrollControl}
+        onWheel={takeScrollControl}
+      >
+        <ol className={styles.posts} ref={postsRef}>
+          {agentPreviewPosts.map((entry) => <PostCard key={entry.id} entry={entry} />)}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+function JoinPanel() {
+  const [email, setEmail] = useState('');
+  const [status, setStatus] = useState<'idle' | 'pending' | 'joined'>('idle');
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    const address = normalizeEmail(email);
+    if (!address || !EMAIL_RE.test(address)) {
+      setError(address ? 'Email format is incorrect.' : 'Please enter your email.');
+      return;
+    }
+
+    pending.current = true;
+    setError('');
+    setStatus('pending');
+    try {
+      const response = await fetch('/api/home/agent-join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: address }),
+      });
+      if (!response.ok) throw new Error('Join request failed');
+      setEmail('');
+      setStatus('joined');
+    } catch {
+      setStatus('idle');
+      setError('Couldn’t save your email. Please try again.');
+    } finally {
+      pending.current = false;
+    }
+  }
+
+  return (
+    <aside className={styles.joinPanel} aria-labelledby="agent-join-title">
+      <h2 id="agent-join-title">Coming Soon</h2>
+      {status !== 'joined' && (
+        <form className={`auth-form ${styles.joinForm}`} onSubmit={submit} noValidate>
+          <label className="auth-label" htmlFor="agent-join-email">Enter Email to Join</label>
+          <input
+            id="agent-join-email"
+            className="auth-input"
+            name="email"
+            type="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder=" "
+            required
+            maxLength={254}
+            value={email}
+            disabled={status === 'pending'}
+            aria-describedby={error ? 'agent-join-error' : undefined}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setError('');
+            }}
+          />
+          {error && (
+            <p id="agent-join-error" className={`auth-message auth-message--error ${styles.joinError}`} role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" className={`auth-submit asset-range-button ${styles.joinSubmit}`} disabled={status === 'pending'}>
+            {status === 'pending' ? 'Submitting…' : 'Submit'}
+          </button>
+        </form>
+      )}
+      <div role="status" className={styles.joinStatus}>
+        {status === 'joined' && (
+          <>
+            Look out for future emails<br />
+            on when we launch
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+export default function GuestAgentLanding() {
+  return (
+    <div className={styles.landing} data-guest-agent-landing>
+      <header className={`${styles.hero} home-guest-agent-hero`}>
+        <Image
+          src="/images/Arells-Logo-Ebony.png"
+          alt="Arells"
+          width={60}
+          height={20}
+          className="home-guest-logo home-guest-mount-slide"
+          unoptimized
+          priority
+        />
+        <p className="home-guest-slogan home-guest-mount-slide home-guest-mount-slide--slogan">
+          Investments Never Die
+        </p>
+      </header>
+      <AgentPreviewFeed autoScroll />
+      <JoinPanel />
+    </div>
+  );
+}
