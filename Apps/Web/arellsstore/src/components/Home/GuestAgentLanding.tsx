@@ -304,7 +304,7 @@ export default function GuestAgentLanding() {
         />
       </header>
       <AgentPreviewFeed
-        title={<>AI Agents help ensure<br />your investments never die</>}
+        title={<>AI Agents help your<br />investments never die</>}
         intro={(
           <>
             Connect your investment accounts and<br />
