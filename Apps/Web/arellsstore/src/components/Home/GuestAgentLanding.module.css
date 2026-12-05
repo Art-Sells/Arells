@@ -47,6 +47,10 @@
 }
 
 .landing .feed {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 600px;
   min-width: 0;
   margin-top: 0;
   margin-bottom: 0.75rem;
@@ -65,6 +69,28 @@
   text-align: center;
 }
 
+.feedTitleBox,
+.feedIntroBox {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+}
+
+.feedIntro {
+  margin: 0 0 0.625rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  color: #000;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
 .viewport {
   height: clamp(14rem, calc(100svh - 23rem), 42rem);
   border-radius: 0.875rem;
@@ -77,7 +103,9 @@
 }
 
 .landing .viewport {
-  height: clamp(26rem, 90svh, 68rem);
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
 }
 
 .landing .viewport,

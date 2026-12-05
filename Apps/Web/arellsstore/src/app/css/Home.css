@@ -14033,12 +14033,12 @@ a.asset-action-button--save-signin {
 	height: 45px !important;
 }
 
-.myinv-page--weekly-guest:not(.not-found-page) .home-guest-logo,
-.home-guest-agent-hero .home-guest-logo {
+.myinv-page--weekly-guest:not(.not-found-page) .home-guest-logo {
 	max-width: 60px;
 }
 
 .home-guest-agent-hero .home-guest-logo {
+	max-width: 80px;
 	margin-top: 30px;
 }
 

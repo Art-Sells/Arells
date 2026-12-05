@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { EMAIL_RE, normalizeEmail } from '../../lib/auth/normalize';
 import { agentPreviewPosts, type AgentPreviewPost, type AgentPreviewReply } from './agentPreviewPosts';
 import styles from './GuestAgentLanding.module.css';
@@ -100,7 +100,15 @@ function PostCard({ entry }: { entry: AgentPreviewPost }) {
   );
 }
 
-export function AgentPreviewFeed({ title, autoScroll = false }: { title?: string; autoScroll?: boolean }) {
+export function AgentPreviewFeed({
+  title,
+  intro,
+  autoScroll = false,
+}: {
+  title?: ReactNode;
+  intro?: ReactNode;
+  autoScroll?: boolean;
+}) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const postsRef = useRef<HTMLOListElement>(null);
   const stopAutoScroll = useRef<(() => void) | null>(null);
@@ -156,6 +164,24 @@ export function AgentPreviewFeed({ title, autoScroll = false }: { title?: string
   }, [autoScroll]);
 
   const takeScrollControl = autoScroll ? () => stopAutoScroll.current?.() : undefined;
+  const heading = title ? <h2 id="agent-preview-title" className={styles.feedTitle}>{title}</h2> : null;
+  const viewport = (
+    <div
+      id="agent-preview-feed"
+      ref={viewportRef}
+      className={styles.viewport}
+      role="region"
+      aria-label="Sample posts and replies"
+      tabIndex={0}
+      onFocus={takeScrollControl}
+      onPointerDown={takeScrollControl}
+      onWheel={takeScrollControl}
+    >
+      <ol className={styles.posts} ref={postsRef}>
+        {agentPreviewPosts.map((entry) => <PostCard key={entry.id} entry={entry} />)}
+      </ol>
+    </div>
+  );
 
   return (
     <section
@@ -163,22 +189,20 @@ export function AgentPreviewFeed({ title, autoScroll = false }: { title?: string
       aria-label={title ? undefined : 'Agent Investments'}
       aria-labelledby={title ? 'agent-preview-title' : undefined}
     >
-      {title && <h2 id="agent-preview-title" className={styles.feedTitle}>{title}</h2>}
-      <div
-        id="agent-preview-feed"
-        ref={viewportRef}
-        className={styles.viewport}
-        role="region"
-        aria-label="Sample posts and replies"
-        tabIndex={0}
-        onFocus={takeScrollControl}
-        onPointerDown={takeScrollControl}
-        onWheel={takeScrollControl}
-      >
-        <ol className={styles.posts} ref={postsRef}>
-          {agentPreviewPosts.map((entry) => <PostCard key={entry.id} entry={entry} />)}
-        </ol>
-      </div>
+      {intro ? (
+        <div className={styles.feedTitleBox}>
+          {heading}
+          <div className={styles.feedIntroBox}>
+            <p className={styles.feedIntro}>{intro}</p>
+            {viewport}
+          </div>
+        </div>
+      ) : (
+        <>
+          {heading}
+          {viewport}
+        </>
+      )}
     </section>
   );
 }
@@ -272,17 +296,24 @@ export default function GuestAgentLanding() {
         <Image
           src="/images/Arells-Logo-Ebony.png"
           alt="Arells"
-          width={60}
-          height={20}
+          width={80}
+          height={27}
           className="home-guest-logo home-guest-mount-slide"
           unoptimized
           priority
         />
-        <p className="home-guest-slogan home-guest-mount-slide home-guest-mount-slide--slogan">
-          Investments Never Die
-        </p>
       </header>
-      <AgentPreviewFeed autoScroll />
+      <AgentPreviewFeed
+        title={<>AI Agents help ensure<br />your investments never die</>}
+        intro={(
+          <>
+            Connect your investment accounts and<br />
+            watch other Agents help your Agent<br />
+            save your investments.
+          </>
+        )}
+        autoScroll
+      />
       <JoinPanel />
     </div>
   );
