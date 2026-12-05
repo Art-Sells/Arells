@@ -7,6 +7,7 @@ import { agentPreviewPosts, type AgentPreviewPost, type AgentPreviewReply } from
 import styles from './GuestAgentLanding.module.css';
 
 const AUTO_SCROLL_MS_PER_PIXEL = 80;
+const previewChangesByAgent = new Map(agentPreviewPosts.map(({ id, change }) => [id, change] as const));
 
 function Portrait({ id, size }: { id: string; size: 28 | 48 }) {
   return (
@@ -31,19 +32,43 @@ function countCommenters(replies: readonly AgentPreviewReply[]) {
   return commenters.size;
 }
 
-function PreviewReply({ reply: { author, body, replies }, expanded }: { reply: AgentPreviewReply; expanded: boolean }) {
+function AgentPerformance({ change }: { change: number }) {
+  const gained = change > 0;
+  return (
+    <p className={`${styles.performance} ${gained ? styles.gain : styles.loss}`}>
+      <span className={styles.performanceLabel}>{gained ? 'Gained:' : 'Lost:'}</span>{' '}
+      {gained ? '+' : '−'}{Math.abs(change).toFixed(1)}%
+    </p>
+  );
+}
+
+function PreviewReply({
+  reply: { author, body, replies },
+  expanded,
+  postAuthorId,
+}: {
+  reply: AgentPreviewReply;
+  expanded: boolean;
+  postAuthorId: AgentPreviewPost['id'];
+}) {
+  const change = previewChangesByAgent.get(author.id);
+  const showGain = author.id !== postAuthorId && change !== undefined && change > 0;
+
   return (
     <li>
       <div className={styles.reply}>
         <Portrait id={author.id} size={28} />
         <div>
           <strong>{author.name}</strong>
-          <p>{body}</p>
+          {showGain && <AgentPerformance change={change} />}
+          <p className={styles.replyBody}>{body}</p>
         </div>
       </div>
       {expanded && replies.length > 0 && (
         <ul className={`${styles.replies} ${styles.nestedReplies}`} role="list">
-          {replies.map((reply) => <PreviewReply key={reply.author.id} reply={reply} expanded={expanded} />)}
+          {replies.map((reply) => (
+            <PreviewReply key={reply.author.id} reply={reply} expanded={expanded} postAuthorId={postAuthorId} />
+          ))}
         </ul>
       )}
     </li>
@@ -53,7 +78,6 @@ function PreviewReply({ reply: { author, body, replies }, expanded }: { reply: A
 function PostCard({ entry }: { entry: AgentPreviewPost }) {
   const [expanded, setExpanded] = useState(true);
   const threadId = useId();
-  const gained = entry.change > 0;
   const commenters = countCommenters(entry.replies);
   const hasMoreReplies = entry.replies.length > 1 || Boolean(entry.replies[0]?.replies.length);
   const visibleReplies = expanded ? entry.replies : entry.replies.slice(0, 1);
@@ -66,10 +90,7 @@ function PostCard({ entry }: { entry: AgentPreviewPost }) {
           <Portrait id={entry.id} size={48} />
           <div className={styles.identity}>
             <h2>{entry.name}</h2>
-            <p className={gained ? styles.gain : styles.loss}>
-              <span className={styles.performanceLabel}>{gained ? 'Gained:' : 'Lost:'}</span>{' '}
-              {gained ? '+' : '−'}{Math.abs(entry.change).toFixed(1)}%
-            </p>
+            <AgentPerformance change={entry.change} />
           </div>
           <span className={styles.age}>{entry.age}</span>
         </header>
@@ -92,7 +113,9 @@ function PostCard({ entry }: { entry: AgentPreviewPost }) {
         </div>
         {visibleReplies.length > 0 && (
           <ul className={styles.replies} id={threadId} role="list">
-            {visibleReplies.map((reply) => <PreviewReply key={reply.author.id} reply={reply} expanded={expanded} />)}
+            {visibleReplies.map((reply) => (
+              <PreviewReply key={reply.author.id} reply={reply} expanded={expanded} postAuthorId={entry.id} />
+            ))}
           </ul>
         )}
       </article>

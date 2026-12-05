@@ -166,14 +166,14 @@
   line-height: 1.2;
 }
 
-.identity p,
+.performance,
 .age {
   margin: 0;
   font-size: 0.75rem;
   line-height: 1.25;
 }
 
-.identity p { font-weight: 600; }
+.performance { font-weight: 600; }
 .performanceLabel {
   color: var(--muted);
   font-weight: 400;
@@ -268,7 +268,7 @@
   line-height: 1.42;
 }
 
-.reply p {
+.replyBody {
   margin: 0.125rem 0 0;
   color: var(--muted);
 }
