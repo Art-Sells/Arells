@@ -9,7 +9,6 @@ import { useUser } from '../context/UserContext';
 import { useGuestPreview } from '../hooks/useGuestPreview';
 import HomeAboutMountLoader from './HomeAboutMountLoader';
 import GuestAgentLanding, { AgentPreviewFeed } from './Home/GuestAgentLanding';
-import HomeBitcoinAlienRaceCard from './Home/HomeBitcoinAlienRaceCard';
 
 const Index = () => {
   const imageLoader = ({ src, width, quality }: ImageLoaderProps) => {
@@ -74,9 +73,10 @@ const Index = () => {
           </div>
 
           <div className="home-asset-category-stack home-section-width">
-            <HomeBitcoinAlienRaceCard>
-              <AgentPreviewFeed title="News Feed · coming soon" />
-            </HomeBitcoinAlienRaceCard>
+            <div className="home-assets-wrapper home-asset-category-card shadow-border-wrap page-slide-down">
+              <span className="shadow-border" aria-hidden="true" />
+              <AgentPreviewFeed title="coming soon" />
+            </div>
           </div>
 
           <div className={`home-assets-about-wrap${homeSlideIn ? ' page-slide-in' : ''}`}>

@@ -10238,7 +10238,7 @@ a.myinv-about-button:focus-visible {
 	color: gray;
 	word-spacing: 0px;
 	display: inline-block;
-	font-size: 14px;
+	font-size: 15px;
 	margin-right: 50px;
 }	
 
@@ -11155,7 +11155,7 @@ a.myinv-about-button:focus-visible {
 	  }
 
 	  #descriptioner {
-		font-size: 8px !important;
+		font-size: 12px !important;
 		transform: translateY(2px);
 	  }
 
