@@ -10173,7 +10173,7 @@ a.myinv-about-button:focus-visible {
 		  -webkit-animation-duration: 1.00s;
 		  animation-name: animatetop;
 		  animation-duration: 1.00s;
-		  margin-bottom: -33px;
+		  margin-bottom: -35px;
 		}
 		/* Add Animation */
 		@-webkit-keyframes animatetop {
@@ -10619,7 +10619,7 @@ a.myinv-about-button:focus-visible {
 	margin-left: 0;
 	margin-right: 0;
 	margin-bottom: 0;
-	padding-top: 15px; /* match padding-bottom */
+	padding-top: 10px;
 	box-sizing: border-box;
 }
 
@@ -11127,11 +11127,11 @@ a.myinv-about-button:focus-visible {
 		  height: 70px;
 	  }
   
-	  #word-logoo {
+	  .home-header-inner #word-logoo {
 		  width: 60px;	
 		  height: 20px;
-		  /* Was -30px; less pull so logo sits on the search border, not through it. */
-		  margin-bottom: -24px;
+		  /* The later asset styles set -30px on the unscoped logo selector. */
+		  margin-bottom: -37px;
 		  transform: translateY(-4px);
 	  }
 
@@ -11147,11 +11147,11 @@ a.myinv-about-button:focus-visible {
 		  padding-left: 35px;
 	  }
 	  
-	  #descriptioner-wrapper {
+	  .home-slogan-layer #descriptioner-wrapper {
 		font-size: 7.3px;
 		margin-top: 4px;
-		/* Was -21.8px; match the logo pull so slogan stays flush with the same edge. */
-		margin-bottom: -15.8px;
+		/* The later asset styles set -21.8px on the unscoped wrapper selector. */
+		margin-bottom: -26.8px;
 	  }
 
 	  #descriptioner {
