@@ -7,7 +7,7 @@ export const emailVerifiedWelcomeCopy = {
   paragraphs: ['You are now part of a mission to ensure your investments never die.'],
 } as const;
 
-/** Shared Phase One mission copy (verified, About, My Investments). */
+/** Shared Phase One mission copy (verified, My Investments). */
 export const emailVerifiedWelcomePhaseCopy = {
   missionPhaseIntroLines: {
     line1: 'We are currently in',
@@ -60,9 +60,4 @@ export const emailVerifiedWelcomePhaseCopy = {
   portfolioBenefitLine: 'view Bitcoin to continue',
   portfolioCtaLabel: 'view Bitcoin',
   portfolioCtaLoadingLabel: 'Loading Bitcoin',
-  phaseOneTitle: 'Phase One',
-  /** About page Phase One body. */
-  aboutPhaseOneLine: 'Education through entertainment',
-  phaseTwoTitle: 'Phase Two',
-  phaseTwoLead: 'Build the financial infrastructure',
 } as const;

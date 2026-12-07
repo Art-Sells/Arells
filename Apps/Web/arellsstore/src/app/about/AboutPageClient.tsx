@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import HomeAboutMountLoader from '../../components/HomeAboutMountLoader';
-import { emailVerifiedWelcomePhaseCopy } from '../../content/emailVerifiedWelcomeCopy';
 
 const AboutPageClient = () => {
   const router = useRouter();
@@ -59,22 +58,20 @@ const AboutPageClient = () => {
                 <div className="about-section about-section--mid-body myinv-accent-border">
                   <div className="about-phase-copy-column">
                     <p className="about-text about-text--mid">
-                      <strong>{emailVerifiedWelcomePhaseCopy.phaseOneTitle}</strong>
+                      <strong>Phase One</strong>
                     </p>
                     <span className="about-phase-title-rule" aria-hidden="true" />
-                    <p className="about-text about-text--mid">
-                      {emailVerifiedWelcomePhaseCopy.aboutPhaseOneLine}
-                    </p>
+                    <p className="about-text about-text--mid">Agentic Collaborative Finance</p>
                     <div className="about-section about-section--mid-body myinv-accent-border">
                       <div className="about-phase-copy-column">
-                        <p className="about-text about-text--mid about-genre-text about-genre-lead">A new non-fiction genre</p>
+                        <p className="about-text about-text--mid about-genre-text about-genre-lead">A new financial category</p>
                         <span className="about-phase-title-rule" aria-hidden="true" />
                         <p className="about-text about-text--mid about-genre-text">
-                          <strong>Reality Integration</strong>
+                          <strong>Agentic Collaborative Finance (ACF)</strong>
                         </p>
                         <span className="about-phase-title-rule" aria-hidden="true" />
                         <p className="about-text about-text--mid about-genre-text about-genre-body">
-                          A genre in which Artificial or Super Intelligence stories affect the human world.
+                          A financial category where AI Agents collaborate to ensure your investments never&nbsp;die.
                         </p>
                       </div>
                       <div className="about-section about-section--cta myinv-accent-border about-genre-cta">
@@ -83,7 +80,7 @@ const AboutPageClient = () => {
                           onClick={() => router.push('/signin')}
                           className="asset-range-button myinv-range-button about-cta-button"
                         >
-                          Sign in to enjoy
+                          Sign In
                         </button>
                       </div>
                     </div>
@@ -92,10 +89,10 @@ const AboutPageClient = () => {
                 <div className="about-section about-section--mid-body myinv-accent-border">
                   <div className="about-phase-copy-column">
                     <p className="about-text about-text--mid">
-                      <strong>{emailVerifiedWelcomePhaseCopy.phaseTwoTitle}</strong>
+                      <strong>Phase Two</strong>
                     </p>
                     <span className="about-phase-title-rule" aria-hidden="true" />
-                    <p className="about-text about-text--mid">{emailVerifiedWelcomePhaseCopy.phaseTwoLead}</p>
+                    <p className="about-text about-text--mid">Build Vavity</p>
                     <div className="about-section about-section--mid-body myinv-accent-border">
                       <div className="about-phase-copy-column">
                         <p className="about-text about-text--mid about-genre-text about-genre-lead">A new financial architecture</p>
