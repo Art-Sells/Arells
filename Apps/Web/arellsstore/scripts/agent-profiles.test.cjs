@@ -1,0 +1,294 @@
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const sharp = require('sharp');
+const ts = require('typescript');
+
+const programs = new Map();
+function load(file, dependencies, globals = {}) {
+  const filename = join(__dirname, '../src', file);
+  if (!programs.has(file)) {
+    const program = ts.transpileModule(readFileSync(filename, 'utf8'), {
+      fileName: filename,
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
+        module: ts.ModuleKind.CommonJS, esModuleInterop: true,
+      },
+    });
+    programs.set(file, new vm.Script(program.outputText, { filename }));
+  }
+  const exports = {};
+  programs.get(file).runInNewContext({
+    Buffer, exports, require: (id) => dependencies[id] ?? require(id), ...globals,
+  });
+  return exports;
+}
+
+function createStorage() {
+  const objects = new Map();
+  const stub = { objects, failWrite: () => false };
+  const s3 = {
+    getObject({ Key }) {
+      return { promise: async () => {
+        if (!objects.has(Key)) throw Object.assign(new Error('Missing object'), { statusCode: 404 });
+        return objects.get(Key);
+      } };
+    },
+    headObject({ Key }) {
+      return { promise: async () => ({ ContentLength: objects.get(Key).Body.length }) };
+    },
+    deleteObject({ Key }) {
+      return { promise: async () => { objects.delete(Key); } };
+    },
+    putObject(params) {
+      const { Key, Body, IfNoneMatch } = params;
+      const buildCallbacks = [];
+      const headers = {};
+      return {
+        httpRequest: { headers },
+        on(event, callback) {
+          assert.equal(event, 'build');
+          buildCallbacks.push(callback);
+        },
+        async promise() {
+          buildCallbacks.forEach((build) => build());
+          const previous = objects.get(Key);
+          if ((IfNoneMatch === '*' && previous) || (headers['If-Match'] && previous?.ETag !== headers['If-Match'])) {
+            throw Object.assign(new Error('Precondition failed'), { statusCode: 412 });
+          }
+          assert.ok((IfNoneMatch === '*') !== Boolean(headers['If-Match']));
+          if (stub.failWrite(params)) throw Object.assign(new Error('Unavailable'), { statusCode: 503 });
+          const body = Buffer.from(Body);
+          const ETag = `"${createHash('sha256').update(body).digest('hex')}"`;
+          objects.set(Key, { Body: body, ETag });
+          return { ETag };
+        },
+      };
+    },
+    listObjectsV2({ Prefix, ContinuationToken, MaxKeys }) {
+      return { promise: async () => {
+        const keys = [...objects.keys()].filter((key) => key.startsWith(Prefix)).sort();
+        const start = Number(ContinuationToken ?? 0);
+        return {
+          Contents: keys.slice(start, start + MaxKeys).map((Key) => ({ Key })),
+          NextContinuationToken: keys.length > start + MaxKeys ? `${start + MaxKeys}` : undefined,
+        };
+      } };
+    },
+  };
+  const dependencies = {
+    './awsS3': { getServerS3: () => s3 },
+    './s3Bucket': { s3BucketNameOrThrow: () => 'test' },
+    './investments': { readInvestmentSnapshot: async () => stub.snapshot },
+  };
+  const profiles = load('lib/server/agentProfiles.ts', dependencies);
+  return { stub, s3, profiles };
+}
+
+const alice = 'alice@example.invalid';
+const bob = 'bob@example.invalid';
+const isStatus = (status) => (error) => error.status === status;
+
+test('concurrent initialization uses one stable ID/name per normalized owner', async () => {
+  const { profiles, stub } = createStorage();
+  const results = await Promise.all(Array.from({ length: 10 }, (_, n) =>
+    profiles.ensureAgentProfile(n % 2 ? alice.toUpperCase() : ` ${alice} `)));
+  const [profile] = results;
+  assert.ok(results.every(({ id, handle, name }) => id === profile.id && handle === profile.handle && name === profile.name));
+  assert.equal((await profiles.getAgentProfileById(profile.id)).handle, profile.handle);
+  assert.equal((await profiles.getAgentProfileByHandle(profile.handle)).id, profile.id);
+  assert.equal(profile.publishingEnabled, false);
+  assert.equal(profile.avatarUrl, null);
+  assert.equal(stub.objects.size, 3);
+  assert.ok([...stub.objects.keys()].every((key) => !key.includes(alice)));
+});
+
+test('one owner wins a simultaneous handle claim; old and reverted names stay reserved for that owner', async () => {
+  const { profiles } = createStorage();
+  const [a, b] = await Promise.all([profiles.ensureAgentProfile(alice), profiles.ensureAgentProfile(bob)]);
+  const results = await Promise.allSettled([
+    profiles.updateAgentProfile(alice, { name: 'Parallel Pulse' }),
+    profiles.updateAgentProfile(bob, { name: 'Parallel Pulse' }),
+  ]);
+  assert.equal(results.filter(({ status }) => status === 'fulfilled').length, 1);
+  assert.equal(results.find(({ status }) => status === 'rejected').reason.status, 409);
+  const winner = (await profiles.getAgentProfileByHandle('parallel-pulse')).id === a.id ? a : b;
+  const loser = winner.id === a.id ? b : a;
+  assert.equal((await profiles.getAgentProfileByHandle(winner.handle)).handle, 'parallel-pulse');
+  await assert.rejects(profiles.updateAgentProfile(loser.email, { name: winner.name }), isStatus(409));
+  await profiles.updateAgentProfile(winner.email, { name: winner.name });
+  assert.equal((await profiles.getAgentProfileByHandle('parallel-pulse')).handle, winner.handle);
+  for (const name of ['Bitcoin', 'My Characters', 'My Account', 'SignIn', 'Privacy']) {
+    await assert.rejects(profiles.updateAgentProfile(alice, { name }), isStatus(409));
+  }
+  assert.equal(await profiles.getAgentProfileByHandle('bitcoin'), null);
+  assert.equal(await profiles.getAgentProfileByHandle('my-characters'), null);
+});
+
+test('a failed write after its claim keeps the old public link working, then recovers on owner retry', async () => {
+  const { profiles, stub } = createStorage();
+  const initial = await profiles.ensureAgentProfile(alice);
+  stub.failWrite = ({ Key, Body }) => Key.includes('/records/') && JSON.parse(Body).handle === 'recoverable-signal';
+  await assert.rejects(profiles.updateAgentProfile(alice, { name: 'Recoverable Signal' }), (error) => error.statusCode === 503);
+  assert.equal(await profiles.getAgentProfileByHandle('recoverable-signal'), null);
+  assert.equal((await profiles.getAgentProfileByHandle(initial.handle)).handle, initial.handle);
+  stub.failWrite = () => false;
+  assert.equal((await profiles.ensureAgentProfile(alice)).handle, 'recoverable-signal');
+  assert.equal((await profiles.getAgentProfileByHandle(initial.handle)).handle, 'recoverable-signal');
+});
+
+test('publishing is opt-in and public badges are limited to selected, currently synced symbols', async () => {
+  const { profiles, stub } = createStorage();
+  stub.snapshot = { positions: [
+    { symbol: 'aapl', assetClass: 'equity', marketValue: 123 },
+    { symbol: 'BTC', assetClass: 'crypto', marketValue: 456 },
+  ] };
+  await profiles.ensureAgentProfile(alice);
+  assert.equal((await profiles.listPublishingAgentProfiles()).length, 0);
+  await assert.rejects(profiles.updateAgentProfile(alice, { sharedSymbols: ['AMD'] }), isStatus(400));
+  const profile = await profiles.updateAgentProfile(alice, { sharedSymbols: ['btc', 'BTC'], publishingEnabled: true });
+  const onlyBadge = await profiles.getPublicAgentBadges(profile);
+  assert.equal(JSON.stringify(onlyBadge), '[{"symbol":"BTC","tone":"crypto"}]');
+  assert.equal((await profiles.listPublishingAgentProfiles(1))[0].id, profile.id);
+  assert.equal(Object.hasOwn(profiles.agentOwnerView(profile), 'email'), false);
+  stub.snapshot = null;
+  assert.equal((await profiles.getPublicAgentBadges(profile)).length, 0);
+  await profiles.updateAgentProfile(alice, { publishingEnabled: false });
+  assert.equal((await profiles.listPublishingAgentProfiles()).length, 0);
+});
+
+const sessionDependency = { getSessionFromRequest: (req) => req.session ?? null };
+function response() {
+  return {
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; return this; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.body = value; return this; },
+    send(value) { this.body = value; return this; },
+    end() { return this; },
+  };
+}
+const json = { 'content-type': 'application/json' };
+
+test('profile updates require the authenticated owner, and both API responses exclude email', async () => {
+  const { profiles } = createStorage();
+  const initial = await profiles.ensureAgentProfile(alice);
+  const { default: handler } = load('pages/api/agent-profile/index.ts', {
+    '../../../lib/auth/session': sessionDependency,
+    '../../../lib/server/agentProfiles': profiles,
+  });
+  const body = { id: initial.id, name: 'New Name', email: alice };
+  const request = { method: 'PATCH', headers: json, body };
+  assert.equal((await handler(request, response())).statusCode, 401);
+  assert.equal((await handler({ ...request, session: { email: bob } }, response())).statusCode, 403);
+  assert.equal((await profiles.getAgentProfileById(initial.id)).name, initial.name);
+  const updated = await handler({ ...request, session: { email: alice } }, response());
+  assert.equal(updated.statusCode, 200);
+  assert.equal(updated.body.profile.name, 'New Name');
+  assert.doesNotMatch(JSON.stringify(updated.body), /email|example\.invalid/);
+  const read = await handler({ method: 'GET', query: { id: initial.id }, session: { email: alice } }, response());
+  assert.equal(read.statusCode, 200);
+  assert.doesNotMatch(JSON.stringify(read.body), /email|example\.invalid/);
+});
+
+test('avatar write is owner-only and public reads serve only the current re-encoded image, with no EXIF', async () => {
+  const { profiles, s3, stub } = createStorage();
+  const profile = await profiles.ensureAgentProfile(alice);
+  const { default: handler } = load('pages/api/agent-profile/avatar.ts', {
+    '../../../lib/auth/session': sessionDependency,
+    '../../../lib/server/agentProfiles': profiles,
+    '../../../lib/server/awsS3': { getServerS3: () => s3 },
+    '../../../lib/server/s3Bucket': { s3BucketNameOrThrow: () => 'test' },
+  });
+  const input = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#ff00aa' } })
+    .withExif({ IFD0: { Artist: 'test sensitive metadata' } }).jpeg().toBuffer();
+  assert.ok((await sharp(input).metadata()).exif);
+  const write = { method: 'POST', headers: json, body: { id: profile.id, data: input.toString('base64') } };
+  assert.equal((await handler({ ...write, session: { email: bob } }, response())).statusCode, 403);
+  assert.equal((await handler({ ...write, body: { ...write.body, data: 'bm90LWEtcGhvdG8=' }, session: { email: alice } }, response())).statusCode, 400);
+  const updated = await handler({ ...write, session: { email: alice } }, response());
+  assert.equal(updated.statusCode, 200);
+  const url = new URL(updated.body.profile.avatarUrl, 'https://arells.test');
+  const query = Object.fromEntries(url.searchParams);
+  const avatar = await handler({ method: 'GET', query }, response());
+  assert.equal(avatar.statusCode, 200);
+  assert.equal(avatar.headers['Content-Type'], 'image/webp');
+  const metadata = await sharp(avatar.body).metadata();
+  assert.equal(metadata.exif, undefined);
+  assert.equal(metadata.width, 256);
+  assert.equal(metadata.height, 256);
+  const removed = await handler({ ...write, body: { id: profile.id, remove: true }, session: { email: alice } }, response());
+  assert.equal(removed.statusCode, 200);
+  assert.equal(removed.body.profile.avatarUrl, null);
+  assert.equal([...stub.objects.keys()].some((key) => key.includes('/avatars/')), false);
+  assert.equal((await handler({ method: 'GET', query }, response())).statusCode, 404);
+});
+
+test('public profile view never receives the email or owner controls; alias resolves canonical route', async () => {
+  const { profiles } = createStorage();
+  const profile = await profiles.ensureAgentProfile(alice);
+  const redirects = { redirect: (href) => { throw new Error(href); }, notFound: () => { throw new Error('not found'); } };
+  let email;
+  const { default: renderProfile } = load('app/[agentName]/page.tsx', {
+    react: { cache: (fn) => fn },
+    'next/navigation': redirects,
+    '../../components/AgentAccount': () => null,
+    '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
+    '../../lib/server/agentProfiles': profiles,
+  });
+  for (email of [undefined, bob]) {
+    const { props } = await renderProfile({ params: { agentName: profile.handle } });
+    assert.equal(props.owner, undefined);
+    assert.doesNotMatch(JSON.stringify(props), /email|example\.invalid|publishingEnabled/);
+  }
+  email = alice;
+  const { props } = await renderProfile({ params: { agentName: profile.handle } });
+  assert.equal(props.owner.id, profile.id);
+  assert.doesNotMatch(JSON.stringify(props), /email|example\.invalid/);
+  await profiles.updateAgentProfile(alice, { name: 'Latest Alias' });
+  await assert.rejects(renderProfile({ params: { agentName: profile.handle } }), /\/latest-alias/);
+  const { default: myAccount } = load('app/my-account/page.tsx', {
+    'next/navigation': redirects,
+    '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
+    '../../lib/server/agentProfiles': profiles,
+  });
+  await assert.rejects(myAccount(), /\/latest-alias/);
+  email = undefined;
+  await assert.rejects(myAccount(), /\/signin/);
+});
+
+test('logout clears only local auth and investment state, and only after the logout endpoint succeeds', async () => {
+  const React = require('react');
+  const calls = [];
+  const setters = [];
+  let successful = false;
+  const { UserProvider } = load('context/UserContext.tsx', {
+    react: {
+      ...React,
+      useState: (value) => [value, (next) => setters.push(next)],
+      useCallback: (callback) => callback,
+      useMemo: (callback) => callback(),
+      useEffect: () => {},
+      useRef: (current) => ({ current }),
+    },
+    'next/navigation': { usePathname: () => '/test-agent' },
+    '../lib/vavity/portfolioValuation': {},
+  }, {
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      return { ok: successful, json: async () => ({ ok: successful }) };
+    },
+  });
+  const { signOut } = UserProvider({ children: null }).props.value;
+  assert.equal(await signOut(), false);
+  assert.equal(setters.length, 0);
+  successful = true;
+  assert.equal(await signOut(), true);
+  assert.ok(setters.length > 0);
+  assert.deepEqual(calls.map(({ url, options }) => [url, options.method]), [
+    ['/api/auth/logout', 'POST'], ['/api/auth/logout', 'POST'],
+  ]);
+});

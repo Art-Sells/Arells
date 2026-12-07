@@ -4,7 +4,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import React, { useEffect, useRef, useState } from 'react';
 import GuestLandingCopyright from '../../GuestLandingCopyright';
-import VideoPlayer from '../../VideoPlayer';
 import { usePosterLoopPlayback } from '../../../hooks/usePosterLoopPlayback';
 
 const imageLoader = ({ src, width, quality }: { src: string; width: number; quality?: number }) =>
@@ -16,7 +15,6 @@ type AssetGuestLandingProps = {
   /** Kept for call-site compatibility; slogan always says “investments”. */
   title?: string;
   slogan?: string;
-  /** When set on Bitcoin guest landing, shown above the trailer. */
   posterSrc?: string;
   /** Optional loop video; after it ends, fades into posterSrc, then replays after 5s. */
   posterLoopSrc?: string;
@@ -24,7 +22,6 @@ type AssetGuestLandingProps = {
   posterHeight?: number;
   posterAlt?: string;
   smallIcon?: boolean;
-  showTrailer?: boolean;
   hideWordmark?: boolean;
 };
 
@@ -36,7 +33,6 @@ export default function AssetGuestLanding({
   posterHeight = 2688,
   posterAlt = '',
   smallIcon = false,
-  showTrailer = false,
   hideWordmark = false,
 }: AssetGuestLandingProps) {
   const showPoster = Boolean(posterSrc);
@@ -127,7 +123,7 @@ export default function AssetGuestLanding({
         </p>
         <div
           className={`asset-guest-action-shell shadow-border-wrap asset-guest-action-shell--${cssModifier}${
-            showTrailer || showPoster ? ' asset-guest-trailer-shell' : ''
+            showPoster ? ' asset-guest-trailer-shell' : ''
           } asset-guest-mount-slide asset-guest-mount-slide--signin`}
         >
           <span className="shadow-border" aria-hidden="true" />
@@ -182,7 +178,6 @@ export default function AssetGuestLanding({
               </div>
             </div>
           ) : null}
-          {showTrailer ? <VideoPlayer theme="bitcoin" /> : null}
           <div className={`asset-guest-signin-nested asset-panel asset-panel--${cssModifier}`}>
             <div className="asset-guest-signin-inner">
               <Link

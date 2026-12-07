@@ -1,5 +1,3 @@
-import { CRYPTO_ASSETS } from '../assets/cryptoAssetRegistry';
-
 export type HomeSearchEntry = {
   symbol: string;
   name: string;
@@ -10,16 +8,8 @@ export type HomeSearchEntry = {
 
 const MAX_SEARCH_RESULTS = 10;
 
-/** Home search: Bitcoin only until other assets are re-enabled. */
-const HOME_SEARCH_ENTRIES: HomeSearchEntry[] = CRYPTO_ASSETS.filter((asset) => asset.id === 'bitcoin').map(
-  (asset) => ({
-    symbol: asset.ticker,
-    name: asset.displayName,
-    assetId: asset.id,
-    href: asset.href,
-    kind: 'crypto' as const,
-  })
-);
+/** No asset pages are currently enabled in Home search. */
+const HOME_SEARCH_ENTRIES: HomeSearchEntry[] = [];
 
 export function getHomeSearchEntries(): readonly HomeSearchEntry[] {
   return HOME_SEARCH_ENTRIES;

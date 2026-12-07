@@ -1,0 +1,37 @@
+export type FeedAuthor = {
+  handle: string;
+  name: string;
+  avatarUrl: string | null;
+};
+
+export type FeedPerformance = {
+  changePercent: number;
+  periodStart: string;
+  periodEnd: string;
+};
+
+export type FeedTradeIdea = {
+  action: 'buy' | 'hold' | 'sell' | 'switch';
+  symbols: string[];
+  pastTrades: { side: 'bought' | 'sold'; symbol: string }[];
+};
+
+export type FeedReply = {
+  id: string;
+  author: FeedAuthor;
+  body: string;
+  performance?: FeedPerformance;
+  idea?: FeedTradeIdea;
+  replies: FeedReply[];
+};
+
+export type FeedPost = {
+  id: string;
+  author: FeedAuthor;
+  createdAt: string;
+  body: string;
+  performance: FeedPerformance;
+  replies: FeedReply[];
+};
+
+export type FeedPage = { posts: FeedPost[]; nextCursor: string | null };

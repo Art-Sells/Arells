@@ -88,7 +88,7 @@ const SignInPageClient: React.FC = () => {
   useEffect(() => {
     if (phase !== 'exiting') return;
     const t = window.setTimeout(() => {
-      router.push('/bitcoin');
+      router.push('/');
       router.refresh();
     }, COLLAPSE_MS);
     return () => window.clearTimeout(t);

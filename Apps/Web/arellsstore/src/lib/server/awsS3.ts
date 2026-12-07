@@ -3,6 +3,12 @@ import { s3BucketNameOrThrow } from './s3Bucket';
 
 let s3Singleton: AWS.S3 | null = null;
 
+export function isMissingS3Object(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { code, statusCode } = error as { code?: string; statusCode?: number };
+  return code === 'NoSuchKey' || code === 'NotFound' || statusCode === 404;
+}
+
 /**
  * S3 for server / API routes. Reads WS_* (or standard AWS_* fallbacks).
  * If access keys are unset, credentials are omitted so the SDK can use the host IAM role (e.g. Amplify compute role).

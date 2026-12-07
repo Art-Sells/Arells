@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthPageShell from './AuthPageShell';
 import AuthFormMessage from './AuthFormMessage';
@@ -9,7 +10,6 @@ import AuthOtpCodeForm from './AuthOtpCodeForm';
 import AuthGoogleSection from './AuthGoogleSection';
 import { useAuthCredentialsRevealHeight } from './useAuthCredentialsRevealHeight';
 import { useUser } from '../../context/UserContext';
-import { assetSharePath } from '../../lib/assets/assetSharePath';
 import { EMAIL_RE, normalizeEmail } from '../../lib/auth/normalize';
 import {
   isConfirmFieldAuthError,
@@ -19,16 +19,13 @@ import {
 import { validateAuthPassword } from '../../lib/auth/validateAuthPassword';
 import { readReferralCodeFromDocumentCookie } from '../../lib/auth/referralClient';
 import { AUTH_COLLAPSE_SCROLL_TOP_MS, scrollDocumentToTopOverMs } from '../../lib/client/documentScroll';
-import {
-  emailVerifiedWelcomeCopy,
-  emailVerifiedWelcomePhaseCopy,
-} from '../../content/emailVerifiedWelcomeCopy';
+import { emailVerifiedWelcomeCopy } from '../../content/emailVerifiedWelcomeCopy';
 
 const COLLAPSE_MS = 1500;
 
 const SignUpPageClient: React.FC = () => {
   const router = useRouter();
-  const { refreshAuthSession, shareId } = useUser();
+  const { refreshAuthSession } = useUser();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -43,7 +40,6 @@ const SignUpPageClient: React.FC = () => {
   const [otpSubmitting, setOtpSubmitting] = useState(false);
   const [revealSuccess, setRevealSuccess] = useState(false);
   const [otpExiting, setOtpExiting] = useState(false);
-  const [loadingPortfolio, setLoadingPortfolio] = useState(false);
   /** Email/password fields hidden until Sign up is clicked. */
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const credentialsReveal = useAuthCredentialsRevealHeight(credentialsOpen);
@@ -68,7 +64,7 @@ const SignUpPageClient: React.FC = () => {
   useEffect(() => {
     if (phase !== 'googleExiting') return;
     const t = window.setTimeout(() => {
-      router.push('/bitcoin');
+      router.push('/');
       router.refresh();
     }, COLLAPSE_MS);
     return () => window.clearTimeout(t);
@@ -201,12 +197,6 @@ const SignUpPageClient: React.FC = () => {
     }
   };
 
-  const onViewPortfolio = () => {
-    if (loadingPortfolio) return;
-    setLoadingPortfolio(true);
-    window.location.assign(assetSharePath('/bitcoin', shareId));
-  };
-
   const formDisabled = phase === 'exiting' || phase === 'googleExiting';
   const belowMark =
     phase === 'exiting' ||
@@ -242,28 +232,17 @@ const SignUpPageClient: React.FC = () => {
               <div className="auth-verify-sent auth-verify-sent--verified-success">
                 <div className="auth-verified-welcome" aria-live="polite">
                   <p className="auth-verified-welcome-headline">{emailVerifiedWelcomeCopy.headline}</p>
-                  <p className="auth-verified-welcome-paragraph">{emailVerifiedWelcomeCopy.paragraphs[0]}</p>
+                  <p className="auth-verified-welcome-paragraph">{emailVerifiedWelcomeCopy.message}</p>
                   <div className="auth-verified-welcome-phases auth-verified-welcome-phases--stacked myinv-accent-border">
                     <div className="auth-verified-phase-section myinv-accent-border">
-                      <p className="auth-verified-welcome-phase-line auth-verified-welcome-phase-line--portfolio-cta">
-                        {emailVerifiedWelcomePhaseCopy.portfolioBenefitLine}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={onViewPortfolio}
-                        disabled={loadingPortfolio}
-                        aria-busy={loadingPortfolio || undefined}
-                        className={`auth-secondary-link auth-submit--accent asset-range-button myinv-range-button auth-verify-success-cta${
-                          loadingPortfolio ? ' is-loading' : ''
-                        }`}
+                      <Link
+                        href="/"
+                        className="auth-secondary-link auth-submit--accent asset-range-button myinv-range-button auth-verify-success-cta"
                       >
                         <span className="auth-verify-success-cta-label">
-                          {emailVerifiedWelcomePhaseCopy.portfolioCtaLabel}
+                          {emailVerifiedWelcomeCopy.ctaLabel}
                         </span>
-                        {loadingPortfolio ? (
-                          <span className="auth-verify-success-cta-spinner" aria-hidden="true" />
-                        ) : null}
-                      </button>
+                      </Link>
                     </div>
                   </div>
                 </div>

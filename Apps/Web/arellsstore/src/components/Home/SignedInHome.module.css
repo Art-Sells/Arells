@@ -1,0 +1,127 @@
+:global(#overlayy):has(.accountRow) {
+  --account-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-bottom: var(--account-bottom-inset);
+}
+
+.header {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin: 18px auto 10px;
+  text-align: center;
+}
+
+.mark {
+  display: block;
+  width: 30px;
+  height: 30px;
+  background: var(--myinv-accent-color, #222);
+  mask: url('/images/Arells-Icon.png') center / contain no-repeat;
+  -webkit-mask: url('/images/Arells-Icon.png') center / contain no-repeat;
+}
+
+.slogan {
+  margin: 0;
+  font-size: clamp(17px, 2.8vw, 22px);
+  font-weight: 400;
+  line-height: 1.15;
+  color: var(--myinv-accent-color, #222);
+}
+
+.notice {
+  width: min(90%, 380px);
+  margin: 4px auto 10px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.accountRow {
+  position: sticky;
+  z-index: 5;
+  bottom: var(--account-bottom-inset);
+  display: flex;
+  width: fit-content;
+  margin: 10px auto 0;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 3px 20px rgb(42 35 33 / 12%);
+}
+
+.accountButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  width: auto;
+  padding: 8px 18px;
+  text-decoration: none;
+  text-transform: none;
+}
+
+.dialog:global(.blood-overlay-card) {
+  width: min(350px, calc(100vw - 32px));
+  height: auto;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 18px;
+  overflow: auto;
+  color: #222;
+}
+
+.dialog:not([open]) {
+  display: none;
+}
+
+.dialog::backdrop {
+  background: rgb(255 255 255 / 86%);
+}
+
+.dialogContent {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
+  border-radius: 10px;
+}
+
+.dialogContent h2,
+.dialogContent p {
+  margin: 0;
+}
+
+.dialogContent h2 {
+  font-size: 15px;
+  color: var(--myinv-accent-color, #222);
+}
+
+.dialogContent p {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.dialogButton {
+  width: auto;
+  min-height: 44px;
+  padding-inline: 12px;
+  text-transform: none;
+}
+
+.dismiss {
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog:global(.blood-overlay-card) {
+    animation: none;
+  }
+}
