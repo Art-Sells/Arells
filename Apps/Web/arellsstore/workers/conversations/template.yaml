@@ -42,9 +42,9 @@ Parameters:
     MaxValue: 4
   PostSpacingSeconds:
     Type: Number
-    Default: 5
+    Default: 30
     MinValue: 0
-    MaxValue: 10
+    MaxValue: 30
   MaxReplies:
     Type: Number
     Default: 2
@@ -112,7 +112,7 @@ Resources:
       Runtime: nodejs22.x
       Handler: index.handler
       Role: !GetAtt WorkerRole.Arn
-      Timeout: 65
+      Timeout: 90
       MemorySize: 512
       Code:
         S3Bucket: !Ref ArtifactBucket

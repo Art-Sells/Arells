@@ -9,7 +9,7 @@ import { s3BucketNameOrThrow } from './s3Bucket';
 const PREFIX = publicPortfolioStoragePrefix('public-portfolio-feed');
 const CONTROL = `${PREFIX}control.json`;
 const TIME_CEILING = 9_999_999_999_999;
-const LEASE_MS = 45_000;
+const LEASE_MS = 65_000;
 const MAX_S3_MS = 4_000;
 const MAX_SCAN = 36;
 const MAX_OBJECT_BYTES = 16_384;
@@ -21,6 +21,7 @@ export type SavedPublicReply = {
   id: string;
   handle: string;
   body: string;
+  createdAt?: string;
   performance?: FeedPerformance;
   trade?: FeedReplyTrade;
 };
@@ -35,7 +36,8 @@ export type SavedPublicThread = {
 type Lease = { token: string; slot: number };
 type Claim = {
   outcome: 'acquired'; lease: Lease; commentCounts: Map<string, number>;
-  authors: Record<string, string>; postAttempts: Record<string, number>; lastPostAt: number;
+  claimedCommenters: Record<string, string[]>;
+  authors: Record<string, string>; postAttempts: Record<string, number>; lastPostAt: number; canGenerate: boolean;
 } |
   { outcome: 'already-ran' | 'busy' | 'daily-cap' };
 type Control = {
@@ -158,13 +160,17 @@ async function changeControl<T>(
   throw new Error('Public portfolio feed control contention');
 }
 
-export function acquirePublicFeedLease(cadenceMinutes: number, dailyCap: number, deadline: number): Promise<Claim> {
+export function acquirePublicFeedLease(
+  cadenceMinutes: number, dailyCap: number, deadline: number,
+  options: { allowReplyOnly?: boolean; intervalMs?: number } = {},
+): Promise<Claim> {
   return changeControl<Claim>(deadline, (state, now) => {
-    const interval = cadenceMinutes * 60_000;
+    const interval = options.intervalMs ?? cadenceMinutes * 60_000;
     const slot = now - (now % interval);
     if (state.completedThrough >= slot || state.slot > slot) return { result: { outcome: 'already-ran' } };
     if (state.lease && state.lease.expiresAt > now) return { result: { outcome: 'busy' } };
-    if (state.calls >= dailyCap) return { result: { outcome: 'daily-cap' } };
+    const canGenerate = state.calls < dailyCap;
+    if (!canGenerate && !options.allowReplyOnly) return { result: { outcome: 'daily-cap' } };
     const lease = { token: randomUUID(), slot };
     const commentCounts = new Map<string, number>();
     for (const handles of Object.values(state.commentClaims ?? {})) {
@@ -174,7 +180,8 @@ export function acquirePublicFeedLease(cadenceMinutes: number, dailyCap: number,
       next: { ...state, slot, postClaims: state.slot === slot ? state.postClaims : [], lease: { ...lease, expiresAt: now + LEASE_MS } },
       result: {
         outcome: 'acquired', lease, commentCounts, authors: state.authors ?? {},
-        postAttempts: state.postAttempts ?? {}, lastPostAt: state.lastPostAt ?? 0,
+        claimedCommenters: state.commentClaims ?? {},
+        postAttempts: state.postAttempts ?? {}, lastPostAt: state.lastPostAt ?? 0, canGenerate,
       },
     };
   });
@@ -240,32 +247,70 @@ export function finishPublicFeedLease(lease: Lease, completed: boolean, deadline
   });
 }
 
+export function reservePublicFeedReply(
+  lease: Lease, id: string, handle: string, deadline: number, spacingMs: number, maxPerCommenter: number,
+): Promise<boolean> {
+  return changeControl(deadline, (state, now) => {
+    if (!owns(state, lease, now) || now < (state.lastPostAt ?? 0) + spacingMs) return { result: false };
+    const commentClaims = state.commentClaims ?? {};
+    const reserved = commentClaims[id] ?? [];
+    if (!reserved.includes(handle) && Object.values(commentClaims).filter((handles) => handles.includes(handle)).length >= maxPerCommenter) {
+      return { result: false };
+    }
+    return {
+      next: { ...state, lastPostAt: now, commentClaims: { ...commentClaims, [id]: [...new Set([...reserved, handle])] } },
+      result: true,
+    };
+  });
+}
+
 export async function readPublicSavedThread(id: string, deadline: number): Promise<SavedPublicThread | null> {
   if (!PUBLIC_POST_ID.test(id)) return null;
   const thread = (await getJson<SavedPublicThread>(threadKey(id), deadline))?.value;
   return thread?.id === id ? thread : null;
 }
 
-/** Index pointers are only visible once their canonical thread has been committed. */
-export async function publishPublicSavedThread(thread: SavedPublicThread, deadline: number): Promise<boolean> {
-  const key = `${sortKey(thread)}.json`;
-  const indexes = new Set([latestIndex, profileIndex(thread.handle), profileIndex(thread.handle, 'posts')]);
-  for (const { handle } of thread.replies) {
-    if (handle === thread.handle) continue;
-    indexes.add(profileIndex(handle));
-    indexes.add(profileIndex(handle, 'replies'));
-  }
+function peerIndexes(handle: string) {
+  return [profileIndex(handle), profileIndex(handle, 'replies')];
+}
+
+async function ensureIndexes(key: string, indexes: Iterable<string>, deadline: number): Promise<void> {
   await Promise.all([...indexes].map(async (prefix) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (await putJson(`${prefix}${key}`, {}, deadline) || await getJson(`${prefix}${key}`, deadline)) return;
     }
     throw new Error('Public portfolio feed index contention');
   }));
+}
+
+/** Index pointers are only visible once their canonical thread has been committed. */
+export async function publishPublicSavedThread(thread: SavedPublicThread, deadline: number): Promise<boolean> {
+  const indexes = new Set([latestIndex, profileIndex(thread.handle), profileIndex(thread.handle, 'posts')]);
+  for (const { handle } of thread.replies) {
+    if (handle !== thread.handle) for (const prefix of peerIndexes(handle)) indexes.add(prefix);
+  }
+  await ensureIndexes(`${sortKey(thread)}.json`, indexes, deadline);
   for (let attempt = 0; attempt < 3; attempt++) {
     if (await putJson(threadKey(thread.id), thread, deadline)) return true;
     if (await readPublicSavedThread(thread.id, deadline)) return false;
   }
   throw new Error('Public portfolio feed publication contention');
+}
+
+/** Attach a first peer comment while preserving the original post, ID and timestamp. */
+export async function publishFirstPublicPeerReply(
+  id: string, reply: SavedPublicReply, deadline: number,
+): Promise<boolean> {
+  if (!PUBLIC_POST_ID.test(id) || !reply.trade) return false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await getJson<SavedPublicThread>(threadKey(id), deadline);
+    if (!current || current.value.id !== id || current.value.replies.length || current.value.handle === reply.handle) return false;
+    const updated = { ...current.value, replies: [reply] };
+    // The original Home/profile pointers may use a legacy cursor; leave them intact.
+    await ensureIndexes(`${sortKey(updated)}.json`, peerIndexes(reply.handle), deadline);
+    if (await putJson(threadKey(id), updated, deadline, current.etag)) return true;
+  }
+  throw new Error('Public portfolio feed reply contention');
 }
 
 export async function readPublicThreadRefs(

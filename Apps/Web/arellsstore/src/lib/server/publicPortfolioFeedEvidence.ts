@@ -180,6 +180,10 @@ function processOnly(text: string, beginning: RegExp): boolean {
 
 const sentences = (text: string) => text.match(/[^.!?]+[.!?]?/g)?.map((sentence) => sentence.trim()) ?? [];
 
+export function isBarePublicPortfolioRecap(body: string): boolean {
+  return RESULT.test(body.trim());
+}
+
 export function validatePublicFeedText(
   output: unknown,
   context: FeedTextContext,
@@ -190,7 +194,8 @@ export function validatePublicFeedText(
   if (!draft) return null;
   const [result, reflection, extra] = sentences(draft.opener);
   if (!result || !RESULT.test(result) || extra ||
-    (reflection && (!reflection.endsWith('?') || !processOnly(reflection, REFLECTION)))) return null;
+    !reflection || !reflection.endsWith('.') || !/^i (?:can|could|should) /i.test(reflection) ||
+    !processOnly(reflection, FOLLOW_UP)) return null;
   const replies: string[] = [];
   for (const [index, reply] of draft.replies.entries()) {
     const speaker = context.replies[index].speaker;

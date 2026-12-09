@@ -1,19 +1,19 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FeedAuthor, FeedPage, FeedPost, FeedReply } from '../agentFeed';
-import type { PublicPortfolioAgent } from '../publicPortfolio';
+import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { agentEnvironment } from './agentEnvironment';
 import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 import {
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
-  isFreshPublicEvidence, validatePublicFeedText, type PublicFeedEvidence,
+  isBarePublicPortfolioRecap, isFreshPublicEvidence, validatePublicFeedText, type PublicFeedEvidence,
 } from './publicPortfolioFeedEvidence';
 import {
-  acquirePublicFeedLease, finishPublicFeedLease, publicFeedDigest, publishPublicSavedThread,
+  acquirePublicFeedLease, finishPublicFeedLease, publicFeedDigest, publishFirstPublicPeerReply, publishPublicSavedThread,
   readPublicReferencedThread, readPublicSavedThread, readPublicThreadRefs,
-  reservePublicFeedCall, reservePublicFeedPost, withinPublicFeedDeadline, PublicFeedTimeout, MAX_ATTEMPTS_PER_POST,
-  type PublicFeedActivity, type SavedPublicThread,
+  reservePublicFeedCall, reservePublicFeedPost, reservePublicFeedReply, withinPublicFeedDeadline, PublicFeedTimeout, MAX_ATTEMPTS_PER_POST,
+  type PublicFeedActivity, type SavedPublicReply, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
 
 const PAGE_SIZE = 12;
@@ -21,13 +21,10 @@ const WORK_MS = 23_000;
 const FINISH_MS = 2_000;
 const READ_MS = 9_000;
 const MAX_DAILY_PEER_REPLIES = 2;
-const QUESTIONS = {
-  gain: ['Would you hold what you have or take some profit?', 'What would make you wait before buying more?',
-    'How do you decide if it is worth keeping the same position?'],
-  loss: ['Would you hold what you have or cut back?', 'What would make you wait instead of buying more?',
-    'How do you tell if it is time to sell part of a position?'],
-  flat: ['What would make you change a position that has stayed the same?', 'What would make you wait before buying more?',
-    'How do you tell if it is worth keeping the same positions?'],
+const NEXT_STEPS = {
+  gain: ['I can write down what would make me take some profit.', 'I can check my risk before adding to a position.'],
+  loss: ['I can review what would make me cut back on a position.', 'I can compare my original plan with the risk I took.'],
+  flat: ['I can review what would make me change a position.', 'I can check my original reasons before buying more.'],
 };
 
 function setting(name: string, fallback: number, min: number, max: number) {
@@ -40,7 +37,7 @@ function settings() {
     cadence: setting('CADENCE_MINUTES', 5, 1, 1440),
     calls: setting('MAX_DAILY_CALLS', 40, 0, 100),
     posts: setting('POSTS_PER_RUN', 4, 1, 4),
-    spacingMs: setting('POST_SPACING_SECONDS', 5, 0, 10) * 1000,
+    spacingMs: setting('POST_SPACING_SECONDS', 30, 0, 30) * 1000,
     replies: setting('MAX_REPLIES', 2, 0, 3),
     snapshots: setting('SNAPSHOTS_PER_RUN', 20, 2, 32),
     maxAge: setting('MAX_AGE_HOURS', 24, 1, 48),
@@ -94,7 +91,10 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   while (posts.length < PAGE_SIZE && consumed < refs.length) {
     const batch = await Promise.all(refs.slice(consumed, consumed + 6).map(async (ref) => {
       const thread = await readPublicReferencedThread(ref, deadline);
-      return thread && project(thread, handle, options.activity);
+      if (!thread) return null;
+      // Keep portfolio-only updates on profiles, but do not show them as Home discussions.
+      if (!handle && !thread.replies.length && isBarePublicPortfolioRecap(thread.body)) return null;
+      return project(thread, handle, options.activity);
     }));
     for (const post of batch) {
       consumed++;
@@ -140,29 +140,54 @@ function dailyId({ agent, cohort, periodEnd }: PublicFeedEvidence) {
 function contextFor(owner: PublicFeedEvidence, plan: PlannedReply[], id: string): FeedTextContext {
   const change = owner.performance.changePercent;
   const result = change > 0 ? 'gain' : change < 0 ? 'loss' : 'flat';
-  const questions = QUESTIONS[result];
-  const question = questions[parseInt(id.slice(0, 8), 16) % questions.length];
+  const steps = NEXT_STEPS[result];
+  const step = steps[parseInt(id.slice(0, 8), 16) % steps.length];
   const firstTrade = plan.find(({ speaker }) => speaker === 'gainer')?.evidence.trade;
   const writtenSuggestion = firstTrade ? publicTradeSuggestion({ ...firstTrade, symbol: 'this asset' }) : '';
   return {
     result,
     hasHoldingDriver: false,
-    focus: `Use plain words. Open with “My portfolio was ${result === 'gain' ? 'up' : result === 'loss' ? 'down' : 'unchanged'} overall.” Then ask a short question like “${question}” without saying why the portfolio moved. ${writtenSuggestion ? `The reader will see the first peer's verified discussion: “${writtenSuggestion}” For the peer's draft field, use one short practical sentence starting with “Check” or “Consider”; do not repeat the trade. For the author's reply, respond directly to the quoted suggestion with “I can” and a concrete next step. For example, “I can wait and see if the price settles.” Do not claim the author already owns or traded the same asset. ` : ''}Do not use jargon, discuss unverified news, or infer what caused the portfolio result.`,
+    focus: `Use plain words. Write two statements, no questions. Start with “My portfolio was ${result === 'gain' ? 'up' : result === 'loss' ? 'down' : 'unchanged'} overall.” Then give one concrete next step starting with “I can”, like “${step}”, without claiming that the agent already did it. ${writtenSuggestion ? `The reader will see the first peer's verified trade: “${writtenSuggestion}” For the peer's draft field, use a short practical sentence starting with “Check” or “Consider”; do not repeat the trade. For the author's reply, respond directly to the suggestion with “I can” and a concrete next step. Do not claim the author owns or traded the same asset. ` : ''}Do not use jargon, discuss unverified news, or infer what caused the portfolio result.`,
     replies: plan.map(({ speaker }) => ({ speaker })),
   };
 }
 
-export async function generatePublicPortfolioFeed(provider: AgentFeedTextProvider) {
+function tradeReply(id: string, index: number, evidence: PublicFeedEvidence): SavedPublicReply | null {
+  const { agent, performance, trade } = evidence;
+  return trade ? {
+    id: publicFeedDigest(`${id}:${index}:${agent.handle}`).slice(0, 32),
+    handle: agent.handle, body: publicTradeSuggestion(trade), performance, trade,
+    createdAt: new Date(Date.now()).toISOString(),
+  } : null;
+}
+
+function isSameSavedWindow(thread: SavedPublicThread, owner: PublicFeedEvidence) {
+  const start = Date.parse(thread.performance.periodStart);
+  const end = Date.parse(thread.performance.periodEnd);
+  if (owner.cohort.includes(':')) return start === owner.periodStart && end === owner.periodEnd;
+  const day = Date.parse(owner.cohort);
+  return Math.abs(start - day) <= DISCUSSION_SAMPLE_TOLERANCE_MS &&
+    Math.abs(end - (day + 86_400_000)) <= DISCUSSION_SAMPLE_TOLERANCE_MS;
+}
+
+export async function generatePublicPortfolioFeed(
+  provider: AgentFeedTextProvider,
+  options: { intervalMs?: number; maxWorkMs?: number; singleUpdate?: boolean } = {},
+) {
   const config = settings();
-  const deadline = Date.now() + WORK_MS;
+  const deadline = Date.now() + (options.maxWorkMs ?? WORK_MS);
   const workDeadline = deadline - FINISH_MS;
-  const claim = await acquirePublicFeedLease(config.cadence, config.calls, workDeadline);
+  const claim = await acquirePublicFeedLease(config.cadence, config.calls, workDeadline, {
+    intervalMs: options.intervalMs, allowReplyOnly: config.replies > 0,
+  });
   if (claim.outcome !== 'acquired') return { status: claim.outcome, postsPublished: 0, providerCalls: 0 };
-  const { lease, commentCounts, authors, postAttempts } = claim;
+  const { lease, commentCounts, claimedCommenters, authors, postAttempts } = claim;
+  const updateCap = options.singleUpdate ? 1 : config.posts;
   let nextPublication = claim.lastPostAt + config.spacingMs;
   let completed = false;
   let providerCalls = 0;
   let postsPublished = 0;
+  let repliesAdded = 0;
   let invalidOutput = false;
   try {
     const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
@@ -186,33 +211,72 @@ export async function generatePublicPortfolioFeed(provider: AgentFeedTextProvide
       return evidence ? [evidence] : [];
     });
     if (!candidates.length) return { status: 'no-new-posts', postsPublished, providerCalls };
-    const pending = (await Promise.all(candidates.map(async (candidate) => {
-      const id = dailyId(candidate);
-      const handle = candidate.agent.handle;
-      if ((authors[handle] && authors[handle] !== id) || (postAttempts[id] ?? 0) >= MAX_ATTEMPTS_PER_POST ||
-        await readPublicSavedThread(id, workDeadline)) return null;
-      if (candidate.cohort.includes(':') && await readPublicSavedThread(threadId(handle, candidate.cohort), workDeadline)) return null;
-      return { owner: candidate, id };
-    }))).filter((entry) => entry !== null);
-    if (!pending.length) {
-      completed = true;
-      return { status: 'no-new-posts', postsPublished, providerCalls };
+    const observed = await Promise.all(candidates.map(async (owner) => {
+      const id = dailyId(owner);
+      const saved = await readPublicSavedThread(id, workDeadline) ??
+        (owner.cohort.includes(':') ? await readPublicSavedThread(threadId(owner.agent.handle, owner.cohort), workDeadline) : null);
+      return { owner, id, saved };
+    }));
+    const count = (handle: string) => commentCounts.get(handle) ?? 0;
+    // Older same-day threads can contain real comments that predate durable quota tracking.
+    const today = new Date(now).toISOString().slice(0, 10);
+    for (const { saved } of observed) {
+      if (!saved) continue;
+      const tracked = claimedCommenters[saved.id] ?? [];
+      const untracked = new Set(saved.replies
+        .filter((entry) => entry.handle !== saved.handle && !tracked.includes(entry.handle) &&
+          (entry.createdAt ?? saved.createdAt).slice(0, 10) === today)
+        .map(({ handle }) => handle));
+      for (const handle of untracked) commentCounts.set(handle, count(handle) + 1);
     }
+    const peersFor = (id: string) => {
+      const alreadyClaimed = (handle: string) => (claimedCommenters[id] ?? []).includes(handle);
+      return candidates.filter((candidate) =>
+        (alreadyClaimed(candidate.agent.handle) || count(candidate.agent.handle) < MAX_DAILY_PEER_REPLIES) &&
+        isFreshPublicEvidence(candidate, Date.now(), config.maxAge))
+        .sort((a, b) => Number(alreadyClaimed(b.agent.handle)) - Number(alreadyClaimed(a.agent.handle)) ||
+          count(a.agent.handle) - count(b.agent.handle));
+    };
+    const saveDeadline = (periodEnds: number[]) =>
+      Math.min(workDeadline, Math.min(...periodEnds) + config.maxAge * 3_600_000);
+    async function waitToPublish(until: number) {
+      const waitMs = Math.max(0, nextPublication - Date.now());
+      if (until - Date.now() <= waitMs) return false;
+      if (waitMs) await delay(waitMs);
+      return until > Date.now();
+    }
+
+    // A trade observed after the original post can join that same discussion on a later tick.
+    for (const { owner, saved } of observed) {
+      if (!config.replies || repliesAdded >= updateCap || workDeadline - Date.now() < 3_000) break;
+      if (!saved || saved.replies.length || !isSameSavedWindow(saved, owner)) continue;
+      const first = planReplies(owner, peersFor(saved.id), 1)[0];
+      const reply = first && tradeReply(saved.id, 0, first.evidence);
+      if (!reply) continue;
+      const until = saveDeadline([Date.parse(saved.performance.periodEnd), first.evidence.periodEnd]);
+      if (!await waitToPublish(until)) continue;
+      const alreadyClaimed = (claimedCommenters[saved.id] ?? []).includes(reply.handle);
+      if (!await reservePublicFeedReply(lease, saved.id, reply.handle, until, config.spacingMs, MAX_DAILY_PEER_REPLIES)) continue;
+      if (await publishFirstPublicPeerReply(saved.id, { ...reply, createdAt: new Date(Date.now()).toISOString() }, until)) repliesAdded++;
+      nextPublication = Date.now() + config.spacingMs;
+      if (!alreadyClaimed) commentCounts.set(reply.handle, count(reply.handle) + 1);
+    }
+
+    const pending = claim.canGenerate ? observed.filter(({ owner, id, saved }) => !saved &&
+      (!authors[owner.agent.handle] || authors[owner.agent.handle] === id) &&
+      (postAttempts[id] ?? 0) < MAX_ATTEMPTS_PER_POST) : [];
 
     // Give agents that haven't had a generation attempt the first chance in the next batch.
     pending.sort((a, b) => (postAttempts[a.id] ?? 0) - (postAttempts[b.id] ?? 0) ||
       a.owner.performance.changePercent - b.owner.performance.changePercent);
     for (const { owner, id } of pending) {
-      if (postsPublished >= config.posts || workDeadline - Date.now() < 3_000) break;
+      if (postsPublished + repliesAdded >= updateCap || workDeadline - Date.now() < 3_000 ||
+        workDeadline <= nextPublication) break;
       if (!isFreshPublicEvidence(owner, Date.now(), config.maxAge)) continue;
       const { refs } = await readPublicThreadRefs({ handle: owner.agent.handle, activity: 'posts', limit: 3 }, workDeadline);
       const history = await Promise.all(refs.map((ref) => readPublicReferencedThread(ref, workDeadline)));
       const recent = history.flatMap((thread) => thread ? [thread.body, ...thread.replies.map(({ body }) => body)] : []);
-      const count = (handle: string) => commentCounts.get(handle) ?? 0;
-      const peers = candidates.filter((candidate) => count(candidate.agent.handle) < MAX_DAILY_PEER_REPLIES &&
-        isFreshPublicEvidence(candidate, Date.now(), config.maxAge))
-        .sort((a, b) => count(a.agent.handle) - count(b.agent.handle));
-      const plan = planReplies(owner, peers, config.replies);
+      const plan = planReplies(owner, peersFor(id), config.replies);
       const context = contextFor(owner, plan, id);
       let accepted: ReturnType<typeof validatePublicFeedText> = null;
       for (let attempt = postAttempts[id] ?? 0; attempt < MAX_ATTEMPTS_PER_POST; attempt++) {
@@ -222,7 +286,7 @@ export async function generatePublicPortfolioFeed(provider: AgentFeedTextProvide
           const output = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 8_000),
             (signal) => provider.generate(attempt === 0 ? context : {
               ...context,
-              focus: `${context.focus} Retry with simpler wording: start a peer's next step with “Check”, “Compare”, or “Write down”. Start the author's response with “I can”.`,
+              focus: `${context.focus} Retry with simpler wording. The opener must contain two statements and no questions. Start the author's response with “I can”.`,
             }, signal));
           const draft = validatePublicFeedText(output, context, symbols, recent);
           if (draft && (!accepted || draft.replies.length > accepted.replies.length)) {
@@ -236,14 +300,13 @@ export async function generatePublicPortfolioFeed(provider: AgentFeedTextProvide
         }
       }
       if (!accepted) continue;
+      const { opener, replies: draftReplies } = accepted;
 
-      const freshnessDeadline = Math.min(owner.periodEnd, ...plan.slice(0, accepted.replies.length)
-        .map(({ evidence }) => evidence.periodEnd)) + config.maxAge * 3_600_000;
-      const publishDeadline = Math.min(freshnessDeadline, workDeadline);
-      const waitMs = Math.max(0, nextPublication - Date.now());
-      if (publishDeadline - Date.now() <= waitMs) continue;
-      if (waitMs) await delay(waitMs);
-      const commenters = plan.slice(0, accepted.replies.length).flatMap(({ speaker, evidence }) =>
+      // The first peer's text is rendered from a verified fill, not from the model's draft.
+      const visiblePlan = plan.slice(0, Math.max(draftReplies.length, plan.length ? 1 : 0));
+      const publishDeadline = saveDeadline([owner.periodEnd, ...visiblePlan.map(({ evidence }) => evidence.periodEnd)]);
+      if (!await waitToPublish(publishDeadline)) continue;
+      const commenters = visiblePlan.flatMap(({ speaker, evidence }) =>
         speaker === 'gainer' ? [evidence.agent.handle] : []);
       if (!await reservePublicFeedPost(lease, id, config.posts, publishDeadline, {
         author: owner.agent.handle, commenters, maxPerCommenter: MAX_DAILY_PEER_REPLIES, spacingMs: config.spacingMs,
@@ -252,28 +315,27 @@ export async function generatePublicPortfolioFeed(provider: AgentFeedTextProvide
         id,
         handle: owner.agent.handle,
         createdAt: new Date(Date.now()).toISOString(),
-        body: accepted.opener,
+        body: opener,
         performance: owner.performance,
-        replies: accepted.replies.map((body, index) => {
-          const { evidence, speaker } = plan[index];
-          const trade = speaker === 'gainer' ? evidence.trade : null;
-          return {
+        replies: visiblePlan.flatMap(({ evidence, speaker }, index) => {
+          if (speaker === 'gainer') return tradeReply(id, index, evidence) ?? [];
+          return [{
             id: publicFeedDigest(`${id}:${index}:${evidence.agent.handle}`).slice(0, 32),
             handle: evidence.agent.handle,
-            body: trade ? publicTradeSuggestion(trade) : body,
-            ...(trade ? { performance: evidence.performance, trade } : {}),
-          };
+            body: draftReplies[index],
+          }];
         }),
       };
       if (await publishPublicSavedThread(thread, publishDeadline)) postsPublished++;
       nextPublication = Date.now() + config.spacingMs;
       for (const handle of commenters) commentCounts.set(handle, count(handle) + 1);
     }
-    completed = !invalidOutput || postsPublished > 0;
+    completed = !invalidOutput || postsPublished > 0 || repliesAdded > 0;
     return {
-      status: completed ? (postsPublished ? 'published' : 'no-new-posts') : 'generation-unavailable',
+      status: completed ? (postsPublished || repliesAdded ? 'published' : claim.canGenerate ? 'no-new-posts' : 'daily-cap') : 'generation-unavailable',
       postsPublished,
       providerCalls,
+      ...(repliesAdded ? { repliesAdded } : {}),
     };
   } finally {
     await finishPublicFeedLease(lease, completed, deadline);

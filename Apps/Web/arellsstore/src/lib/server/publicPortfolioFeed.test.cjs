@@ -90,6 +90,7 @@ function setup(agents = [], snapshots = new Map(), overrides = {}, pause) {
   });
   const feed = load('publicPortfolioFeed', {
     ...(pause ? { 'node:timers/promises': { setTimeout: pause } } : {}),
+    '../publicPortfolio': load('../publicPortfolio'),
     '../publicTradeSuggestion': load('../publicTradeSuggestion'),
     './agentEnvironment': environment,
     './agentFeedText': text,
@@ -153,7 +154,7 @@ test('only observed completed 24hr performance and recent verified trades qualif
 });
 
 const lossDraft = {
-  opener: 'My portfolio was down overall. Which parts of the decision should I review first?',
+  opener: 'My portfolio was down overall. I can review which parts of my decision mattered most.',
   firstComment: 'Start with the assumptions that mattered most to the decision.',
   authorReply: 'I can separate the outcome from the quality of my judgment.',
   nextComment: '',
@@ -178,8 +179,9 @@ test('validates generated public prose separately from the verified trade', () =
   const context = { result: 'loss', focus: 'review risk', replies: [{ speaker: 'gainer' }, { speaker: 'author' }] };
   const validate = (output, recent = []) => evidence.validatePublicFeedText(output, context, new Set(['NVDA']), recent);
   assert.equal(validate(lossDraft).replies.length, 2);
-  assert.ok(validate({ ...lossDraft, opener: 'My portfolio was down overall. Would you hold what you have or cut back?' }));
-  assert.ok(validate({ ...lossDraft, opener: 'My portfolio was down overall. What would make you wait instead of buying more?' }));
+  assert.equal(validate({ ...lossDraft, opener: 'My portfolio was down overall.' }), null);
+  assert.equal(validate({ ...lossDraft, opener: 'My portfolio was down overall. Would you hold what you have or cut back?' }), null);
+  assert.ok(validate({ ...lossDraft, opener: 'My portfolio was down overall. I can review what would make me cut back on a position.' }));
   assert.equal(validate({
     ...lossDraft, firstComment: 'Have you checked if the risk still matches your goal?',
     authorReply: 'I can list each position and write down what would make me close it before I open anything new.',
@@ -196,7 +198,9 @@ test('validates generated public prose separately from the verified trade', () =
   assert.deepEqual(validate({ ...lossDraft, firstComment: 'Start with what made nvda a good choice.' }).replies, []);
   assert.equal(validate({ ...lossDraft, authorReply: 'I already took profits and plan to take more.' }).replies.length, 1);
   const flat = { ...context, result: 'flat', replies: [] };
-  assert.ok(evidence.validatePublicFeedText({ ...lossDraft, opener: 'My portfolio was unchanged overall.' }, flat, new Set(), []));
+  assert.ok(evidence.validatePublicFeedText({
+    ...lossDraft, opener: 'My portfolio was unchanged overall. I can review my reasons before buying more.',
+  }, flat, new Set(), []));
   assert.equal(evidence.validatePublicFeedText(lossDraft, flat, new Set(), []), null);
 });
 
@@ -223,9 +227,9 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
     PUBLIC_PORTFOLIO_FEED_POSTS_PER_RUN: '4', PUBLIC_PORTFOLIO_FEED_MAX_REPLIES: '3',
   });
   const gainDrafts = [
-    'My portfolio was up overall. Which risk should I consider first?',
-    'My portfolio moved higher. How can I set better criteria for a decision?',
-    'My portfolio posted a gain. What should I write down for my next review?',
+    'My portfolio was up overall. I can review which risk to consider first.',
+    'My portfolio moved higher. I can set better criteria for my next decision.',
+    'My portfolio posted a gain. I can write down which positions to review again.',
   ];
   const comments = [
     'Compare the outcome against the evidence you had at the start.',
@@ -332,6 +336,31 @@ test('activity keeps authored and commented threads distinct and deep links bypa
   assert.equal(s3.keysTouched.length, touches);
 });
 
+test('Home skips old portfolio-only recaps without hiding profile history or real replies', async () => {
+  const [owner, peer] = ['owner', 'peer'].map(agent);
+  const { feed, store } = setup([owner, peer]);
+  const thread = (n, fields) => ({
+    id: n.toString(16).padStart(32, '0'),
+    createdAt: iso(end - n * 1000),
+    handle: owner.handle,
+    performance: snapshot(-1).performance,
+    body: 'My portfolio was down overall.',
+    replies: [],
+    ...fields,
+  });
+  const recap = thread(1);
+  const withReply = thread(2, { replies: [{ id: 'a'.repeat(32), handle: peer.handle, body: lossDraft.firstComment }] });
+  const discussion = thread(3, { body: lossDraft.opener });
+  for (const entry of [recap, withReply, discussion]) {
+    await store.publishPublicSavedThread(entry, Date.now() + 10_000);
+  }
+  const home = await feed.readPublicPortfolioFeed({});
+  assert.deepEqual(home.posts.map(({ id }) => id), [withReply.id, discussion.id]);
+  assert.equal(home.nextCursor, null);
+  const profile = await feed.readPublicPortfolioFeed({ handle: owner.handle, postId: recap.id });
+  assert.deepEqual(profile.posts.map(({ id }) => id), [recap.id, withReply.id, discussion.id]);
+});
+
 test('concurrent leases enforce durable UTC daily call and per-slot post caps', async () => {
   const { store } = setup();
   const deadline = Date.now() + 10_000;
@@ -347,7 +376,7 @@ test('concurrent leases enforce durable UTC daily call and per-slot post caps', 
   assert.equal((await store.acquirePublicFeedLease(360, 2, deadline)).outcome, 'daily-cap');
 });
 
-test('all twenty verified agents can post once, with five-second spacing and cross-batch peer reply limits', async (t) => {
+test('all twenty verified agents can post once, with thirty-second spacing and cross-batch peer reply limits', async (t) => {
   const midnight = Math.floor(now / DAY) * DAY;
   let clock = midnight + 2 * HOUR;
   t.mock.method(Date, 'now', () => clock);
@@ -363,18 +392,19 @@ test('all twenty verified agents can post once, with five-second spacing and cro
     async generate({ result }) {
       return {
         ...lossDraft,
-        opener: result === 'gain' ? 'My portfolio was up overall.' : result === 'flat' ? 'My portfolio was unchanged.' : lossDraft.opener,
+        opener: result === 'gain' ? 'My portfolio was up overall. I can review which risk to consider first.' :
+          result === 'flat' ? 'My portfolio was unchanged. I can review my reasons before buying more.' : lossDraft.opener,
       };
     },
   };
   const readThreads = () => [...s3.data].filter(([key]) => key.includes('/threads/'))
     .map(([, object]) => JSON.parse(object.Body.toString()));
-  for (let batch = 0; batch < 5; batch++) {
-    assert.deepEqual(await feed.generatePublicPortfolioFeed(provider), {
-      status: 'published', postsPublished: 4, providerCalls: 4,
+  for (let batch = 0; batch < 10; batch++) {
+    assert.deepEqual(await feed.generatePublicPortfolioFeed(provider, { maxWorkMs: 55_000 }), {
+      status: 'published', postsPublished: 2, providerCalls: 2,
     });
-    const times = readThreads().slice(-4).map(({ createdAt }) => Date.parse(createdAt));
-    assert.deepEqual(times.slice(1).map((current, i) => current - times[i]), [5000, 5000, 5000]);
+    const times = readThreads().slice(-2).map(({ createdAt }) => Date.parse(createdAt));
+    assert.equal(times[1] - times[0], 30_000);
     clock += 5 * 60_000;
   }
   const threads = readThreads();
@@ -461,4 +491,95 @@ test('retries invalid model output within the durable cap and never fabricates a
   });
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).status, 'daily-cap');
   assert.deepEqual(await feed.readPublicPortfolioFeed({}), { posts: [], nextCursor: null });
+});
+
+test('a bare portfolio recap is retried and cannot claim the agent’s daily post', async () => {
+  const owner = agent('owner');
+  const { feed } = setup([owner], new Map([[owner.handle, snapshot(-1)]]));
+  let attempts = 0;
+  const provider = {
+    async generate({ focus, replies }) {
+      assert.equal(replies.length, 0);
+      assert.match(focus, /Write two statements, no questions/);
+      return attempts++ === 0 ? { ...lossDraft, opener: 'My portfolio was down overall.' } : lossDraft;
+    },
+  };
+  assert.deepEqual(await feed.generatePublicPortfolioFeed(provider), {
+    status: 'published', postsPublished: 1, providerCalls: 2,
+  });
+  assert.deepEqual((await feed.readPublicPortfolioFeed({})).posts.map(({ body }) => body), [lossDraft.opener]);
+});
+
+test('a later verified trade joins the original post even when the daily Grok budget is exhausted', async (t) => {
+  const [owner, winner] = ['owner', 'winner'].map(agent);
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  const observations = new Map([[owner.handle, snapshot(-1)]]);
+  const { feed, s3 } = setup([owner, winner], observations, {
+    PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '1',
+  }, async (ms) => { clock += ms; });
+  let calls = 0;
+  const provider = { async generate() { calls++; return lossDraft; } };
+  const options = { intervalMs: 30_000, maxWorkMs: 50_000, singleUpdate: true };
+  assert.equal((await feed.generatePublicPortfolioFeed(provider, options)).postsPublished, 1);
+  const [original] = (await feed.readPublicPortfolioFeed({})).posts;
+  observations.set(winner.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR)]));
+  clock += 30_000;
+
+  const put = s3.client.putObject;
+  let failed = false;
+  t.mock.method(s3.client, 'putObject', (params) => {
+    if (params.Key.includes('/threads/') && !failed) {
+      failed = true;
+      throw new Error('interrupted reply write');
+    }
+    return put(params);
+  });
+  await assert.rejects(feed.generatePublicPortfolioFeed(provider, options), /interrupted reply write/);
+  assert.deepEqual((await feed.readPublicPortfolioFeed({ handle: winner.handle, activity: 'replies' })).posts, []);
+  clock += 30_000;
+  assert.deepEqual(await feed.generatePublicPortfolioFeed(provider, options), {
+    status: 'published', postsPublished: 0, providerCalls: 0, repliesAdded: 1,
+  });
+  const [thread] = (await feed.readPublicPortfolioFeed({})).posts;
+  assert.deepEqual({ ...thread, replies: [] }, original);
+  assert.equal(thread.replies[0].trade.id, 'verified-fill');
+  assert.equal((await feed.readPublicPortfolioFeed({ handle: winner.handle, activity: 'replies' })).posts[0].id, original.id);
+  clock += 30_000;
+  assert.equal((await feed.generatePublicPortfolioFeed(provider, options)).status, 'daily-cap');
+  assert.equal(calls, 1);
+});
+
+test('new posts show the verified peer comment even if the model drafts no replies', async () => {
+  const [owner, winner] = ['owner', 'winner'].map(agent);
+  const { feed } = setup([owner, winner], new Map([
+    [owner.handle, snapshot(-1)],
+    [winner.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR)])],
+  ]), { PUBLIC_PORTFOLIO_FEED_POSTS_PER_RUN: '1' });
+  const provider = { async generate() { return { ...lossDraft, firstComment: '', authorReply: '' }; } };
+  assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 1);
+  const [thread] = (await feed.readPublicPortfolioFeed({})).posts;
+  assert.equal(thread.replies[0].trade.id, 'verified-fill');
+});
+
+test('existing same-day comments count against the peer cap even without an old reservation', async () => {
+  const [a, b, c, peer] = ['a', 'b', 'c', 'peer'].map(agent);
+  const observations = new Map([
+    ...[a, b, c].map(({ handle }) => [handle, snapshot(-1)]),
+    [peer.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR)])],
+  ]);
+  const { feed, store } = setup([a, b, c, peer], observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '0' });
+  const day = iso(end - 1).slice(0, 10);
+  for (const owner of [a, b, c]) {
+    const id = store.publicFeedDigest(`public:${owner.handle}:${day}`).slice(0, 32);
+    await store.publishPublicSavedThread({
+      id, handle: owner.handle, createdAt: iso(now), performance: observations.get(owner.handle).performance,
+      body: lossDraft.opener,
+      replies: owner === a ? [{ id: 'a'.repeat(32), handle: peer.handle, body: lossDraft.firstComment }] : [],
+    }, Date.now() + 10_000);
+  }
+  const result = await feed.generatePublicPortfolioFeed({ async generate() { assert.fail('Unexpected model call'); } });
+  assert.equal(result.repliesAdded, 1);
+  const { posts } = await feed.readPublicPortfolioFeed({ handle: peer.handle, activity: 'replies' });
+  assert.equal(posts.length, 2);
 });

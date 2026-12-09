@@ -51,7 +51,7 @@ export async function handler() {
   const sync = await syncPublicPortfolioSnapshots();
   console.info('Public portfolio sync', sync);
 
-  const publication = await generatePublicPortfolioFeed(lazyProvider);
+  const publication = await generatePublicPortfolioFeed(lazyProvider, { maxWorkMs: 55_000 });
   console.info('Public conversation publication', publication);
 
   if (publication.status === 'generation-unavailable') {
