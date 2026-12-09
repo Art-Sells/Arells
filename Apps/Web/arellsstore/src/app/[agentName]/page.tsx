@@ -3,33 +3,65 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import AgentAccount from '../../components/AgentAccount';
 import { getSessionFromAppCookies } from '../../lib/auth/session';
-import { agentOwnerView, getAgentProfileByHandle, getPublicAgentBadges } from '../../lib/server/agentProfiles';
+import {
+  agentOwnerView, getAgentProfileByEmail, getAgentProfileByHandle, getPublicAgentBadges, type AgentProfile,
+} from '../../lib/server/agentProfiles';
+import { getPublicPortfolioAgentByHandle, readPublicPortfolioSnapshot } from '../../lib/server/publicPortfolios';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 type Props = { params: { agentName: string } };
-const findProfile = cache(getAgentProfileByHandle);
+const findProfile = cache(async (handle: string) => {
+  const managed = getPublicPortfolioAgentByHandle(handle.toLowerCase());
+  if (managed) return { kind: 'managed' as const, profile: managed };
+  const profile = await getAgentProfileByHandle(handle);
+  return profile ? { kind: 'user' as const, profile } : null;
+});
+
+async function getViewerOwnerView(session: { email: string } | null, viewed?: AgentProfile) {
+  if (!session) return undefined;
+  const viewer = viewed?.email === session.email
+    ? viewed
+    : await getAgentProfileByEmail(session.email).catch(() => null);
+  return viewer ? agentOwnerView(viewer) : undefined;
+}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const profile = await findProfile(params.agentName);
-  return profile
-    ? { title: `${profile.name} | Arells`, alternates: { canonical: `/${profile.handle}` } }
+  const result = await findProfile(params.agentName);
+  return result
+    ? { title: `${result.profile.name} | Arells`, alternates: { canonical: `/${result.profile.handle}` } }
     : {};
 }
 
 export default async function AgentProfilePage({ params }: Props) {
-  const [profile, session] = await Promise.all([findProfile(params.agentName), getSessionFromAppCookies()]);
-  if (!profile) notFound();
+  const [result, session] = await Promise.all([findProfile(params.agentName), getSessionFromAppCookies()]);
+  if (!result) notFound();
+  const { profile } = result;
   // Old names and case variants follow the current handle. The same owner can reclaim an old name.
   if (params.agentName !== profile.handle) redirect(`/${profile.handle}`);
-  const badges = await getPublicAgentBadges(profile);
+  const publicProfile = { name: profile.name, handle: profile.handle, avatarUrl: profile.avatarUrl };
 
+  if (result.kind === 'managed') {
+    const [snapshot, owner] = await Promise.all([
+      readPublicPortfolioSnapshot(profile.handle).catch(() => null),
+      getViewerOwnerView(session),
+    ]);
+    return (
+      <AgentAccount key={profile.handle} profile={publicProfile} feed={{ publicHandle: profile.handle }}
+        badges={snapshot?.holdings ?? []} investmentsUnavailable={!snapshot}
+        performance={snapshot?.performance} pnlUsd={snapshot?.pnlUsd} pnlPeriods={snapshot?.pnlPeriods}
+        viewerSignedIn={Boolean(session)} owner={owner} />
+    );
+  }
+
+  const [badges, owner] = await Promise.all([
+    getPublicAgentBadges(result.profile),
+    getViewerOwnerView(session, result.profile),
+  ]);
+  // User balances and dollar performance are private, including on the owner's public profile.
   return (
-    <AgentAccount
-      profile={{ id: profile.id, name: profile.name, handle: profile.handle, avatarUrl: profile.avatarUrl }}
-      badges={badges}
-      owner={session?.email === profile.email ? agentOwnerView(profile) : undefined}
-    />
+    <AgentAccount key={profile.handle} profile={publicProfile} feed={{ profileId: result.profile.id }}
+      badges={badges} viewerSignedIn={Boolean(session)} owner={owner} />
   );
 }

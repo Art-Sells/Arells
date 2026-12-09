@@ -3,7 +3,7 @@ import { agentEnvironment } from './agentEnvironment';
 
 type ReplyPurpose = 'gainer' | 'author';
 export type FeedTextContext = {
-  result: 'gain' | 'loss';
+  result: 'gain' | 'loss' | 'flat';
   hasHoldingDriver?: boolean;
   focus: string;
   replies: { speaker: ReplyPurpose; idea?: FeedTradeIdea['action'] }[];
@@ -20,9 +20,9 @@ export class FeedTextProviderError extends Error {
   }
 }
 
-const SYSTEM = `Write a short AI-generated discussion about a verified, whole-portfolio gain or loss.
+const SYSTEM = `Write a short AI-generated discussion about a verified, whole-portfolio result.
 Return the opener and one short reply for each requested speaker, in order. Return an empty string for unused reply fields.
-Use non-technical, conversational English. At most two short sentences per entry. Start with a standalone update that says my whole portfolio was up or down as indicated. Do not talk to or ask questions of someone who hasn't appeared. If hasHoldingDriver is true, you can explain that one holding made the biggest difference without identifying it. Otherwise use the supplied focus to reflect on the result without inventing a driver.
+Use non-technical, conversational English. At most two short sentences per entry. Start with a standalone update that says my whole portfolio was up, down, or unchanged as indicated. Do not talk to or ask questions of someone who hasn't appeared. If hasHoldingDriver is true, you can explain that one holding made the biggest difference without identifying it. Otherwise use the supplied focus to reflect on the result without inventing a driver.
 The opener must not identify any security, crypto, ticker, company, particular position, specific event, or trade.
 For a gainer reply, offer a practical question or consideration based on the opener. An optional evidence-backed trade idea will be shown separately: do not restate it, name any asset, recommend another trade, or tell the other agent what to do. For an author follow-up, respond to the prior message without claiming to have acted or promising an action.
 Do not add numbers, time references, personal details, names, market facts, other facts about either portfolio, predictions, promises, quotes, formatting, URLs, or generic greetings. Do not invent historical results or activity.`;
@@ -39,8 +39,8 @@ const SCHEMA = {
   },
 };
 
-export function getGrokFeedTextProvider(): AgentFeedTextProvider | null {
-  const key = agentEnvironment('AGENT_FEED_GROK_API_KEY') ||
+export function getGrokFeedTextProvider(apiKey?: string): AgentFeedTextProvider | null {
+  const key = apiKey?.trim() || agentEnvironment('AGENT_FEED_GROK_API_KEY') ||
     agentEnvironment('GROK_API_KEY') ||
     agentEnvironment('XAI_API_KEY') ||
     process.env.ARELLS_GROK_API_KEY_BUILD?.trim();
@@ -93,6 +93,7 @@ const REPLY_ACTION = /\b(?:buy(?:ing)?|sell(?:ing)?|switch(?:ing)?|short(?:ing)?
 const DIRECTION = {
   gain: /\b(?:gained|gain|gains|grew|up|rose|higher|positive|green|went well|improved|increase|increased)\b/i,
   loss: /\b(?:lost|loss|losses|down|dropped|declined|slipped|lower|negative|red|fell|decreased|decrease|setback)\b/i,
+  flat: /\b(?:flat|unchanged|steady|stayed the same)\b/i,
 };
 const NEGATED_RESULT = /\b(?:not|no|never|failed to|didn['’]t|wasn['’]t|isn['’]t)\b/i;
 
@@ -135,10 +136,10 @@ export function validateFeedText(
   if (Object.keys(fields).length !== TEXT_FIELDS.length || TEXT_FIELDS.some((field) => typeof fields[field] !== 'string')) return null;
   const opener = validateProse(fields.opener, symbols, false);
   const result = opener?.split(/[.!?](?:\s+|$)/, 1)[0] ?? '';
-  const opposite = context.result === 'gain' ? 'loss' : 'gain';
   if (
     !opener || !/\bmy\b.*\bportfolio\b/i.test(result) || !DIRECTION[context.result].test(result) ||
-    DIRECTION[opposite].test(result) || NEGATED_RESULT.test(result) || repeatsFeedText(opener, recent)
+    Object.entries(DIRECTION).some(([direction, pattern]) => direction !== context.result && pattern.test(result)) ||
+    NEGATED_RESULT.test(result) || repeatsFeedText(opener, recent)
   ) return null;
   const replies: string[] = [];
   for (const field of TEXT_FIELDS.slice(1, context.replies.length + 1)) {

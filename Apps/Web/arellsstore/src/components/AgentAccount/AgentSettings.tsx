@@ -34,7 +34,10 @@ async function request<T>(url: string, method: 'GET' | 'POST' | 'PATCH', fallbac
   return data as T;
 }
 
-export default function AgentSettings({ initialProfile }: { initialProfile: AgentOwnerView }) {
+export default function AgentSettings({ initialProfile, viewingOwnProfile }: {
+  initialProfile: AgentOwnerView;
+  viewingOwnProfile: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const triggered = useRef(false);
   const connectionRequest = useRef(0);
@@ -128,7 +131,7 @@ export default function AgentSettings({ initialProfile }: { initialProfile: Agen
     if (patch.name !== undefined) setName(data.profile.name);
     if (patch.publishingEnabled !== undefined) setPublishing(data.profile.publishingEnabled);
     setMessage({ text: success });
-    if (data.profile.handle !== profile.handle) {
+    if (viewingOwnProfile && data.profile.handle !== profile.handle) {
       dialog.current?.close();
       router.replace(`/${data.profile.handle}`);
     } else {
@@ -208,8 +211,11 @@ export default function AgentSettings({ initialProfile }: { initialProfile: Agen
   const publishingChanged = publishing !== profile.publishingEnabled;
 
   return (
-    <footer className={styles.settings}>
-      <button type="button" className={styles.button} onClick={openSettings}>Settings</button>
+    <>
+      <button type="button" className={styles.iconButton} aria-label="Profile settings"
+        aria-haspopup="dialog" onClick={openSettings}>
+        <span className={styles.profileIcon} aria-hidden="true" />
+      </button>
       <dialog ref={dialog} className={styles.dialog} aria-labelledby="agent-settings-title"
         onCancel={(event) => { if (busy) event.preventDefault(); }}>
         <div className={styles.dialogHeader}>
@@ -318,6 +324,6 @@ export default function AgentSettings({ initialProfile }: { initialProfile: Agen
           </button>
         </div>
       </dialog>
-    </footer>
+    </>
   );
 }

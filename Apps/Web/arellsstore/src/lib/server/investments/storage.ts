@@ -32,14 +32,15 @@ function requestWithTimeout<T>(request: Request<T, AWSError>): Promise<T> {
 }
 
 export function createInvestmentStore(key: Buffer): InvestmentStore {
+  // Keep the original authenticated ID so existing ciphertext can move without re-encryption.
   const objectName = (owner: string) => `private/investments/v1/${owner}.bin`;
   return {
     async read(owner) {
-      const Key = objectName(owner);
+      const objectId = objectName(owner);
       try {
-        const response = await requestWithTimeout(getServerS3().getObject({ Bucket: s3BucketNameOrThrow(), Key }));
+        const response = await requestWithTimeout(getServerS3().getObject({ Bucket: s3BucketNameOrThrow(), Key: `ACF/${objectId}` }));
         if (!response.ETag || !Buffer.isBuffer(response.Body)) throw new Error('Invalid investment state object');
-        return { version: response.ETag, state: decryptInvestmentState(response.Body, key, Key) };
+        return { version: response.ETag, state: decryptInvestmentState(response.Body, key, objectId) };
       } catch (error) {
         const failure = error as AWSError;
         if (failure.code === 'NoSuchKey' || failure.code === 'NotFound') return null;
@@ -47,11 +48,11 @@ export function createInvestmentStore(key: Buffer): InvestmentStore {
       }
     },
     async write(owner, version, state) {
-      const Key = objectName(owner);
+      const objectId = objectName(owner);
       const request = getServerS3().putObject({
         Bucket: s3BucketNameOrThrow(),
-        Key,
-        Body: encryptInvestmentState(state, key, Key),
+        Key: `ACF/${objectId}`,
+        Body: encryptInvestmentState(state, key, objectId),
         ContentType: 'application/octet-stream',
         CacheControl: 'private, no-store',
         ...(!version ? { IfNoneMatch: '*' } : {}),

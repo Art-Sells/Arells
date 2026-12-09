@@ -26,7 +26,7 @@ type StoredProfile = Omit<AgentProfile, 'avatarUrl'> & {
 type Versioned<T> = { value: T; etag: string };
 type OwnerPointer = { id: string };
 
-const ROOT = 'private/agent-profiles/v1';
+const ROOT = 'ACF/private/agent-profiles/v1';
 const RECORDS = `${ROOT}/records/`;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const HANDLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -122,7 +122,9 @@ function parseName(input: string): { name: string; handle: string } {
   const handle = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (handle.length < 2) throw new AgentProfileError(400, 'Include at least two characters that work in a profile link.');
-  if (RESERVED_HANDLES.has(handle)) throw new AgentProfileError(409, 'That profile link is reserved.');
+  if (RESERVED_HANDLES.has(handle) || handle.startsWith('market-')) {
+    throw new AgentProfileError(409, 'That profile link is reserved.');
+  }
   return { name, handle };
 }
 
@@ -205,6 +207,14 @@ export async function getAgentProfileById(id: string): Promise<AgentProfile | nu
   return record?.value.handle ? materialize(record.value) : null;
 }
 
+export async function getAgentProfileByEmail(email: string): Promise<AgentProfile | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  const pointer = await readJson<OwnerPointer>(ownerKey(normalized));
+  const profile = pointer ? await getAgentProfileById(pointer.value.id) : null;
+  return profile?.email === normalized ? profile : null;
+}
+
 export async function assertAgentProfileOwner(id: unknown, email: string): Promise<AgentProfile> {
   const profile = typeof id === 'string' ? await getAgentProfileById(id) : null;
   if (profile?.email !== email.trim().toLowerCase()) {
@@ -231,7 +241,8 @@ export async function listPublishingAgentProfiles(limit = 100): Promise<AgentPro
     const page = await getServerS3().listObjectsV2({
       Bucket: s3BucketNameOrThrow(), Prefix: RECORDS, ContinuationToken: token, MaxKeys: 100,
     }).promise();
-    const keys = (page.Contents ?? []).flatMap(({ Key }) => Key ? [Key] : []);
+    const keys = (page.Contents ?? []).flatMap(({ Key }) =>
+      Key?.endsWith('.json') && ID.test(Key.slice(RECORDS.length, -'.json'.length)) ? [Key] : []);
     for (let cursor = 0; cursor < keys.length && result.length < max; cursor += 8) {
       const batch = await Promise.all(keys.slice(cursor, cursor + 8).map((key) => readJson<StoredProfile>(key)));
       for (const record of batch) {

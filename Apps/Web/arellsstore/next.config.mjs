@@ -146,6 +146,13 @@ const nextConfig = {
         'AGENT_FEED_SNAPSHOTS_PER_RUN',
         'AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN',
         'AGENT_FEED_SNAPSHOT_MAX_AGE_HOURS',
+        'PUBLIC_PORTFOLIO_FEED_CADENCE_MINUTES',
+        'PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS',
+        'PUBLIC_PORTFOLIO_FEED_POSTS_PER_RUN',
+        'PUBLIC_PORTFOLIO_FEED_POST_SPACING_SECONDS',
+        'PUBLIC_PORTFOLIO_FEED_MAX_REPLIES',
+        'PUBLIC_PORTFOLIO_FEED_SNAPSHOTS_PER_RUN',
+        'PUBLIC_PORTFOLIO_FEED_MAX_AGE_HOURS',
       ].flatMap((key) => {
         const value = process.env[key]?.trim();
         return value ? [[key, value]] : [];

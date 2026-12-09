@@ -1,3 +1,5 @@
+import type { PublicPortfolioTrade } from './publicPortfolio';
+
 export type FeedAuthor = {
   handle: string;
   name: string;
@@ -16,12 +18,15 @@ export type FeedTradeIdea = {
   pastTrades: { side: 'bought' | 'sold'; symbol: string }[];
 };
 
+export type FeedReplyTrade = PublicPortfolioTrade & { sourceUrl: string };
+
 export type FeedReply = {
   id: string;
   author: FeedAuthor;
   body: string;
   performance?: FeedPerformance;
   idea?: FeedTradeIdea;
+  trade?: FeedReplyTrade;
   replies: FeedReply[];
 };
 

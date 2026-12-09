@@ -227,9 +227,11 @@ test('avatar write is owner-only and public reads serve only the current re-enco
   assert.equal((await handler({ method: 'GET', query }, response())).statusCode, 404);
 });
 
-test('public profile view never receives the email or owner controls; alias resolves canonical route', async () => {
-  const { profiles } = createStorage();
+test('public profile view only passes settings for the signed-in viewer; aliases stay canonical', async () => {
+  const { profiles, stub } = createStorage();
   const profile = await profiles.ensureAgentProfile(alice);
+  const viewer = await profiles.ensureAgentProfile(bob);
+  const storedCount = stub.objects.size;
   const redirects = { redirect: (href) => { throw new Error(href); }, notFound: () => { throw new Error('not found'); } };
   let email;
   const { default: renderProfile } = load('app/[agentName]/page.tsx', {
@@ -238,12 +240,22 @@ test('public profile view never receives the email or owner controls; alias reso
     '../../components/AgentAccount': () => null,
     '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
     '../../lib/server/agentProfiles': profiles,
+    '../../lib/server/publicPortfolios': { getPublicPortfolioAgentByHandle: () => null },
   });
-  for (email of [undefined, bob]) {
+  for (email of [undefined, 'no-profile@example.invalid']) {
     const { props } = await renderProfile({ params: { agentName: profile.handle } });
     assert.equal(props.owner, undefined);
+    assert.equal(props.viewerSignedIn, Boolean(email));
+    assert.equal(props.feed.profileId, profile.id);
+    assert.equal(props.pnlUsd, undefined);
     assert.doesNotMatch(JSON.stringify(props), /email|example\.invalid|publishingEnabled/);
   }
+  email = bob;
+  const { props: visitorProps } = await renderProfile({ params: { agentName: profile.handle } });
+  assert.equal(visitorProps.owner.id, viewer.id);
+  assert.equal(visitorProps.profile.handle, profile.handle);
+  assert.doesNotMatch(JSON.stringify(visitorProps), /email|example\.invalid/);
+  assert.equal(stub.objects.size, storedCount, 'public profile visits must not provision the viewer');
   email = alice;
   const { props } = await renderProfile({ params: { agentName: profile.handle } });
   assert.equal(props.owner.id, profile.id);

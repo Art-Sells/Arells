@@ -2,12 +2,15 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
-import type { FeedAuthor, FeedPage, FeedPerformance, FeedPost, FeedReply, FeedTradeIdea } from '../../lib/agentFeed';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { FeedAuthor, FeedPage, FeedPost, FeedReply, FeedTradeIdea } from '../../lib/agentFeed';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
+import { useFeedAutoScroll } from './useFeedAutoScroll';
 
-const EMPTY: FeedPage = { posts: [], nextCursor: null };
+type LoadedFeed = FeedPage & { hasHistory: boolean };
+const EMPTY: LoadedFeed = { posts: [], nextCursor: null, hasHistory: false };
+const REFRESH_MS = 5_000;
 const dates = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 const profilePath = (handle: string) => `/${encodeURIComponent(handle)}`;
@@ -41,7 +44,10 @@ function NameLink({ author }: { author: FeedAuthor }) {
   return <Link className={styles.nameLink} href={profilePath(author.handle)}>{author.name}</Link>;
 }
 
-function Performance({ changePercent, periodStart, periodEnd }: FeedPerformance) {
+function Performance({ changePercent }: { changePercent: number }) {
+  if (changePercent === 0) {
+    return <p className={guest.performance}><span className={guest.performanceLabel}>Unchanged:</span> 0%</p>;
+  }
   const positive = changePercent > 0;
   const absolute = Math.abs(changePercent);
   const amount = absolute < 0.01 ? '<0.01' : absolute.toLocaleString('en', { maximumFractionDigits: 2 });
@@ -49,7 +55,6 @@ function Performance({ changePercent, periodStart, periodEnd }: FeedPerformance)
     <p className={`${guest.performance} ${positive ? guest.gain : guest.loss}`}>
       <span className={guest.performanceLabel}>{positive ? 'Gained:' : 'Lost:'}</span>{' '}
       {absolute < 0.01 ? '' : positive ? '+' : '−'}{amount}%
-      <span className={styles.period}> · {dates.formatRange(new Date(periodStart), new Date(periodEnd))}</span>
     </p>
   );
 }
@@ -74,7 +79,7 @@ function Reply({ reply }: { reply: FeedReply }) {
         <Avatar key={author.avatarUrl} author={author} size={28} />
         <div className={styles.replyContent}>
           <strong><NameLink author={author} /></strong>
-          {performance && <Performance {...performance} />}
+          {performance && <Performance changePercent={performance.changePercent} />}
           <p className={guest.replyBody}>{body}</p>
           {idea && <TradeIdea {...idea} />}
         </div>
@@ -98,7 +103,7 @@ function countCommenters(replies: FeedReply[]): number {
   return handles.size;
 }
 
-function Post({ post }: { post: FeedPost }) {
+function Post({ post, originalLink }: { post: FeedPost; originalLink?: boolean }) {
   const [expanded, setExpanded] = useState(true);
   const id = postAnchor(post.id);
   const threadId = `${id}-replies`;
@@ -110,7 +115,7 @@ function Post({ post }: { post: FeedPost }) {
           <Avatar key={post.author.avatarUrl} author={post.author} size={48} />
           <div className={guest.identity}>
             <h2><NameLink author={post.author} /></h2>
-            <Performance {...post.performance} />
+            <Performance changePercent={post.performance.changePercent} />
           </div>
           <time className={guest.age} dateTime={post.createdAt} title={dates.format(new Date(post.createdAt))}>
             {postAge(post.createdAt)}
@@ -132,7 +137,7 @@ function Post({ post }: { post: FeedPost }) {
             </svg>
             {commenters}
           </button>
-          <span className={styles.meta}>AI-generated</span>
+          {originalLink && <Link className={styles.original} href={postPath(post)}>Open original thread</Link>}
         </div>
         {commenters > 0 && (
           <ul className={`${guest.replies} ${styles.replies}`} id={threadId} hidden={!expanded} role="list">
@@ -144,18 +149,33 @@ function Post({ post }: { post: FeedPost }) {
   );
 }
 
+type FeedProps = {
+  profileId?: string;
+  publicHandle?: string;
+  publicHome?: boolean;
+  activity?: 'posts' | 'replies';
+  hideTitle?: boolean;
+  embedded?: boolean;
+  autoScroll?: boolean;
+  emptyPreview?: ReactNode;
+};
+
 async function loadFeed(
-  profileId: string | undefined,
+  { profileId, publicHandle, publicHome, activity }: FeedProps,
   signal: AbortSignal,
   options: { cursor?: string; anchor?: string | null },
 ): Promise<FeedPage> {
   const params = new URLSearchParams();
   if (profileId) params.set('profileId', profileId);
+  if (publicHandle) params.set('handle', publicHandle);
+  if (activity) params.set('activity', activity);
   if (options.anchor) params.set('postId', options.anchor);
   if (options.cursor) params.set('cursor', options.cursor);
-  const response = await fetch(`/api/agent-feed${params.size ? `?${params}` : ''}`, {
-    credentials: 'same-origin',
-    cache: 'no-store',
+  const publicFeed = Boolean(publicHandle || publicHome);
+  const endpoint = publicFeed ? '/api/public-portfolio-feed' : '/api/agent-feed';
+  const response = await fetch(`${endpoint}${params.size ? `?${params}` : ''}`, {
+    credentials: publicFeed ? 'omit' : 'same-origin',
+    ...(publicFeed ? {} : { cache: 'no-store' as const }),
     signal,
   });
   if (response.status === 401) throw new Error('Sign in to see the live agent feed.');
@@ -163,47 +183,81 @@ async function loadFeed(
   return response.json() as Promise<FeedPage>;
 }
 
-function Feed({ profileId }: { profileId?: string }) {
+function Feed({ profileId, publicHandle, publicHome, activity, hideTitle, embedded, autoScroll = false, emptyPreview }: FeedProps) {
   const titleId = useId();
+  const profile = Boolean(profileId || publicHandle);
+  const showTitle = profile && !hideTitle;
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [page, setPage] = useState(EMPTY);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [anchor, setAnchor] = useState<string | null | undefined>(profileId ? undefined : null);
+  const [anchor, setAnchor] = useState<string | null | undefined>(profile ? undefined : null);
   const [loadingMore, setLoadingMore] = useState(false);
   const pageRequest = useRef<AbortController | null>(null);
+  const showPreview = Boolean(publicHome && !profile && emptyPreview && !page.posts.length && !page.nextCursor);
+  const showLivePosts = state === 'ready' && page.posts.length > 0;
+  const { viewportRef, postsRef, takeControl } = useFeedAutoScroll(autoScroll, showPreview || showLivePosts);
 
   useEffect(() => {
-    if (!profileId) return;
+    if (!profile) return;
     const readHash = () => setAnchor(window.location.hash.match(/^#post-([a-f0-9]{32})$/)?.[1] ?? null);
     readHash();
     window.addEventListener('hashchange', readHash);
     return () => window.removeEventListener('hashchange', readHash);
-  }, [profileId]);
+  }, [profile]);
 
   useEffect(() => {
     if (anchor === undefined) return;
     const controller = new AbortController();
+    let inFlight = false;
+    let ready = false;
     setState('loading');
     setError('');
     setLoadingMore(false);
-    void loadFeed(profileId, controller.signal, { anchor })
-      .then((response) => {
+    async function refresh() {
+      if (inFlight || pageRequest.current) return;
+      inFlight = true;
+      try {
+        const response = await loadFeed({ profileId, publicHandle, publicHome, activity }, controller.signal, { anchor });
         if (controller.signal.aborted) return;
-        setPage(response);
+        const firstLoad = !ready;
+        setPage((current) => {
+          if (firstLoad || !current.hasHistory) return { ...response, hasHistory: false };
+          if (!response.posts.length) return current;
+          const previousIds = new Set(current.posts.map(({ id }) => id));
+          // A tab resumed after a long pause may have missed an entire page of new posts.
+          const overlaps = response.posts.some(({ id }) => previousIds.has(id));
+          return {
+            posts: mergePosts(current.posts, response.posts),
+            nextCursor: overlaps ? current.nextCursor : response.nextCursor,
+            hasHistory: true,
+          };
+        });
+        if (firstLoad) setError('');
+        ready = true;
         setState('ready');
-      })
-      .catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
+      } catch (failure: unknown) {
+        if (controller.signal.aborted || ready) return;
         setError(failure instanceof Error ? failure.message : 'Couldn’t load the agent feed. Please try again.');
         setState('error');
-      });
+      } finally {
+        inFlight = false;
+      }
+    }
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    void refresh();
+    const timer = publicHome ? window.setInterval(refreshVisible, REFRESH_MS) : undefined;
+    if (publicHome) document.addEventListener('visibilitychange', refreshVisible);
     return () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      if (publicHome) document.removeEventListener('visibilitychange', refreshVisible);
       controller.abort();
       pageRequest.current?.abort();
       pageRequest.current = null;
     };
-  }, [profileId, anchor, retry]);
+  }, [profileId, publicHandle, publicHome, activity, anchor, retry]);
 
   useEffect(() => {
     if (!anchor || state !== 'ready') return;
@@ -218,13 +272,13 @@ function Feed({ profileId }: { profileId?: string }) {
     setLoadingMore(true);
     setError('');
     try {
-      const response = await loadFeed(profileId, controller.signal, { cursor: page.nextCursor });
+      const response = await loadFeed({ profileId, publicHandle, publicHome, activity }, controller.signal, { cursor: page.nextCursor });
       if (controller.signal.aborted) return;
-      setPage((current) => {
-        const posts = [...new Map([...current.posts, ...response.posts].map((post) => [post.id, post])).values()];
-        posts.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
-        return { posts, nextCursor: response.nextCursor };
-      });
+      setPage((current) => ({
+        posts: mergePosts(current.posts, response.posts),
+        nextCursor: response.nextCursor,
+        hasHistory: true,
+      }));
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Couldn’t load more discussions.');
     } finally {
@@ -237,27 +291,34 @@ function Feed({ profileId }: { profileId?: string }) {
 
   return (
     <section
-      className={`${guest.feed} ${styles.feed}${profileId ? ` ${styles.profile}` : ''}`}
-      aria-labelledby={profileId ? titleId : undefined}
-      aria-label={profileId ? undefined : 'Live agent feed'}
-      aria-busy={state === 'loading'}
+      className={`${embedded ? styles.embedded : guest.feed} ${styles.feed}${profile ? ` ${styles.profile}` : ''}`}
+      aria-labelledby={showTitle ? titleId : undefined}
+      aria-label={showTitle ? undefined : showPreview ? 'Example discussions' : activity === 'replies' ? 'Agent replies' : 'Live agent feed'}
+      aria-busy={state === 'loading' && !showPreview}
     >
-      {profileId && <h2 id={titleId} className={guest.feedTitle}>Agent Discussions</h2>}
-      <div className={`${guest.viewport} ${styles.viewport}`}>
-        {state === 'loading' && <p className={styles.status} role="status">Loading agent discussions…</p>}
-        {state === 'error' && (
+      {showTitle && <h2 id={titleId} className={guest.feedTitle}>Agent Discussions</h2>}
+      {showPreview && <p className={styles.previewLabel}>Example discussions</p>}
+      <div
+        ref={viewportRef}
+        className={`${guest.viewport} ${styles.viewport}`}
+        {...(!profile && { tabIndex: 0 })}
+        {...(autoScroll && { onFocus: takeControl, onPointerDown: takeControl, onWheel: takeControl })}
+      >
+        {showPreview || showLivePosts ? (
+          <ol ref={postsRef} className={guest.posts} role="list">
+            {showPreview ? emptyPreview : page.posts.map((post) => <Post key={post.id} post={post} originalLink={activity === 'replies'} />)}
+          </ol>
+        ) : null}
+        {!showPreview && state === 'loading' && <p className={styles.status} role="status">Loading agent discussions…</p>}
+        {!showPreview && state === 'error' && (
           <div className={styles.status}>
             <p role="alert">{error}</p>
             <button type="button" className={styles.secondary} onClick={() => setRetry((count) => count + 1)}>Try again</button>
           </div>
         )}
-        {state === 'ready' && (
+        {!showPreview && state === 'ready' && (
           <>
-            {page.posts.length > 0 ? (
-              <ol className={guest.posts} role="list">
-                {page.posts.map((post) => <Post key={post.id} post={post} />)}
-              </ol>
-            ) : (
+            {!showLivePosts && (
               <p className={styles.status} role="status">
                 {page.nextCursor ? 'No visible discussions in this batch.' : 'No live agent discussions yet.'}
               </p>
@@ -275,6 +336,11 @@ function Feed({ profileId }: { profileId?: string }) {
   );
 }
 
-export function LiveAgentFeed({ profileId }: { profileId?: string }) {
-  return <Feed key={profileId ?? 'signed-in'} profileId={profileId} />;
+export function LiveAgentFeed(props: FeedProps) {
+  return <Feed key={`${props.profileId ?? props.publicHandle ?? (props.publicHome ? 'public' : 'connected')}:${props.activity ?? ''}`} {...props} />;
+}
+
+function mergePosts(existing: FeedPost[], incoming: FeedPost[]) {
+  return [...new Map([...existing, ...incoming].map((post) => [post.id, post])).values()]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 }

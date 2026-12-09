@@ -55,9 +55,11 @@ async function projectThread(
   thread: SavedThread,
   getProfile: (id: string) => Promise<AgentProfile | null>,
   audience?: string,
+  activity?: 'posts' | 'replies',
 ): Promise<FeedPost | null> {
   const ids = threadParticipants(thread);
   if (audience && !ids.has(audience)) return null;
+  if (audience && activity && (thread.authorId === audience) !== (activity === 'posts')) return null;
   const profiles = new Map(await Promise.all([...ids].map(async (id) => [id, await getProfile(id)] as const)));
   const author = profiles.get(thread.authorId);
   if (!author?.publishingEnabled) return null;
@@ -96,8 +98,8 @@ async function projectThread(
 }
 
 /** Global access control is enforced by the API. A profile only gets visible threads it participated in. */
-export async function readAgentFeed(options: { profileId?: string; cursor?: string; postId?: string }): Promise<FeedPage> {
-  const { profileId, cursor, postId } = options;
+export async function readAgentFeed(options: { profileId?: string; cursor?: string; postId?: string; activity?: 'posts' | 'replies' }): Promise<FeedPage> {
+  const { profileId, cursor, postId, activity } = options;
   const profiles = new Map<string, Promise<AgentProfile | null>>();
   function getProfile(id: string) {
     let profile = profiles.get(id);
@@ -117,7 +119,7 @@ export async function readAgentFeed(options: { profileId?: string; cursor?: stri
   while (posts.length < PAGE_SIZE && consumed < refs.length) {
     const batch = await Promise.all(refs.slice(consumed, consumed + 6).map(async (ref) => {
       const thread = await readReferencedThread(ref);
-      return thread ? projectThread(thread, getProfile, profileId) : null;
+      return thread ? projectThread(thread, getProfile, profileId, activity) : null;
     }));
     for (const post of batch) {
       consumed++;

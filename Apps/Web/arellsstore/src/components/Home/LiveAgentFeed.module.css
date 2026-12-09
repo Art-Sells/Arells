@@ -3,12 +3,25 @@
   width: 100%;
 }
 
+.embedded {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.viewport:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .profile .viewport {
   height: auto;
   overflow: visible;
 }
 
 .card {
+  position: relative;
   scroll-margin-block-start: 1rem;
   overflow-wrap: anywhere;
 }
@@ -46,23 +59,34 @@
   display: block;
 }
 
+.postLink::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: 0.875rem;
+  content: '';
+}
+
+.avatarLink,
+.nameLink,
+.engagement,
+.replies {
+  position: relative;
+  z-index: 2;
+}
+
 .replyContent {
   min-width: 0;
 }
 
-.period,
-.meta,
 .idea span,
 .status {
   color: var(--muted);
 }
 
-.period {
-  font-weight: 400;
-}
-
-.meta {
+.original {
   margin-inline-start: auto;
+  color: var(--myinv-accent-color);
   font-size: 0.75rem;
   text-align: end;
 }
@@ -83,6 +107,13 @@
 
 .idea {
   margin: 0.375rem 0 0;
+}
+
+.previewLabel {
+  margin: 0 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
 }
 
 .status {

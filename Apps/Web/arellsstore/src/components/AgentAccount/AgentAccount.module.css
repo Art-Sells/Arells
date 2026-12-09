@@ -7,8 +7,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
-  width: min(100% - 24px, 430px);
+  gap: 16px;
+  width: min(100% - 24px, 520px);
   min-height: 100svh;
   margin-inline: auto;
   padding: calc(20px + env(safe-area-inset-top, 0px)) 0 max(18px, env(safe-area-inset-bottom, 0px));
@@ -16,34 +16,48 @@
   font-family: Arial, sans-serif;
 }
 
+.navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--account-line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--account-ink);
+  cursor: pointer;
+}
+
+.iconButton:hover { border-color: var(--account-accent); }
+
+.homeIcon,
+.profileIcon {
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--account-icon) center / contain no-repeat;
+  mask: var(--account-icon) center / contain no-repeat;
+}
+
+.homeIcon { --account-icon: url('/images/icons/home.png'); }
+.profileIcon { --account-icon: url('/images/icons/profile.png'); }
+
 .header {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
   text-align: center;
-}
-
-.logoFrame {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 91px;
-  height: 37px;
-  flex: none;
-  border: 1px solid var(--account-accent);
-  border-radius: 10px;
-  background: transparent;
-  margin-bottom: 20px;
-}
-
-.logo {
-  width: 17px;
-  height: 17px;
-  background: var(--account-accent);
-  -webkit-mask: url('/images/Arells-Icon.png') center / contain no-repeat;
-  mask: url('/images/Arells-Icon.png') center / contain no-repeat;
 }
 
 .avatar {
@@ -74,19 +88,93 @@
   overflow-wrap: anywhere;
 }
 
-.investments {
-  margin-top: 16px;
+.daily {
+  margin: 8px 0 0;
+  color: var(--account-muted);
+  font-size: 13px;
 }
 
+.daily strong[data-direction='gain'],
+.amount[data-direction='gain'] { color: #246145; }
+
+.daily strong[data-direction='loss'],
+.amount[data-direction='loss'] { color: #a3213d; }
+
+.summary,
+.investments {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--account-line);
+  border-radius: 14px;
+  background: #fff;
+  text-align: center;
+}
+
+.summary h2,
 .investments h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 
-.investments p {
-  margin: 6px 0 0;
+.amount {
+  margin: 6px 0 9px;
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.amount:not([data-direction]) {
   color: var(--account-muted);
-  font-size: 12px;
+  font-size: 15px;
+}
+
+.ranges,
+.activity {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+.range,
+.activityButton,
+.more {
+  min-height: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--account-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.range {
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.range:hover,
+.range[aria-pressed='true'] {
+  border-color: var(--account-line);
+  background: color-mix(in srgb, var(--account-accent) 9%, #fff);
+  color: var(--account-ink);
+}
+
+.range[aria-pressed='true'],
+.activityButton[aria-pressed='true'] { font-weight: 700; }
+
+.investments .note {
+  margin-top: 8px;
+}
+
+.more {
+  margin-top: 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .badges {
@@ -115,19 +203,32 @@
 .badge[data-tone='crypto'] { background: #fff5de; color: #825306; }
 .badge[data-tone='stock'] { background: #eef4ff; color: #234b8c; }
 .badge[data-tone='fund'] { background: #e9f8ef; color: #246145; }
+.badge[data-tone='derivative'] { background: #f3edfe; color: #594181; }
 
 .feed {
   width: 100%;
   min-width: 0;
 }
 
-.settings {
-  width: 100%;
-  margin-top: auto;
-  text-align: center;
+.activity {
+  gap: 16px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--account-line);
+}
+
+.activityButton {
+  padding: 6px 10px;
+  border-width: 0 0 2px;
+}
+
+.activityButton:hover,
+.activityButton[aria-pressed='true'] {
+  border-color: var(--account-accent);
+  color: var(--account-ink);
 }
 
 .button,
+.linkButton,
 .close {
   box-sizing: border-box;
   border: 1px solid var(--account-line);
@@ -141,12 +242,22 @@
   cursor: pointer;
 }
 
-.button {
+.button,
+.linkButton {
   min-height: 36px;
   padding: 7px 12px;
 }
 
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.signInPrompt { margin: 0 0 12px; }
+
 .button:enabled:hover,
+.linkButton:hover,
 .close:enabled:hover {
   border-color: var(--account-accent);
 }
@@ -154,9 +265,13 @@
 .button:disabled,
 .close:disabled { opacity: 0.6; cursor: default; }
 
-.logoFrame:focus-visible,
+.iconButton:focus-visible,
 .button:focus-visible,
+.linkButton:focus-visible,
 .close:focus-visible,
+.range:focus-visible,
+.more:focus-visible,
+.activityButton:focus-visible,
 .dialog input:focus-visible {
   outline: 2px solid var(--account-accent);
   outline-offset: 2px;

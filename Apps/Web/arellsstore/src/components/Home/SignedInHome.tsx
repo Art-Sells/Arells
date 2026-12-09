@@ -177,7 +177,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       <div className="home-asset-category-stack home-section-width">
         <div className="home-assets-wrapper home-asset-category-card shadow-border-wrap page-slide-down">
           <span className="shadow-border" aria-hidden="true" />
-          <LiveAgentFeed />
+          <LiveAgentFeed publicHome />
         </div>
       </div>
 

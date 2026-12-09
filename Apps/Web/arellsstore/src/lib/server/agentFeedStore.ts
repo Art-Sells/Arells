@@ -3,7 +3,7 @@ import type { FeedPerformance, FeedTradeIdea } from '../agentFeed';
 import { getServerS3 } from './awsS3';
 import { s3BucketNameOrThrow } from './s3Bucket';
 
-const PREFIX = 'agent-feed/v1/';
+const PREFIX = 'ACF/agent-feed/v1/';
 const CONTROL = `${PREFIX}control.json`;
 const TIME_CEILING = 9_999_999_999_999;
 const LEASE_MS = 45_000;
