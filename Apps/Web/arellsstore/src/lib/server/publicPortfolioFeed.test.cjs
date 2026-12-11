@@ -967,6 +967,45 @@ test('the work deadline aborts a hung request', async () => {
   assert.equal(signal.aborted, true);
 });
 
+test('the development feed continues past 40 and stops at 90 without resetting its counter', async () => {
+  const previous = process.env.NODE_ENV;
+  const [owner, peer] = ['owner', 'peer'].map(agent);
+  const observations = new Map([
+    [owner.handle, snapshot(-1)],
+    [peer.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR, { realizedPnlUsd: 12 })])],
+  ]);
+  const provider = { async generate() { return null; } };
+  const withCalls = async (count, overrides) => {
+    const { feed, store, s3 } = setup([owner, peer], observations, overrides);
+    const deadline = Date.now() + 10_000;
+    const claim = await store.acquirePublicFeedLease(5, 100, deadline);
+    assert.equal(claim.outcome, 'acquired');
+    for (let n = 0; n < count; n++) assert.ok(await store.reservePublicFeedCall(claim.lease, 100, deadline));
+    await store.finishPublicFeedLease(claim.lease, false, deadline);
+    const calls = () => JSON.parse([...s3.data].find(([key]) => key.endsWith('/control.json'))[1].Body.toString()).calls;
+    return { feed, calls };
+  };
+  try {
+    process.env.NODE_ENV = 'development';
+    const reopened = await withCalls(40, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '40' });
+    assert.ok((await reopened.feed.generatePublicPortfolioFeed(provider)).providerCalls > 0);
+    assert.ok(reopened.calls() > 40);
+
+    const almostCapped = await withCalls(89);
+    assert.equal((await almostCapped.feed.generatePublicPortfolioFeed(provider)).providerCalls, 1);
+    assert.equal(almostCapped.calls(), 90);
+    assert.equal((await almostCapped.feed.generatePublicPortfolioFeed(provider)).status, 'daily-cap');
+
+    process.env.NODE_ENV = 'production';
+    const deployed = await withCalls(40);
+    assert.equal((await deployed.feed.generatePublicPortfolioFeed(provider)).status, 'daily-cap');
+    assert.equal(deployed.calls(), 40);
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+});
+
 test('retries invalid model output within the durable cap and never fabricates a fallback', async () => {
   const [owner, peer] = ['owner', 'peer'].map(agent);
   const { feed } = setup([owner, peer], new Map([

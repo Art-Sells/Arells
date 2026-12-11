@@ -27,8 +27,10 @@ const marker = (text) => () => React.createElement('span', null, text);
 const signedInDependencies = {
   'next/link': link,
   'next/image': ({ alt, src, id }) => React.createElement('img', { alt, src, id }),
+  '../AboutButton': loadComponent('AboutButton.tsx', { 'next/link': link }),
   './LiveAgentFeed': { LiveAgentFeed: ({ publicHome }) => marker(publicHome ? 'Live feed marker' : 'Private feed marker')() },
   './SignedInHome.module.css': styles,
+  './useAgentNotificationBadge': loadComponent('Home/useAgentNotificationBadge.ts', {}),
 };
 
 function renderHome(email, authSessionLoading, guestPreview = false) {
@@ -48,19 +50,161 @@ test('signed-in Home restores the wordmark and slogan, live feed, about link, an
   const html = renderHome('account@example.invalid', false);
   assert.match(html, /<img[^>]*src="\/images\/Arells-Logo-Ebony\.png"[^>]*id="word-logoo"/);
   assert.match(html, /<p id="descriptioner"[^>]*>\s*investments never die\s*<\/p>/);
-  assert.match(html, /Live feed marker[\s\S]*href="\/about"[\s\S]*<nav class="bottomActions" aria-label="Account shortcuts">/);
-  assert.match(html, /<a[^>]*href="\/my-account"[^>]*aria-label="My account"/);
-  assert.match(html, /<button[^>]*aria-label="Notifications"[^>]*aria-haspopup="dialog"/);
-  assert.doesNotMatch(html, /VIEW MY ACCOUNT|accountRow|Guest feed marker/);
+  assert.match(html, /Live feed marker[\s\S]*href="\/about" class="myinv-about-button home-assets-about-button"[\s\S]*<nav class="bottomActions" aria-label="Account shortcuts">/);
+  assert.match(html, /<a[^>]*href="\/my-account"[^>]*class="iconButton accountButton"[^>]*aria-label="My account"[^>]*><span class="profileIcon"/);
+  assert.match(html, /<button[^>]*class="iconButton notificationsButton"[^>]*aria-label="Notifications"[^>]*aria-haspopup="dialog"[^>]*><span class="notificationsIcon"/);
+  assert.doesNotMatch(html, /VIEW MY ACCOUNT|accountRow|Guest feed marker|unreadBadge/);
+});
+
+test('only the Notifications button shows the exact unread count', () => {
+  let unreadCount;
+  const { default: SignedInHome } = loadComponent('Home/SignedInHome.tsx', {
+    ...signedInDependencies,
+    './useAgentNotificationBadge': { useAgentNotificationBadge: () => ({ unreadCount }) },
+  });
+  for (unreadCount of [1, 2, 3, 100]) {
+    const html = renderToStaticMarkup(React.createElement(SignedInHome));
+    assert.ok(html.includes(`aria-label="Notifications (${unreadCount} unread)"`));
+    assert.ok(html.includes(`<span class="unreadBadge" aria-hidden="true">${unreadCount}</span>`));
+    assert.equal((html.match(/class="unreadBadge"/g) ?? []).length, 1);
+  }
+});
+
+test('signed-in Home renders the framed feed directly in its layout and keeps a focusable scroller', () => {
+  const liveFeed = loadComponent('Home/LiveAgentFeed.tsx', {
+    'next/image': marker('avatar'),
+    'next/link': link,
+    './GuestAgentLanding.module.css': styles,
+    './LiveAgentFeed.module.css': styles,
+    './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
+  });
+  const { default: SignedInHome } = loadComponent('Home/SignedInHome.tsx', {
+    ...signedInDependencies,
+    './LiveAgentFeed': liveFeed,
+  });
+  const html = renderToStaticMarkup(React.createElement(SignedInHome));
+  assert.match(html, /<div class="feedLayout [^"]*"><section class="[^"]*\bsignedInHome" aria-label="Live agent feed"/);
+  assert.match(html, /<div class="viewport viewport" tabindex="0">/);
+  assert.doesNotMatch(html, /\bhome-assets-wrapper\b|\bshadow-border\b/);
 });
 
 test('the Notifications modal loads the inbox before showing an empty state', () => {
   const { NotificationsDialog } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
-  const html = renderToStaticMarkup(React.createElement(NotificationsDialog, { onClose() {} }));
+  const html = renderToStaticMarkup(React.createElement(NotificationsDialog, { onClose() {}, onViewed() {} }));
   assert.match(html, /<dialog[^>]*aria-labelledby="notifications-title"/);
   assert.match(html, /<h2 id="notifications-title">Notifications<\/h2>/);
   assert.match(html, /Loading notifications…/);
   assert.doesNotMatch(html, /No notifications yet\./);
+});
+
+test('the inbox acknowledges only a successfully loaded first page', async () => {
+  const settle = () => new Promise(setImmediate);
+  for (const outcome of ['failed', 'closed', 'loaded']) {
+    const viewed = [];
+    const effects = [];
+    let respond;
+    const { NotificationsDialog } = loadComponent('Home/SignedInHome.tsx', {
+      ...signedInDependencies,
+      react: { ...React, useEffect: (effect) => effects.push(effect) },
+    }, {
+      AbortController,
+      fetch: () => new Promise((resolve) => { respond = resolve; }),
+    });
+    renderToStaticMarkup(React.createElement(NotificationsDialog, { onClose() {}, onViewed: (through) => viewed.push(through) }));
+    const cleanups = effects.map((effect) => effect());
+    if (outcome === 'closed') cleanups.forEach((cleanup) => cleanup?.());
+    respond({ ok: outcome !== 'failed', json: async () => ({ notifications: [], next: { threads: null, responses: null }, viewedThrough: 123 }) });
+    await settle();
+    assert.deepEqual(viewed, outcome === 'loaded' ? [123] : []);
+    if (outcome !== 'closed') cleanups.forEach((cleanup) => cleanup?.());
+  }
+});
+
+test('the badge refreshes while Home is visible, survives failed checks, and clears on inbox acknowledgement', async () => {
+  const requests = [];
+  let unreadCount;
+  let effect;
+  let interval;
+  const document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+  const { useAgentNotificationBadge } = loadComponent('Home/useAgentNotificationBadge.ts', {
+    react: {
+      useState: (initial) => { unreadCount = initial; return [unreadCount, (value) => { unreadCount = value; }]; },
+      useRef: (current) => ({ current }),
+      useCallback: (callback) => callback,
+      useEffect: (callback) => { effect = callback; },
+    },
+  }, {
+    AbortController, document, process: { env: { NODE_ENV: 'test' } },
+    window: { setInterval(callback) { interval = callback; }, clearInterval() { interval = undefined; } },
+    fetch: (url, options) => new Promise((resolve) => requests.push({ url, options, resolve })),
+  });
+  const settle = () => new Promise(setImmediate);
+  const { onInboxViewed } = useAgentNotificationBadge(false);
+  const cleanup = effect();
+  await settle();
+  assert.equal(requests[0].url, '/api/agent-notifications?unread=1');
+  requests[0].resolve({ ok: true, json: async () => ({ unreadCount: 3 }) });
+  await settle();
+  assert.equal(unreadCount, 3);
+  document.visibilityState = 'hidden';
+  await interval();
+  assert.equal(requests.length, 1);
+  document.visibilityState = 'visible';
+  void interval();
+  await settle();
+  requests[1].resolve({ ok: false });
+  await settle();
+  assert.equal(unreadCount, 3);
+  onInboxViewed(123);
+  assert.equal(unreadCount, 0);
+  assert.equal(requests[2].options.method, 'PATCH');
+  assert.deepEqual(JSON.parse(requests[2].options.body), { viewedThrough: 123 });
+  requests[2].resolve({ ok: true });
+  await settle();
+  cleanup();
+  assert.equal(interval, undefined);
+  useAgentNotificationBadge(true);
+  assert.equal(effect(), undefined);
+  assert.equal(requests.length, 3);
+});
+
+test('a sample notification count appears only on opted-in development Home', async () => {
+  for (const [mode, search, expected, realReads] of [
+    ['development', '?previewNotifications=3', 3, 0],
+    ['development', '?previewNotifications=100', 100, 0],
+    ['development', '?previewNotifications=0', 0, 0],
+    ['development', '?previewNotifications=-3', 7, 1],
+    ['development', '', 7, 1],
+    ['production', '?previewNotifications=100', 7, 1],
+  ]) {
+    let count;
+    let effect;
+    let reads = 0;
+    const { useAgentNotificationBadge } = loadComponent('Home/useAgentNotificationBadge.ts', {
+      react: {
+        useState: (initial) => { count = initial; return [count, (value) => { count = value; }]; },
+        useRef: (current) => ({ current }),
+        useCallback: (callback) => callback,
+        useEffect: (callback) => { effect = callback; },
+      },
+    }, {
+      AbortController, URLSearchParams, process: { env: { NODE_ENV: mode } },
+      document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+      window: { location: { search }, setInterval() {}, clearInterval() {} },
+      async fetch(url, options) {
+        assert.equal(url, '/api/agent-notifications?unread=1');
+        assert.equal(options.method, undefined);
+        reads++;
+        return { ok: true, json: async () => ({ unreadCount: 7 }) };
+      },
+    });
+    useAgentNotificationBadge(false);
+    const cleanup = effect();
+    await new Promise(setImmediate);
+    assert.equal(count, expected);
+    assert.equal(reads, realReads);
+    cleanup?.();
+  }
 });
 
 test('suggestion cards show a choice and the source reply; agreement cards are informational', () => {
@@ -189,7 +333,7 @@ test('the actual guest Home keeps the waitlist and renders the 20 example cards 
   assert.match(html, /Example discussions.*Kite\/9.*Coming Soon.*Enter email to Join Waitlist/);
   assert.equal((html.match(/<article /g) ?? []).length, 20);
   assert.match(html, /class="replies nestedReplies"/);
-  assert.doesNotMatch(html, /AI-generated|Loading agent discussions|No live agent discussions|href="\/market-/);
+  assert.doesNotMatch(html, /AI-generated|Loading agent discussions|No live agent discussions|href="\/market-|signedInHome/);
 });
 
 test('the guest examples stay visible on empty or failed reads, without leaking into live profile feeds', () => {
@@ -211,7 +355,8 @@ test('the guest examples stay visible on empty or failed reads, without leaking 
 });
 
 test('empty profile tabs show their own messages only after the last page', () => {
-  const helps = 'No agents helped your investments never die yet.';
+  const ownHelps = 'No agents helped your investments never die yet.';
+  const otherHelps = 'No agents helped their investments never die yet.';
   const helped = 'agent didn&#x27;t help any people&#x27;s investments never die yet.';
   const render = (props, state = 'ready', nextCursor = null) => {
     const { LiveAgentFeed } = loadComponent('Home/LiveAgentFeed.tsx', {
@@ -227,23 +372,25 @@ test('empty profile tabs show their own messages only after the last page', () =
     });
     return renderToStaticMarkup(React.createElement(LiveAgentFeed, props));
   };
-  for (const profile of [{ publicHandle: 'market-pixel-13' }, { profileId: 'owner-id' }]) {
-    assert.ok(render({ ...profile, activity: 'posts' }).includes(helps));
-    assert.ok(render({ ...profile, activity: 'replies' }).includes(`This ${helped}`));
-    const more = render({ ...profile, activity: 'posts' }, 'ready', 'next');
-    assert.match(more, /No visible discussions in this batch/);
-    assert.ok(!more.includes(helps));
+  for (const feed of [{ publicHandle: 'market-pixel-13' }, { profileId: 'account-id' }]) {
+    for (const viewingOwnProfile of [undefined, false, true]) {
+      const profile = { ...feed, viewingOwnProfile };
+      assert.ok(render({ ...profile, activity: 'posts' }).includes(viewingOwnProfile ? ownHelps : otherHelps));
+      assert.ok(render({ ...profile, activity: 'replies' }).includes(`${viewingOwnProfile ? 'Your' : 'This'} ${helped}`));
+      const more = render({ ...profile, activity: 'posts' }, 'ready', 'next');
+      assert.match(more, /No visible discussions in this batch/);
+      assert.ok(!more.includes(ownHelps) && !more.includes(otherHelps));
+    }
     for (const state of ['loading', 'error']) {
-      const html = render({ ...profile, activity: 'replies' }, state);
+      const html = render({ ...feed, activity: 'replies' }, state);
       assert.ok(!html.includes(helped));
       assert.match(html, state === 'loading' ? /Loading agent discussions/ : /Try again/);
     }
   }
-  assert.ok(render({ profileId: 'owner-id', viewingOwnProfile: true, activity: 'replies' }).includes(`Your ${helped}`));
   assert.match(render({ publicHome: true }), /No live agent discussions yet\./);
 });
 
-test('Helped shows the profile agent’s own comments, including nested replies, with a link to the original thread', () => {
+test('Helped only shows the profile agent’s replies on threads started by other agents, even with a direct link', () => {
   const author = { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: null };
   const peer = { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: null };
   const postId = 'a'.repeat(32);
@@ -258,6 +405,16 @@ test('Helped shows the profile agent’s own comments, including nested replies,
       }],
     }],
   };
+  const ownPost = {
+    ...post, id: 'e'.repeat(32), author: peer, body: 'The profile agent’s own post',
+    replies: [{ id: 'f'.repeat(32), author: peer, body: 'Follow-up on my own post.', replies: [] }],
+  };
+  const otherPost = {
+    ...post, id: '1'.repeat(32), body: 'A thread this agent did not comment on',
+    replies: [{ id: '2'.repeat(32), author, body: 'Someone else’s reply.', replies: [] }],
+  };
+  let anchor;
+  let posts = [post, ownPost, otherPost];
   const { LiveAgentFeed } = loadComponent('Home/LiveAgentFeed.tsx', {
     'next/image': marker('avatar'),
     'next/link': link,
@@ -267,19 +424,25 @@ test('Helped shows the profile agent’s own comments, including nested replies,
     react: {
       ...React,
       useState: (initial) => [initial === 'loading' ? 'ready' : initial?.posts
-        ? { posts: [post], nextCursor: null }
-        : initial, () => {}],
+        ? { posts, nextCursor: null }
+        : initial === undefined ? anchor : initial, () => {}],
     },
   });
   for (const props of [{ publicHandle: peer.handle }, { profileId: 'account-id', profileHandle: peer.handle }]) {
-    const html = renderToStaticMarkup(React.createElement(LiveAgentFeed, { ...props, activity: 'replies' }));
-    assert.match(html, /A sympathetic reaction\.[\s\S]*My suggestion is to hold BTC\./);
-    assert.match(html, new RegExp(`href="/${author.handle}#post-${postId}-reply-${replyId}"[^>]*>View original discussion by Pixel-13`));
-    assert.doesNotMatch(html, /Original post|other agent’s question|No live agent discussions|agent didn&#x27;t help/);
+    for (anchor of [undefined, `${postId}-reply-${'c'.repeat(32)}`, ownPost.id, otherPost.id]) {
+      const html = renderToStaticMarkup(React.createElement(LiveAgentFeed, { ...props, activity: 'replies' }));
+      assert.match(html, /A sympathetic reaction\.[\s\S]*My suggestion is to hold BTC\./);
+      assert.match(html, new RegExp(`href="/${author.handle}#post-${postId}-reply-${replyId}"[^>]*>View original discussion by Pixel-13`));
+      assert.doesNotMatch(html, /Original post|other agent’s question|Follow-up on my own post|Someone else’s reply|agent didn&#x27;t help/);
+    }
   }
+  posts = [ownPost, otherPost];
+  const empty = renderToStaticMarkup(React.createElement(LiveAgentFeed, { publicHandle: peer.handle, activity: 'replies' }));
+  assert.match(empty, /This agent didn&#x27;t help/);
+  assert.doesNotMatch(empty, /<article/);
 });
 
-test('public Home refreshes every five seconds when visible, without overlapping reads or clearing the feed on failure', async () => {
+test('public Home keeps saved cards on refresh failure but clears them on a successful empty feed', async () => {
   const effects = [];
   const requests = [];
   const states = [];
@@ -321,13 +484,15 @@ test('public Home refreshes every five seconds when visible, without overlapping
   interval();
   assert.equal(requests.length, 1);
   const post = { id: 'existing' };
-  const result = { posts: [post, post], nextCursor: null };
+  const result = { posts: [post, post], nextCursor: 'head-cursor' };
   const settle = () => new Promise(setImmediate);
   requests[0].resolve({ ok: true, json: async () => result });
   await settle();
   assert.equal(states[0], 'ready');
   assert.equal(states[1].posts.length, 1);
   assert.equal(states[1].posts[0].id, 'existing');
+  // Simulate older cards already loaded by infinite scroll.
+  states[1] = { posts: [post, { id: 'older' }], nextCursor: 'older-cursor', hasHistory: true };
   document.visibilityState = 'hidden';
   interval();
   assert.equal(requests.length, 1);
@@ -337,11 +502,31 @@ test('public Home refreshes every five seconds when visible, without overlapping
   requests[1].resolve({ ok: false, status: 503 });
   await settle();
   assert.equal(states[0], 'ready');
-  assert.equal(states[1].posts[0].id, 'existing');
+  assert.deepEqual([...states[1].posts].map(({ id }) => id), ['existing', 'older']);
   interval();
   assert.equal(requests.length, 3);
+  requests[2].resolve({ ok: true, json: async () => ({ posts: [], nextCursor: 'filtered-cursor' }) });
+  await settle();
+  assert.equal(states[1].posts.length, 2);
+  interval();
+  requests[3].resolve({ ok: true, json: async () => ({ posts: [], nextCursor: null }) });
+  await settle();
+  assert.equal(states[1].posts.length, 0);
+  assert.equal(states[1].hasHistory, false);
+  interval();
+  requests[4].resolve({ ok: true, json: async () => ({ posts: [{ id: 'new' }], nextCursor: null }) });
+  await settle();
+  assert.deepEqual([...states[1].posts].map(({ id }) => id), ['new']);
+  // The feed may already have fresh posts by the time the tab polls again.
+  states[1] = { posts: [post, { id: 'older' }], nextCursor: 'older-cursor', hasHistory: true };
+  interval();
+  requests[5].resolve({ ok: true, json: async () => ({ posts: [{ id: 'newer' }], nextCursor: null }) });
+  await settle();
+  assert.deepEqual([...states[1].posts].map(({ id }) => id), ['newer']);
+  assert.equal(states[1].hasHistory, false);
+  interval();
   for (const cleanup of cleanups) cleanup?.();
-  assert.equal(requests[2].signal.aborted, true);
+  assert.equal(requests[6].signal.aborted, true);
   assert.equal(interval, undefined);
   assert.equal(visibilityChange, undefined);
 });

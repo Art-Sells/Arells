@@ -11,7 +11,7 @@
   width: min(100% - 24px, 520px);
   min-height: 100svh;
   margin-inline: auto;
-  padding: calc(20px + env(safe-area-inset-top, 0px)) 0 max(18px, env(safe-area-inset-bottom, 0px));
+  padding-top: calc(20px + env(safe-area-inset-top, 0px));
   color: var(--account-ink);
   font-family: Arial, sans-serif;
 }
@@ -24,6 +24,7 @@
 }
 
 .iconButton {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -31,21 +32,48 @@
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid var(--account-line);
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
   border-radius: 12px;
   background: #fff;
-  color: var(--account-ink);
+  color: var(--account-accent);
   cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .navigation > .iconButton { flex-shrink: 0; }
-.iconButton:hover { border-color: var(--account-accent); }
+
+.iconButton::before {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background-color: var(--account-accent);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
+}
+
+.iconButton:focus:not(:focus-visible),
+.iconButton:active:not(:focus-visible) {
+  outline: none;
+}
+
+.iconButton > :global(.nav-control-spinner) {
+  border-color: var(--account-line);
+  border-top-color: var(--account-accent);
+}
 
 .homeIcon,
 .profileIcon {
   width: 22px;
   height: 22px;
-  background: currentColor;
+  background-color: var(--account-accent);
   -webkit-mask: var(--account-icon) center / contain no-repeat;
   mask: var(--account-icon) center / contain no-repeat;
 }
@@ -53,7 +81,10 @@
 .homeIcon { --account-icon: url('/images/icons/home.png'); }
 .profileIcon { --account-icon: url('/images/icons/profile.png'); }
 
-.settingsFallback { font-size: 22px; }
+.settingsFallback {
+  color: var(--account-accent);
+  font-size: 22px;
+}
 
 .header {
   display: flex;
@@ -69,6 +100,7 @@
   color: var(--account-muted);
   font-size: 13px;
   text-align: center;
+  opacity: 0.7;
 }
 
 .avatar {
@@ -219,6 +251,15 @@
 .feed {
   width: 100%;
   min-width: 0;
+}
+
+.footer {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 2rem;
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
 .activity {

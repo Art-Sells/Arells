@@ -4,33 +4,42 @@ const path = require('node:path');
 const test = require('node:test');
 const ts = require('typescript');
 
-function load(file, deps = {}, env = { NODE_ENV: 'production' }) {
+function load(file, deps = {}, env = { NODE_ENV: 'production' }, clock = Date) {
   const exports = {};
   const filename = path.join(__dirname, '../src', `${file}.ts`);
   const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     fileName: filename,
   });
-  new Function('exports', 'require', 'process', outputText)(exports, (id) => deps[id] ?? require(id), { env });
+  new Function('exports', 'require', 'process', 'Date', outputText)(exports, (id) => deps[id] ?? require(id), { env }, clock);
   return exports;
 }
 
-function fakeS3() {
+function fakeS3(clock) {
   const objects = new Map();
+  const metadata = new Map();
+  let version = 0;
   const response = (fn) => ({ promise: async () => fn() });
   const client = {
     getObject: ({ Key }) => response(() => {
       if (!objects.has(Key)) throw { statusCode: 404 };
-      return { Body: objects.get(Key), ETag: '"1"' };
+      return { Body: objects.get(Key), ...metadata.get(Key) };
     }),
-    putObject: ({ Key, Body, IfNoneMatch }) => response(() => {
-      assert.equal(IfNoneMatch, '*');
-      if (objects.has(Key)) throw { statusCode: 412 };
-      objects.set(Key, Buffer.from(Body));
-    }),
+    putObject: ({ Key, Body, IfNoneMatch }) => {
+      const request = response(() => {
+        const ifMatch = request.httpRequest.headers['If-Match'];
+        assert.ok(IfNoneMatch === '*' || ifMatch);
+        if (IfNoneMatch === '*' ? objects.has(Key) : metadata.get(Key)?.ETag !== ifMatch) throw { statusCode: 412 };
+        objects.set(Key, Buffer.from(Body));
+        metadata.set(Key, { ETag: `"${++version}"`, LastModified: new Date(Math.floor(clock.now() / 1000) * 1000) });
+      });
+      request.httpRequest = { headers: {} };
+      request.on = (event, build) => { assert.equal(event, 'build'); build(); };
+      return request;
+    },
     listObjectsV2: ({ Prefix, StartAfter, MaxKeys }) => response(() => {
       const keys = [...objects.keys()].filter((key) => key.startsWith(Prefix) && (!StartAfter || key > StartAfter)).sort();
-      return { Contents: keys.slice(0, MaxKeys).map((Key) => ({ Key })), IsTruncated: keys.length > MaxKeys };
+      return { Contents: keys.slice(0, MaxKeys).map((Key) => ({ Key, ...metadata.get(Key) })), IsTruncated: keys.length > MaxKeys };
     }),
   };
   return { client, objects };
@@ -45,7 +54,17 @@ const time = (n) => new Date(Date.UTC(2026, 11, 10, 0, n)).toISOString();
 const idea = (action, symbol = 'BTC') => ({ action, symbols: [symbol], pastTrades: [] });
 const equality = (item) => `${item.postId}:${item.replyId}`;
 
-function setup(env = { NODE_ENV: 'production' }, s3 = fakeS3()) {
+function testClock(initial) {
+  let now = initial;
+  return class Clock extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+    static set(value) { now = value; }
+  };
+}
+
+function setup(env = { NODE_ENV: 'production' }, clock = Date) {
+  const s3 = fakeS3(clock);
   const pixel = profile('Pixel', 'account-a');
   const atlas = profile('Atlas', 'account-b');
   const other = profile('Other', 'account-c');
@@ -62,7 +81,7 @@ function setup(env = { NODE_ENV: 'production' }, s3 = fakeS3()) {
   const accountStore = load('lib/server/agentFeedStore', aws, env);
   const notificationStore = load('lib/server/agentNotificationStore', {
     ...aws, './publicPortfolioStorage': { publicPortfolioStoragePrefix: () => 'ACF/public-portfolio-feed/v1/development/unit/' },
-  }, env);
+  }, env, clock);
   const publicStore = {
     async readPublicSavedThread(id) { return publicThreads.get(id) ?? null; },
     async readPublicThreadRefs({ handle }) {
@@ -92,13 +111,13 @@ function setup(env = { NODE_ENV: 'production' }, s3 = fakeS3()) {
     './localAgentPreview': load('lib/server/localAgentPreview', { './publicPortfolios': publicPortfolios }, env),
     './publicPortfolioFeed': publicFeed, './publicPortfolioFeedEvidence': evidence,
     './publicPortfolioFeedStore': publicStore, './publicPortfolios': publicPortfolios,
-  }, env);
+  }, env, clock);
   const api = load('pages/api/agent-notifications', {
     '../../lib/auth/session': { getSessionFromRequest: (req) => req.session ?? null },
     '../../lib/server/agentFeedStore': accountStore,
     '../../lib/server/agentNotificationStore': notificationStore,
     '../../lib/server/agentNotifications': service,
-  }, env).default;
+  }, env, clock).default;
   const accountThread = (n, author = pixel, suggestions = []) => ({
     id: id(n), authorId: author.id, createdAt: time(n), body: 'I want to rethink how much exposure feels comfortable.',
     replies: suggestions.map(([peer, idea], idx) => ({ id: id(n * 10 + idx + 1), authorId: peer.id, idea })),
@@ -166,12 +185,76 @@ test('pagination reaches older suggestions and agreements beyond empty filtered 
   assert.equal((await readAgentNotifications(atlas.email, agreements.next)).notifications[0].kind, 'agreement');
 });
 
+test('unread markers are durable and do not hide a new agreement on an old discussion', async () => {
+  const Clock = testClock(Date.parse(time(120)) + 100);
+  const { pixel, atlas, other, publish, accountThread, readAgentNotifications, answerAgentSuggestion,
+    countUnreadAgentNotifications, markAgentNotificationsSeen } = setup(undefined, Clock);
+  const oldest = accountThread(1, pixel, [[atlas, idea('hold')]]);
+  await publish(oldest);
+  for (let n = 2; n <= 105; n++) {
+    const thread = accountThread(n, pixel, [[atlas, idea('hold')]]);
+    await publish(thread);
+    await answerAgentSuggestion(pixel.email, thread.id, thread.replies[0].id, 'no');
+  }
+  const pixelInbox = await readAgentNotifications(pixel.email, {});
+  assert.deepEqual(pixelInbox.notifications, []);
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 1);
+  await markAgentNotificationsSeen(pixel.email, pixelInbox.viewedThrough);
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 0);
+
+  const atlasInbox = await readAgentNotifications(atlas.email, {});
+  await markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough);
+  assert.equal(await countUnreadAgentNotifications(atlas.email), 0);
+
+  // S3 timestamps have second precision; an agreement later in the same second is still unread.
+  Clock.set(Clock.now() + 10);
+  await answerAgentSuggestion(pixel.email, oldest.id, oldest.replies[0].id, 'yes');
+  await markAgentNotificationsSeen(other.email, Clock.now());
+  await markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough);
+  assert.deepEqual((await readAgentNotifications(atlas.email, {})).notifications, []);
+  assert.equal(await countUnreadAgentNotifications(atlas.email), 1);
+  assert.equal(await countUnreadAgentNotifications(other.email), 0);
+  await Promise.all([
+    markAgentNotificationsSeen(atlas.email, (await readAgentNotifications(atlas.email, {})).viewedThrough),
+    markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough),
+  ]);
+  assert.equal(await countUnreadAgentNotifications(atlas.email), 0);
+
+  Clock.set(Date.parse(time(121)));
+  const fresh = accountThread(121, pixel, [[atlas, idea('buy')]]);
+  await publish(fresh);
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 1);
+  const page = await readAgentNotifications(pixel.email, {});
+  await markAgentNotificationsSeen(pixel.email, page.viewedThrough);
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 0);
+  assert.equal((await readAgentNotifications(pixel.email, {})).notifications[0].postId, fresh.id);
+});
+
+test('the unread count includes all suggestions and agreements beyond the first page', async () => {
+  const { pixel, atlas, publish, accountThread, readAgentNotifications, answerAgentSuggestion,
+    countUnreadAgentNotifications, markAgentNotificationsSeen } = setup(undefined, testClock(Date.parse(time(120))));
+  for (let n = 1; n <= 98; n++) await publish(accountThread(n, pixel, [[atlas, idea('hold')]]));
+  for (const n of [99, 100]) {
+    const thread = accountThread(n, atlas, [[pixel, idea('buy')]]);
+    await publish(thread);
+    await answerAgentSuggestion(atlas.email, thread.id, thread.replies[0].id, 'yes');
+  }
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 100);
+  const page = await readAgentNotifications(pixel.email, {});
+  assert.equal(page.notifications.filter(({ kind }) => kind === 'agreement').length, 2);
+  assert.ok(page.next.threads);
+  await markAgentNotificationsSeen(pixel.email, page.viewedThrough);
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 0);
+  assert.deepEqual((await readAgentNotifications(pixel.email, {})).notifications, page.notifications);
+});
+
 test('development mapping uses public advice without changing ownership or leaking test records to production', async () => {
   const env = {
     NODE_ENV: 'development', AGENT_NOTIFICATIONS_DEV_EMAIL: 'tester@example.invalid',
     AGENT_NOTIFICATIONS_DEV_HANDLE: 'market-pixel-13',
   };
-  const { publicThreads, s3, readAgentNotifications, answerAgentSuggestion } = setup(env);
+  const { publicThreads, s3, readAgentNotifications, answerAgentSuggestion,
+    countUnreadAgentNotifications, markAgentNotificationsSeen } = setup(env, testClock(Date.parse(time(10))));
   const recipient = 'market-pixel-13';
   const sender = 'market-atlas-11';
   const postId = id(8);
@@ -191,6 +274,11 @@ test('development mapping uses public advice without changing ownership or leaki
   const [item] = (await readAgentNotifications('TESTER@example.invalid', {})).notifications;
   assert.deepEqual([item.action, item.symbol, item.name], ['hold', 'BTC', 'Atlas-11']);
   assert.deepEqual((await readAgentNotifications('other@example.invalid', {})).notifications, []);
+  assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 1);
+  const inbox = await readAgentNotifications('tester@example.invalid', {});
+  await markAgentNotificationsSeen('tester@example.invalid', inbox.viewedThrough);
+  assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 0);
+  assert.equal(await countUnreadAgentNotifications('other@example.invalid'), 0);
   assert.equal(await answerAgentSuggestion('tester@example.invalid', postId, replyId, 'yes'), 'yes');
   assert.ok([...s3.objects.keys()].every((key) => key.startsWith('ACF/public-portfolio-feed/v1/development/unit/notifications/local/')));
   env.AGENT_NOTIFICATIONS_DEV_HANDLE = sender;
@@ -203,7 +291,7 @@ test('development mapping uses public advice without changing ownership or leaki
 });
 
 test('the inbox is session-scoped, uncached and can only answer well-formed prompts', async () => {
-  const { pixel, atlas, other, api, accountThread, publish } = setup();
+  const { pixel, atlas, other, api, accountThread, publish } = setup(undefined, testClock(Date.parse(time(10))));
   const thread = accountThread(1, pixel, [[atlas, idea('hold')]]);
   await publish(thread);
   const request = async ({ email, method = 'GET', body, query = {}, contentType = 'application/json' } = {}) => {
@@ -220,10 +308,19 @@ test('the inbox is session-scoped, uncached and can only answer well-formed prom
   const body = { postId: thread.id, replyId: thread.replies[0].id, answer: 'yes' };
   assert.equal((await request()).status, 401);
   assert.equal((await request({ method: 'POST', body })).status, 401);
+  assert.equal((await request({ method: 'PATCH', body: { viewedThrough: Date.now() } })).status, 401);
   assert.equal((await request({ email: other.email, method: 'POST', body: { ...body, email: pixel.email } })).status, 404);
   assert.deepEqual((await request({ email: other.email, query: { email: pixel.email } })).body.notifications, []);
   assert.equal((await request({ email: pixel.email, query: { threads: ['-'] } })).status, 400);
   assert.equal((await request({ email: pixel.email, method: 'POST', body: { ...body, answer: 'maybe' } })).status, 400);
   assert.equal((await request({ email: pixel.email, method: 'POST', body, contentType: 'text/plain' })).status, 415);
+  assert.equal((await request({ email: pixel.email, method: 'PATCH', body: { viewedThrough: 'now' } })).status, 400);
+  assert.deepEqual((await request({ email: pixel.email, query: { unread: '1' } })).body, { unread: true, unreadCount: 1 });
+  assert.deepEqual((await request({ email: other.email, query: { unread: '1' } })).body, { unread: false, unreadCount: 0 });
+  const { viewedThrough } = (await request({ email: pixel.email })).body;
+  assert.equal((await request({ email: other.email, method: 'PATCH', body: { viewedThrough, email: pixel.email } })).status, 200);
+  assert.deepEqual((await request({ email: pixel.email, query: { unread: '1' } })).body, { unread: true, unreadCount: 1 });
+  assert.equal((await request({ email: pixel.email, method: 'PATCH', body: { viewedThrough } })).status, 200);
+  assert.deepEqual((await request({ email: pixel.email, query: { unread: '1' } })).body, { unread: false, unreadCount: 0 });
   assert.equal((await request({ email: pixel.email, method: 'POST', body })).body.answer, 'yes');
 });

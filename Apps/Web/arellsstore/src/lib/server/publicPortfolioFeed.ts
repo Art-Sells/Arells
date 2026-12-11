@@ -26,6 +26,8 @@ const MAX_DAILY_PEER_REPLIES = 2;
 const MIN_CONGRATULATIONS = 2;
 const RECENT_THREADS = 10;
 const DAY_MS = 86_400_000;
+const LOCAL_DAILY_GROK_CALLS = 90;
+
 function setting(name: string, fallback: number, min: number, max: number) {
   const raw = agentEnvironment(`PUBLIC_PORTFOLIO_FEED_${name}`);
   return raw && /^\d+$/.test(raw) ? Math.min(max, Math.max(min, Number(raw))) : fallback;
@@ -34,7 +36,7 @@ function setting(name: string, fallback: number, min: number, max: number) {
 function settings() {
   return {
     cadence: setting('CADENCE_MINUTES', 5, 1, 1440),
-    calls: setting('MAX_DAILY_CALLS', 40, 0, 100),
+    calls: process.env.NODE_ENV === 'development' ? LOCAL_DAILY_GROK_CALLS : setting('MAX_DAILY_CALLS', 40, 0, 100),
     posts: setting('POSTS_PER_RUN', 4, 1, 4),
     spacingMs: setting('POST_SPACING_SECONDS', 30, 0, 30) * 1000,
     snapshots: setting('SNAPSHOTS_PER_RUN', 20, 2, 32),

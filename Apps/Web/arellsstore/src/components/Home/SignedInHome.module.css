@@ -10,8 +10,15 @@
   font-size: 13px;
 }
 
+@media (max-width: 700px) {
+  .feedLayout {
+    margin-top: 9.5px;
+  }
+}
+
 /* Transparent sticky layer: only the two icon buttons receive pointer events. */
 .bottomActions {
+  --shortcut-accent: var(--myinv-accent-color, #ff5aa0);
   position: sticky;
   z-index: 5;
   bottom: var(--account-bottom-inset);
@@ -35,31 +42,93 @@
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--shortcut-accent);
   border-radius: 10px;
-  background: #fff;
-  color: var(--myinv-accent-color, #222);
+  background-color: var(--shortcut-accent);
+  color: #fff;
   box-shadow: 0 3px 20px rgb(42 35 33 / 12%);
   cursor: pointer;
   text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.iconButton:focus:not(:focus-visible),
+.iconButton:active:not(:focus-visible) {
+  outline: none;
 }
 
 .iconButton:focus-visible {
-  outline: 2px solid var(--myinv-accent-color, #222);
+  outline: 2px solid var(--shortcut-accent);
   outline-offset: 2px;
+}
+
+.iconButton.accountButton {
+  position: relative;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Use the same painted accent ring as the profile and About buttons. */
+.accountButton::before {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background-color: var(--shortcut-accent);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
+}
+
+.accountButton > :global(.nav-control-spinner) {
+  border-color: rgb(255 255 255 / 55%);
+  border-top-color: #fff;
 }
 
 .profileIcon,
 .notificationsIcon {
   width: 22px;
   height: 22px;
-  background: currentColor;
+  background-color: #fff;
   -webkit-mask: var(--account-icon) center / contain no-repeat;
   mask: var(--account-icon) center / contain no-repeat;
 }
 
 .profileIcon { --account-icon: url('/images/icons/profile.png'); }
-.notificationsIcon { --account-icon: url('/images/icons/notifications.png'); }
+.notificationsIcon {
+  --account-icon: url('/images/icons/notifications.png');
+  background-color: var(--shortcut-accent);
+}
+
+.notificationsButton {
+  position: relative;
+  background-color: #fff;
+  color: var(--shortcut-accent);
+}
+
+.unreadBadge {
+  position: absolute;
+  inset-block-start: -12px;
+  inset-inline-end: -9px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  padding-inline: 5px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background-color: var(--myinv-accent-color, #ff5aa0);
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 
 .dialog:global(.blood-overlay-card) {
   width: min(350px, calc(100vw - 32px));

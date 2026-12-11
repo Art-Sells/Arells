@@ -3,6 +3,23 @@
   width: 100%;
 }
 
+.feed.signedInHome {
+  display: flex;
+  flex-direction: column;
+  height: 900px;
+  margin-top: 0;
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 1.0625rem;
+  background: #fff;
+}
+
+.signedInHome .viewport {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
 .embedded {
   display: flex;
   flex: 1 1 0;
@@ -50,8 +67,7 @@
   text-decoration: none;
 }
 
-.nameLink:hover,
-.postLink:hover {
+.nameLink:hover {
   text-decoration: underline;
 }
 

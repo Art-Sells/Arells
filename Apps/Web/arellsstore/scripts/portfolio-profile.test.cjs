@@ -45,6 +45,7 @@ function component() {
   const Settings = () => null;
   const Feed = () => null;
   const Link = () => null;
+  const about = load('components/AboutButton.tsx', { 'next/link': Link });
   const { default: Account } = load('components/AgentAccount/index.tsx', {
     react: {
       useRef: (current) => ({ current }),
@@ -58,13 +59,14 @@ function component() {
     },
     'next/link': Link,
     '../../lib/publicPortfolio': portfolioLib,
+    '../AboutButton': about,
     '../Home/LiveAgentFeed': { LiveAgentFeed: Feed },
     './AgentSettings': Settings,
     './AgentAccount.module.css': new Proxy({}, { get: (_, key) => key === '__esModule' ? undefined : key }),
   });
   return {
     render(props) { cursor = 0; return Account({ profile, badges: [], ...props }); },
-    Feed, Settings, Link,
+    Feed, Settings, Link, AboutButton: about.default,
   };
 }
 
@@ -110,7 +112,7 @@ test('the tagline appears centered in the top navigation on both owned and other
     assert.doesNotMatch(text(find(view, ({ type }) => type === 'header')), /investments never die/);
   }
   const ownProfile = render({ feed: { profileId: owner.id }, owner, viewerSignedIn: true });
-  assert.equal(text(labeled(ownProfile, 'Profile navigation').props.children[1]), 'investments never die');
+  assert.equal(text(labeled(ownProfile, 'Profile navigation').props.children[1]), 'my investments never die');
 });
 
 test('the mapped profile has a tagline and personal Settings without treating the public roster profile as editable', () => {
@@ -125,12 +127,12 @@ test('the mapped profile has a tagline and personal Settings without treating th
     initialProfile: owner, viewingOwnProfile: false, previewName: profile.name,
   });
   assert.equal(labeled(view, 'My account'), undefined);
-  assert.equal(text(labeled(view, 'Profile navigation').props.children[1]), 'investments never die');
+  assert.equal(text(labeled(view, 'Profile navigation').props.children[1]), 'my investments never die');
   const noPersonalProfile = render({ feed: { publicHandle: profile.handle }, viewerSignedIn: true, viewingLocalPreview: true });
   assert.equal(labeled(noPersonalProfile, 'Settings').props.href, '/my-account?personal=1');
 });
 
-test('the profile header hides missing 24hr returns but shows a verified zero', () => {
+test('the profile header hides missing and unchanged 24hr returns', () => {
   const { render } = component();
   for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
     const daily = (performance) => {
@@ -138,10 +140,45 @@ test('the profile header hides missing 24hr returns but shows a verified zero', 
       const row = find(view, ({ type }) => type.name === 'DailyPerformance');
       return row.type(row.props);
     };
-    for (const unavailable of [undefined, null, { changePercent: NaN }, { changePercent: Infinity }]) {
-      assert.equal(daily(unavailable), null);
+    for (const hidden of [undefined, null, { changePercent: NaN }, { changePercent: Infinity }, { ...performance, changePercent: 0 }]) {
+      assert.equal(daily(hidden), null);
     }
-    assert.equal(text(daily({ ...performance, changePercent: 0 })), '24hr No change 0%');
+    assert.equal(text(daily({ ...performance, changePercent: 0.004 })), '24hr Gained: +<0.01%');
+  }
+});
+
+test('my portfolio hides the daily return under my handle without removing the profits/loss summary', () => {
+  const { render } = component();
+  const owner = { id: 'my-account-id', handle: profile.handle };
+  for (const props of [
+    { feed: { profileId: owner.id }, owner },
+    { feed: { publicHandle: profile.handle }, owner, viewingLocalPreview: true },
+    { feed: { publicHandle: profile.handle }, viewingLocalPreview: true },
+  ]) {
+    const view = render({ ...props, viewerSignedIn: true, performance: { ...performance, changePercent: 0.02 }, pnlUsd: PNL });
+    const header = find(view, ({ type }) => type === 'header');
+    assert.ok(text(header).includes(`@${profile.handle}`));
+    assert.equal(find(header, ({ type }) => type.name === 'DailyPerformance'), undefined);
+    assert.equal(text(find(view, ({ props }) => props['aria-live'] === 'polite')), '+$13.25');
+  }
+});
+
+test('owned and public portfolios show Home’s About button in the footer below activity', () => {
+  const { render, AboutButton } = component();
+  for (const props of [
+    { feed: { profileId: 'owner-id' }, owner: { id: 'owner-id' }, viewerSignedIn: true },
+    { feed: { publicHandle: profile.handle }, viewerSignedIn: true, viewingLocalPreview: true },
+    { feed: { publicHandle: profile.handle }, viewerSignedIn: false },
+  ]) {
+    const view = render(props);
+    const footer = view.props.children.at(-1);
+    assert.equal(view.props.children.at(-2).props['aria-label'], 'Profile activity');
+    assert.equal(footer.type, 'footer');
+    assert.equal(footer.props.children.type, AboutButton);
+    const about = AboutButton();
+    assert.equal(about.props.href, '/about');
+    assert.equal(about.props.className, 'myinv-about-button home-assets-about-button');
+    assert.equal(text(about), 'about');
   }
 });
 
@@ -164,12 +201,12 @@ test('investments reveal four noninteractive badges at a time without rewriting 
   assert.equal(button(view, 'Show more'), undefined);
 });
 
-test('Helps shows authored threads and Helped targets the current profile’s replies', () => {
+test('Posts shows authored threads and Helped targets the current profile’s replies', () => {
   for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
     const { render, Feed } = component();
     const initial = render({ feed });
     const feedIn = (view) => find(view, ({ type }) => type === Feed).props;
-    assert.equal(button(initial, 'Helps').props['aria-pressed'], true);
+    assert.equal(button(initial, 'Posts').props['aria-pressed'], true);
     const shared = { ...feed, profileHandle: profile.handle, viewingOwnProfile: false, hideTitle: true };
     assert.deepEqual(feedIn(initial), { ...shared, activity: 'posts' });
     button(initial, 'Helped').props.onClick();

@@ -49,6 +49,8 @@ export const digest = (value: string) => createHash('sha256').update(value).dige
 const sortKey = ({ createdAt, id }: SavedThread) =>
   `${String(TIME_CEILING - Date.parse(createdAt)).padStart(13, '0')}-${id}`;
 
+export const threadTimeFromCursor = (cursor: string) => TIME_CEILING - Number(cursor.slice(0, 13));
+
 function isConflict(error: unknown): boolean {
   const { statusCode, code } = error as { statusCode?: number; code?: string };
   return statusCode === 412 || statusCode === 409 || code === 'PreconditionFailed' || code === 'ConditionalRequestConflict';

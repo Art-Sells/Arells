@@ -16,4 +16,5 @@ export type AgentNotification = NotificationBase & (
 export type AgentNotificationPage = {
   notifications: AgentNotification[];
   next: { threads: string | null; responses: string | null };
+  viewedThrough: number;
 };

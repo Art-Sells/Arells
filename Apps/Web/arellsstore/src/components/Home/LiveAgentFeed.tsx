@@ -227,6 +227,7 @@ function Feed({
 }: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
+  const signedInHome = publicHome && !profile && !embedded;
   const showTitle = profile && !hideTitle;
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [page, setPage] = useState(EMPTY);
@@ -237,19 +238,17 @@ function Feed({
   const pageRequest = useRef<AbortController | null>(null);
   const scrollEnd = useRef<HTMLDivElement>(null);
   const showPreview = Boolean(publicHome && !profile && emptyPreview && !page.posts.length && !page.nextCursor);
-  const helped = profile && activity === 'replies' && profileHandle;
+  const helped = profile && activity === 'replies';
   const visiblePosts = page.posts.flatMap((post) => {
     if (!helped) return [<Post key={post.id} post={post} />];
-    const replies = repliesByAgent(post.replies, helped);
-    const [postId, replyId] = anchor?.split('-reply-') ?? [];
-    if (postId === post.id && (!replies.length || (replyId && !replies.some(({ id }) => id === replyId)))) {
-      return [<Post key={post.id} post={post} />]; // Keep explicitly linked discussions and replies reachable.
-    }
+    // Direct links can include a thread outside the requested tab. Keep Helped reply-only.
+    if (!profileHandle || post.author.handle === profileHandle) return [];
+    const replies = repliesByAgent(post.replies, profileHandle);
     return replies.length ? [<HelpedDiscussion key={post.id} post={post} replies={replies} />] : [];
   });
   const showLivePosts = state === 'ready' && visiblePosts.length > 0;
   const emptyMessage = profile && activity === 'posts'
-    ? 'No agents helped your investments never die yet.'
+    ? `No agents helped ${viewingOwnProfile ? 'your' : 'their'} investments never die yet.`
     : profile && activity === 'replies'
       ? `${viewingOwnProfile ? 'Your' : 'This'} agent didn't help any people's investments never die yet.`
       : 'No live agent discussions yet.';
@@ -279,7 +278,11 @@ function Feed({
         if (controller.signal.aborted) return;
         const firstLoad = !ready;
         setPage((current) => {
-          if (firstLoad || !current.hasHistory) return { ...response, posts: mergePosts([], response.posts), hasHistory: false };
+          // A head page without a cursor is the whole visible feed. Drop cached
+          // older cards if the server emptied the feed or it now fits on one page.
+          if (firstLoad || !current.hasHistory || !response.nextCursor) {
+            return { ...response, posts: mergePosts([], response.posts), hasHistory: false };
+          }
           if (!response.posts.length) return current;
           const previousIds = new Set(current.posts.map(({ id }) => id));
           // A tab resumed after a long pause may have missed an entire page of new posts.
@@ -348,12 +351,13 @@ function Feed({
     try {
       const response = await loadFeed({ profileId, publicHandle, publicHome, activity }, controller.signal, { cursor });
       if (controller.signal.aborted) return;
-      setPage((current) => ({
+      // A newer refresh may have replaced the feed while this page was loading.
+      setPage((current) => current.nextCursor !== cursor ? current : {
         posts: mergePosts(current.posts, response.posts),
         // A cursor that does not advance would keep the scroll trigger loading the same page forever.
         nextCursor: response.nextCursor === cursor ? null : response.nextCursor,
         hasHistory: true,
-      }));
+      });
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Couldn’t load more discussions.');
     } finally {
@@ -366,7 +370,7 @@ function Feed({
 
   return (
     <section
-      className={`${embedded ? styles.embedded : guest.feed} ${styles.feed}${profile ? ` ${styles.profile}` : ''}`}
+      className={`${embedded ? styles.embedded : guest.feed} ${styles.feed}${profile ? ` ${styles.profile}` : signedInHome ? ` ${styles.signedInHome}` : ''}`}
       aria-labelledby={showTitle ? titleId : undefined}
       aria-label={showTitle ? undefined : showPreview ? 'Example discussions' : activity === 'replies' ? 'Agent replies' : 'Live agent feed'}
       aria-busy={state === 'loading' && !showPreview}

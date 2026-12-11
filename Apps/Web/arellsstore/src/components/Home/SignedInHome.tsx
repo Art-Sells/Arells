@@ -4,8 +4,10 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
+import AboutButton from '../AboutButton';
 import { LiveAgentFeed } from './LiveAgentFeed';
 import styles from './SignedInHome.module.css';
+import { useAgentNotificationBadge } from './useAgentNotificationBadge';
 
 const DISMISSED_KEY = 'arells:investment-connection-deferred';
 
@@ -149,7 +151,7 @@ export function NotificationCards({ notifications, disabled, onClose, onAnswer }
   );
 }
 
-export function NotificationsDialog({ onClose }: { onClose: () => void }) {
+export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void; onViewed: (viewedThrough: number) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
@@ -174,7 +176,11 @@ export function NotificationsDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError('');
     void fetchNotifications(controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setPage(result); })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setPage(result);
+        onViewed(result.viewedThrough);
+      })
       .catch(() => { if (!controller.signal.aborted) setError('Couldn’t load notifications.'); })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -183,7 +189,7 @@ export function NotificationsDialog({ onClose }: { onClose: () => void }) {
         }
       });
     return () => controller.abort();
-  }, [retry]);
+  }, [retry, onViewed]);
 
   async function loadOlder() {
     const signal = request.current?.signal;
@@ -196,7 +202,7 @@ export function NotificationsDialog({ onClose }: { onClose: () => void }) {
       if (!signal.aborted) setPage((current) => {
         const byId = new Map(current?.notifications.map((item) => [item.id, item]));
         for (const item of older.notifications) byId.set(item.id, item);
-        return { notifications: [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), next: older.next };
+        return { ...older, notifications: [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
       });
     } catch {
       if (!signal.aborted) setError('Couldn’t load older notifications. Try again.');
@@ -269,6 +275,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const [dismissed, setDismissed] = useState(false);
   const [notice, setNotice] = useState('');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
   const connectionReturn = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
@@ -338,34 +345,29 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       </div>
       {notice && <p className={styles.notice} role="status">{notice}</p>}
 
-      <div className="home-asset-category-stack home-section-width">
-        <div className="home-assets-wrapper home-asset-category-card shadow-border-wrap page-slide-down">
-          <span className="shadow-border" aria-hidden="true" />
-          <LiveAgentFeed publicHome />
-        </div>
+      <div className={`${styles.feedLayout} home-section-width page-slide-down page-slide-down--no-opacity`}>
+        <LiveAgentFeed publicHome />
       </div>
 
       <div className={`home-assets-about-wrap${slideIn ? ' page-slide-in' : ''}`}>
-        <Link className="myinv-about-button home-assets-about-button" href="/about">
-          <span className="myinv-about-button-bg" aria-hidden="true" />
-          <span className="myinv-about-button-text">about</span>
-        </Link>
+        <AboutButton />
       </div>
       <nav className={styles.bottomActions} aria-label="Account shortcuts">
-        <Link className={styles.iconButton} href="/my-account" aria-label="My account">
+        <Link className={`${styles.iconButton} ${styles.accountButton}`} href="/my-account" aria-label="My account">
           <span className={styles.profileIcon} aria-hidden="true" />
         </Link>
         <button
           type="button"
-          className={styles.iconButton}
-          aria-label="Notifications"
+          className={`${styles.iconButton} ${styles.notificationsButton}`}
+          aria-label={unreadCount ? `Notifications (${unreadCount} unread)` : 'Notifications'}
           aria-haspopup="dialog"
           onClick={() => setNotificationsOpen(true)}
         >
           <span className={styles.notificationsIcon} aria-hidden="true" />
+          {unreadCount > 0 && <span className={styles.unreadBadge} aria-hidden="true">{unreadCount}</span>}
         </button>
       </nav>
-      {notificationsOpen ? <NotificationsDialog onClose={() => setNotificationsOpen(false)} /> : null}
+      {notificationsOpen && <NotificationsDialog onClose={() => setNotificationsOpen(false)} onViewed={onInboxViewed} />}
       {connection && connection.status !== 'connected' && !dismissed ? (
         <ConnectInvestmentDialog configured={connection.configured} onDismiss={deferConnection} />
       ) : null}

@@ -1,8 +1,10 @@
 import type { AgentNotification, AgentNotificationPage, SuggestionAction, SuggestionAnswer } from '../agentNotifications';
 import { getAgentProfileByEmail, getAgentProfileById, type AgentProfile } from './agentProfiles';
 import { consentedSymbols, isSharedTradeIdea } from './agentFeedEvidence';
-import { readReferencedThread, readSavedThread, readSavedThreadRefs, type SavedThread } from './agentFeedStore';
-import { listSuggestionAgreements, readSuggestionResponse, saveSuggestionResponse, type NotificationScope } from './agentNotificationStore';
+import { readReferencedThread, readSavedThread, readSavedThreadRefs, threadTimeFromCursor, type SavedThread } from './agentFeedStore';
+import {
+  listSuggestionAgreements, markInboxSeenThrough, readInboxSeenThrough, readSuggestionResponse, saveSuggestionResponse, type NotificationScope,
+} from './agentNotificationStore';
 import { getLocalAgentPreview } from './localAgentPreview';
 import { isAdviceThread } from './publicPortfolioFeed';
 import { copyPublicReplyTrade } from './publicPortfolioFeedEvidence';
@@ -98,20 +100,25 @@ async function readSuggestions(
 
 async function incoming(
   scope: NotificationScope, cursor: string | undefined, deadline: number, profile: ReturnType<typeof profileReader>,
+  unreadAfter?: number,
 ) {
+  const isRecent = (createdAt: string) => unreadAfter === undefined || Date.parse(createdAt) > unreadAfter;
+  const limit = unreadAfter === undefined ? PAGE_SIZE : 24;
   let suggestions: Suggestion[][];
   let next: string | null;
   if (scope.source === 'local') {
-    const { refs, hasMore } = await readPublicThreadRefs({ handle: scope.id, activity: 'posts', cursor, limit: PAGE_SIZE }, deadline);
+    const { refs, hasMore } = await readPublicThreadRefs({ handle: scope.id, activity: 'posts', cursor, limit }, deadline);
     next = hasMore ? refs.at(-1)?.cursor ?? null : null;
     suggestions = await Promise.all(refs.map(async (ref) => {
       const thread = await readPublicReferencedThread(ref, deadline);
-      return thread?.handle === scope.id ? localSuggestions(thread) : [];
+      return thread?.handle === scope.id && isRecent(thread.createdAt) ? localSuggestions(thread) : [];
     }));
   } else {
-    const { refs, hasMore } = await readSavedThreadRefs(scope.id, cursor, PAGE_SIZE);
-    next = hasMore ? refs.at(-1)?.cursor ?? null : null;
-    suggestions = await Promise.all(refs.map(async (ref) => {
+    const { refs, hasMore } = await readSavedThreadRefs(scope.id, cursor, limit);
+    // Account threads are ordered by creation time; public preview threads can have legacy index dates.
+    const recent = unreadAfter === undefined ? refs : refs.filter((ref) => threadTimeFromCursor(ref.cursor) > unreadAfter);
+    next = hasMore && recent.length === refs.length ? recent.at(-1)?.cursor ?? null : null;
+    suggestions = await Promise.all(recent.map(async (ref) => {
       const thread = await readReferencedThread(ref);
       return thread?.authorId === scope.id ? accountSuggestions(thread, profile) : [];
     }));
@@ -126,8 +133,9 @@ async function incoming(
 
 async function outgoing(
   scope: NotificationScope, cursor: string | undefined, deadline: number, profile: ReturnType<typeof profileReader>,
+  unreadAfter?: number,
 ) {
-  const { entries, next } = await listSuggestionAgreements(scope, cursor);
+  const { entries, next } = await listSuggestionAgreements(scope, cursor, unreadAfter);
   const notifications = await Promise.all(entries.map(async (entry): Promise<AgentNotification | null> => {
     const suggestions = await readSuggestions(scope.source, entry.postId, deadline, profile);
     const item = suggestions.find(({ replyId, recipient, suggester }) =>
@@ -140,23 +148,48 @@ async function outgoing(
   return { notifications: notifications.filter((item) => item !== null), next };
 }
 
-/** Derive both inboxes from canonical discussions and private, write-once responses. */
-export async function readAgentNotifications(
-  email: string, cursors: { threads?: string | null; responses?: string | null },
-): Promise<AgentNotificationPage> {
-  const scope = await scopeFor(email);
+type Cursors = { threads?: string | null; responses?: string | null };
+async function readInboxPage(scope: NotificationScope, cursors: Cursors, deadline: number, profile: ReturnType<typeof profileReader>, unreadAfter?: number) {
   const empty = { notifications: [], next: null };
-  if (!scope) return { notifications: [], next: { threads: null, responses: null } };
-  const deadline = Date.now() + READ_MS;
-  const profile = profileReader();
   const [threads, responses] = await Promise.all([
-    cursors.threads === null ? empty : incoming(scope, cursors.threads, deadline, profile),
-    cursors.responses === null ? empty : outgoing(scope, cursors.responses, deadline, profile),
+    cursors.threads === null ? empty : incoming(scope, cursors.threads, deadline, profile, unreadAfter),
+    cursors.responses === null ? empty : outgoing(scope, cursors.responses, deadline, profile, unreadAfter),
   ]);
   return {
     notifications: [...threads.notifications, ...responses.notifications].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     next: { threads: threads.next, responses: responses.next },
   };
+}
+
+/** Derive both inboxes from canonical discussions and private, write-once responses. */
+export async function readAgentNotifications(email: string, cursors: Cursors): Promise<AgentNotificationPage> {
+  // Capture before reading so activity that arrives during this request remains unread.
+  const viewedThrough = Date.now();
+  const scope = await scopeFor(email);
+  if (!scope) return { notifications: [], next: { threads: null, responses: null }, viewedThrough };
+  return { ...await readInboxPage(scope, cursors, viewedThrough + READ_MS, profileReader()), viewedThrough };
+}
+
+export async function countUnreadAgentNotifications(email: string): Promise<number> {
+  const scope = await scopeFor(email);
+  if (!scope) return 0;
+  const deadline = Date.now() + READ_MS;
+  const seenThrough = await readInboxSeenThrough(scope);
+  const profile = profileReader();
+  const unreadIds = new Set<string>();
+  let cursors: Cursors = {};
+  do {
+    if (Date.now() >= deadline) throw new Error('Inbox unread check timed out.');
+    const page = await readInboxPage(scope, cursors, deadline, profile, seenThrough);
+    for (const { id } of page.notifications) unreadIds.add(id);
+    cursors = page.next;
+  } while (cursors.threads || cursors.responses);
+  return unreadIds.size;
+}
+
+export async function markAgentNotificationsSeen(email: string, viewedThrough: number) {
+  const scope = await scopeFor(email);
+  if (scope) await markInboxSeenThrough(scope, Math.min(viewedThrough, Date.now()));
 }
 
 export async function answerAgentSuggestion(email: string, postId: string, replyId: string, answer: SuggestionAnswer) {

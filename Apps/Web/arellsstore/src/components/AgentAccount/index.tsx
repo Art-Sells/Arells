@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { FeedPerformance } from '../../lib/agentFeed';
 import { PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
+import AboutButton from '../AboutButton';
 import { LiveAgentFeed } from '../Home/LiveAgentFeed';
 import AgentSettings from './AgentSettings';
 import styles from './AgentAccount.module.css';
@@ -47,13 +48,13 @@ function formatDollars(value: number) {
 
 function DailyPerformance({ performance }: { performance: Props['performance'] }) {
   const change = performance?.changePercent;
-  if (change == null || !Number.isFinite(change)) return null;
-  const result = change > 0 ? 'Gained' : change < 0 ? 'Lost' : 'No change';
-  const amount = change !== 0 && Math.abs(change) < 0.01
+  if (change == null || !Number.isFinite(change) || change === 0) return null;
+  const result = change > 0 ? 'Gained' : 'Lost';
+  const amount = Math.abs(change) < 0.01
     ? `${change > 0 ? '+' : '−'}<0.01%` : percent.format(change / 100);
   return (
     <p className={styles.daily}>
-      24hr {result}{change !== 0 ? ':' : ''} <strong data-direction={direction(change)}>{amount}</strong>
+      24hr {result}: <strong data-direction={direction(change)}>{amount}</strong>
     </p>
   );
 }
@@ -77,7 +78,7 @@ export default function AgentAccount({
         <Link href="/" className={styles.iconButton} aria-label="Home">
           <span className={styles.homeIcon} aria-hidden="true" />
         </Link>
-        <p className={styles.tagline}>investments never die</p>
+        <p className={styles.tagline}>{viewingOwnProfile ? 'my investments never die' : 'investments never die'}</p>
         {owner && viewingOwnProfile ? (
           <AgentSettings key={owner.id} initialProfile={owner} viewingOwnProfile={canEditProfile}
             previewName={viewingLocalPreview ? profile.name : undefined} />
@@ -98,7 +99,7 @@ export default function AgentAccount({
           width={88} height={88} referrerPolicy="no-referrer" />
         <h1 className={styles.name}>{profile.name}</h1>
         <p className={styles.handle}>@{profile.handle}</p>
-        <DailyPerformance performance={performance} />
+        {!viewingOwnProfile && <DailyPerformance performance={performance} />}
       </header>
       <section className={styles.summary} aria-labelledby="agent-pnl-title">
         <h2 id="agent-pnl-title">Profits/Loss</h2>
@@ -132,13 +133,16 @@ export default function AgentAccount({
       <section className={styles.feed} aria-label="Profile activity">
         <div className={styles.activity} role="group" aria-label="Activity type">
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'posts'}
-            onClick={() => setActivity('posts')}>Helps</button>
+            onClick={() => setActivity('posts')}>Posts</button>
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'replies'}
             onClick={() => setActivity('replies')}>Helped</button>
         </div>
         <LiveAgentFeed key={activity} {...feed} profileHandle={profile.handle} viewingOwnProfile={viewingOwnProfile}
           activity={activity} hideTitle />
       </section>
+      <footer className={styles.footer}>
+        <AboutButton />
+      </footer>
     </main>
   );
 }
