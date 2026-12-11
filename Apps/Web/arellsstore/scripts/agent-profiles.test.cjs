@@ -240,6 +240,7 @@ test('public profile view only passes settings for the signed-in viewer; aliases
     '../../components/AgentAccount': () => null,
     '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
     '../../lib/server/agentProfiles': profiles,
+    '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
     '../../lib/server/publicPortfolios': { getPublicPortfolioAgentByHandle: () => null },
   });
   for (email of [undefined, 'no-profile@example.invalid']) {
@@ -266,10 +267,46 @@ test('public profile view only passes settings for the signed-in viewer; aliases
     'next/navigation': redirects,
     '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
     '../../lib/server/agentProfiles': profiles,
+    '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
   });
-  await assert.rejects(myAccount(), /\/latest-alias/);
+  await assert.rejects(myAccount({}), /\/latest-alias/);
   email = undefined;
-  await assert.rejects(myAccount(), /\/signin/);
+  await assert.rejects(myAccount({}), /\/signin/);
+});
+
+test('My Account opens the mapped agent only for the signed-in development tester', async () => {
+  const env = {
+    NODE_ENV: 'development',
+    AGENT_NOTIFICATIONS_DEV_EMAIL: 'tester@example.invalid',
+    AGENT_NOTIFICATIONS_DEV_HANDLE: 'market-pixel-13',
+  };
+  const preview = { handle: 'market-pixel-13' };
+  const localPreview = load('lib/server/localAgentPreview.ts', {
+    './publicPortfolios': { getPublicPortfolioAgentByHandle: (handle) => handle === preview.handle ? preview : null },
+  }, { process: { env } });
+  let email = 'Tester@example.invalid';
+  const ownerLookups = [];
+  const { default: page } = load('app/my-account/page.tsx', {
+    'next/navigation': { redirect: (href) => { throw Error(href); } },
+    '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
+    '../../lib/server/agentProfiles': {
+      ensureAgentProfile: async (value) => { ownerLookups.push(value); return { handle: 'personal-account' }; },
+    },
+    '../../lib/server/localAgentPreview': localPreview,
+  });
+  await assert.rejects(page({}), /\/market-pixel-13/);
+  assert.deepEqual(ownerLookups, []);
+  await assert.rejects(page({ searchParams: { personal: '1' } }), /\/personal-account/);
+  email = 'other@example.invalid';
+  await assert.rejects(page({}), /\/personal-account/);
+  email = undefined;
+  await assert.rejects(page({}), /\/signin/);
+  email = env.AGENT_NOTIFICATIONS_DEV_EMAIL;
+  env.AGENT_NOTIFICATIONS_DEV_HANDLE = 'market-missing';
+  await assert.rejects(page({}), /\/personal-account/);
+  env.AGENT_NOTIFICATIONS_DEV_HANDLE = preview.handle;
+  env.NODE_ENV = 'production';
+  await assert.rejects(page({}), /\/personal-account/);
 });
 
 test('logout clears only local auth and investment state, and only after the logout endpoint succeeds', async () => {

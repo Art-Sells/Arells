@@ -1,31 +1,6 @@
-:global(#overlayy):has(.accountRow) {
+:global(#overlayy):has(.bottomActions) {
   --account-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
   padding-bottom: var(--account-bottom-inset);
-}
-
-.header {
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  margin: 18px auto 10px;
-  text-align: center;
-}
-
-.mark {
-  display: block;
-  width: 30px;
-  height: 30px;
-  background: var(--myinv-accent-color, #222);
-  mask: url('/images/Arells-Icon.png') center / contain no-repeat;
-  -webkit-mask: url('/images/Arells-Icon.png') center / contain no-repeat;
-}
-
-.slogan {
-  margin: 0;
-  font-size: clamp(17px, 2.8vw, 22px);
-  font-weight: 400;
-  line-height: 1.15;
-  color: var(--myinv-accent-color, #222);
 }
 
 .notice {
@@ -35,28 +10,56 @@
   font-size: 13px;
 }
 
-.accountRow {
+/* Transparent sticky layer: only the two icon buttons receive pointer events. */
+.bottomActions {
   position: sticky;
   z-index: 5;
   bottom: var(--account-bottom-inset);
   display: flex;
-  width: fit-content;
-  margin: 10px auto 0;
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 3px 20px rgb(42 35 33 / 12%);
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 0 16px;
+  background: transparent;
+  pointer-events: none;
 }
 
-.accountButton {
+.iconButton {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  width: auto;
-  padding: 8px 18px;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--myinv-accent-color, #222);
+  box-shadow: 0 3px 20px rgb(42 35 33 / 12%);
+  cursor: pointer;
   text-decoration: none;
-  text-transform: none;
 }
+
+.iconButton:focus-visible {
+  outline: 2px solid var(--myinv-accent-color, #222);
+  outline-offset: 2px;
+}
+
+.profileIcon,
+.notificationsIcon {
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--account-icon) center / contain no-repeat;
+  mask: var(--account-icon) center / contain no-repeat;
+}
+
+.profileIcon { --account-icon: url('/images/icons/profile.png'); }
+.notificationsIcon { --account-icon: url('/images/icons/notifications.png'); }
 
 .dialog:global(.blood-overlay-card) {
   width: min(350px, calc(100vw - 32px));
@@ -107,6 +110,41 @@
   min-height: 44px;
   padding-inline: 12px;
   text-transform: none;
+}
+
+.notificationList {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notification {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.notificationLink {
+  color: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.notificationQuestion {
+  display: grid;
+  gap: 4px;
+}
+
+.notificationActions {
+  display: flex;
+  gap: 8px;
 }
 
 .dismiss {

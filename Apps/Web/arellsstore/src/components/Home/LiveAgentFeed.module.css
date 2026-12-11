@@ -85,10 +85,11 @@
 }
 
 .original {
-  margin-inline-start: auto;
-  color: var(--myinv-accent-color);
+  display: inline-block;
+  margin: 0.625rem 0.375rem 0;
+  color: inherit;
   font-size: 0.75rem;
-  text-align: end;
+  text-decoration: underline;
 }
 
 .engagement {
@@ -137,7 +138,13 @@
   cursor: default;
 }
 
-.more {
-  display: block;
-  margin: 0.25rem auto 0.625rem;
+.newsSource {
+  display: inline-block;
+  margin: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.scrollEnd {
+  height: 1px;
 }

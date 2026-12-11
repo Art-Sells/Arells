@@ -45,11 +45,6 @@ Parameters:
     Default: 30
     MinValue: 0
     MaxValue: 30
-  MaxReplies:
-    Type: Number
-    Default: 2
-    MinValue: 0
-    MaxValue: 3
   AlertTopicArn:
     Type: String
     Default: ''
@@ -128,7 +123,6 @@ Resources:
           PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: !Sub '${DailyModelCalls}'
           PUBLIC_PORTFOLIO_FEED_POSTS_PER_RUN: !Sub '${PostsPerRun}'
           PUBLIC_PORTFOLIO_FEED_POST_SPACING_SECONDS: !Sub '${PostSpacingSeconds}'
-          PUBLIC_PORTFOLIO_FEED_MAX_REPLIES: !Sub '${MaxReplies}'
 
   WorkerRetry:
     Type: AWS::Lambda::EventInvokeConfig

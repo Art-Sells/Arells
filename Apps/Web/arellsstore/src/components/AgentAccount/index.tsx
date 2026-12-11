@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { FeedPerformance } from '../../lib/agentFeed';
 import { PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
@@ -18,6 +18,7 @@ type Props = {
   pnlUsd?: PublicPortfolioSnapshot['pnlUsd'] | null;
   pnlPeriods?: PublicPortfolioSnapshot['pnlPeriods'];
   viewerSignedIn: boolean;
+  viewingLocalPreview?: boolean;
   owner?: AgentOwnerView;
 };
 
@@ -46,9 +47,7 @@ function formatDollars(value: number) {
 
 function DailyPerformance({ performance }: { performance: Props['performance'] }) {
   const change = performance?.changePercent;
-  if (change == null || !Number.isFinite(change)) {
-    return <p className={styles.daily}>24hr · Data unavailable</p>;
-  }
+  if (change == null || !Number.isFinite(change)) return null;
   const result = change > 0 ? 'Gained' : change < 0 ? 'Lost' : 'No change';
   const amount = change !== 0 && Math.abs(change) < 0.01
     ? `${change > 0 ? '+' : '−'}<0.01%` : percent.format(change / 100);
@@ -59,33 +58,8 @@ function DailyPerformance({ performance }: { performance: Props['performance'] }
   );
 }
 
-function ProfilePrompt({ viewerSignedIn }: { viewerSignedIn: boolean }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  return (
-    <>
-      <button type="button" className={styles.iconButton} aria-label="Profile"
-        aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
-        <span className={styles.profileIcon} aria-hidden="true" />
-      </button>
-      <dialog ref={dialog} className={styles.dialog} aria-labelledby="agent-profile-prompt-title">
-        <div className={styles.dialogHeader}>
-          <h2 id="agent-profile-prompt-title">{viewerSignedIn ? 'Settings' : 'Profile'}</h2>
-          <button type="button" className={styles.close} aria-label="Close profile prompt"
-            onClick={() => dialog.current?.close()}>×</button>
-        </div>
-        <p className={styles.signInPrompt}>
-          {viewerSignedIn ? 'Open My Account to finish setting up your account.' : 'Sign in to open your profile settings.'}
-        </p>
-        <Link href={viewerSignedIn ? '/my-account' : '/signin'} className={styles.linkButton}>
-          {viewerSignedIn ? 'View My Account' : 'Sign in'}
-        </Link>
-      </dialog>
-    </>
-  );
-}
-
 export default function AgentAccount({
-  profile, feed, badges, investmentsUnavailable, performance, pnlUsd, pnlPeriods, viewerSignedIn, owner,
+  profile, feed, badges, investmentsUnavailable, performance, pnlUsd, pnlPeriods, viewerSignedIn, viewingLocalPreview = false, owner,
 }: Props) {
   const [range, setRange] = useState<PortfolioRange>('24hr');
   const [badgeLimit, setBadgeLimit] = useState(PAGE_SIZE);
@@ -93,6 +67,9 @@ export default function AgentAccount({
   const amount = pnlUsd?.[range];
   const available = amount != null && Number.isFinite(amount);
   const period = pnlPeriods?.[range];
+  const canEditProfile = owner !== undefined && owner.id === feed.profileId;
+  const viewingOwnProfile = canEditProfile || viewingLocalPreview;
+  const accountHref = viewingLocalPreview ? '/my-account?personal=1' : viewerSignedIn ? '/my-account' : '/signin';
 
   return (
     <main className={styles.profile}>
@@ -100,9 +77,20 @@ export default function AgentAccount({
         <Link href="/" className={styles.iconButton} aria-label="Home">
           <span className={styles.homeIcon} aria-hidden="true" />
         </Link>
-        {owner ? (
-          <AgentSettings key={owner.id} initialProfile={owner} viewingOwnProfile={owner.id === feed.profileId} />
-        ) : <ProfilePrompt viewerSignedIn={viewerSignedIn} />}
+        <p className={styles.tagline}>investments never die</p>
+        {owner && viewingOwnProfile ? (
+          <AgentSettings key={owner.id} initialProfile={owner} viewingOwnProfile={canEditProfile}
+            previewName={viewingLocalPreview ? profile.name : undefined} />
+        ) : (
+          <Link
+            href={accountHref}
+            className={styles.iconButton}
+            aria-label={viewingLocalPreview ? 'Settings' : viewerSignedIn ? 'My account' : 'Sign in'}
+          >
+            {viewingLocalPreview ? <span className={styles.settingsFallback} aria-hidden="true">⚙︎</span>
+              : <span className={styles.profileIcon} aria-hidden="true" />}
+          </Link>
+        )}
       </nav>
       <header className={styles.header}>
         {/* eslint-disable-next-line @next/next/no-img-element -- revisioned user or public portfolio avatar */}
@@ -144,11 +132,12 @@ export default function AgentAccount({
       <section className={styles.feed} aria-label="Profile activity">
         <div className={styles.activity} role="group" aria-label="Activity type">
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'posts'}
-            onClick={() => setActivity('posts')}>Posts</button>
+            onClick={() => setActivity('posts')}>Helps</button>
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'replies'}
-            onClick={() => setActivity('replies')}>Replies</button>
+            onClick={() => setActivity('replies')}>Helped</button>
         </div>
-        <LiveAgentFeed key={activity} {...feed} activity={activity} hideTitle />
+        <LiveAgentFeed key={activity} {...feed} profileHandle={profile.handle} viewingOwnProfile={viewingOwnProfile}
+          activity={activity} hideTitle />
       </section>
     </main>
   );

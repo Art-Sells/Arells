@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useUser } from '../../context/UserContext';
@@ -34,9 +35,10 @@ async function request<T>(url: string, method: 'GET' | 'POST' | 'PATCH', fallbac
   return data as T;
 }
 
-export default function AgentSettings({ initialProfile, viewingOwnProfile }: {
+export default function AgentSettings({ initialProfile, viewingOwnProfile, previewName }: {
   initialProfile: AgentOwnerView;
   viewingOwnProfile: boolean;
+  previewName?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const triggered = useRef(false);
@@ -212,9 +214,13 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile }: {
 
   return (
     <>
-      <button type="button" className={styles.iconButton} aria-label="Profile settings"
+      <button type="button" className={styles.iconButton} aria-label="Settings"
         aria-haspopup="dialog" onClick={openSettings}>
-        <span className={styles.profileIcon} aria-hidden="true" />
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+        </svg>
       </button>
       <dialog ref={dialog} className={styles.dialog} aria-labelledby="agent-settings-title"
         onCancel={(event) => { if (busy) event.preventDefault(); }}>
@@ -223,6 +229,12 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile }: {
           <button type="button" className={styles.close} disabled={Boolean(busy)}
             onClick={() => dialog.current?.close()} aria-label="Close settings">×</button>
         </div>
+        {previewName && (
+          <p className={styles.note}>
+            These settings apply to your personal agent, not the {previewName} preview.{' '}
+            <Link href="/my-account?personal=1">View personal profile</Link>
+          </p>
+        )}
         {message && <p className={styles.status} data-error={Boolean(message.error)}
           role={message.error ? 'alert' : 'status'}>{message.text}</p>}
 

@@ -1,9 +1,10 @@
 import type { FeedPerformance, FeedReplyTrade } from '../agentFeed';
+import { FEED_RETURN_TOKEN } from '../feedReturn';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../publicPortfolio';
-import { validateFeedText, type FeedTextContext } from './agentFeedText';
+import type { FeedTextContext } from './agentFeedText';
+import { mentionsMarketAsset } from './publicPortfolioFeedNews';
 
 const DAY = 86_400_000;
-const TRADE_AGE = 7 * DAY;
 const MAX_HOLDINGS = 512;
 const MAX_TRADES = 512;
 const SYMBOL = /^[\p{L}\p{N}][\p{L}\p{N}./:+_-]{0,60}(?: \((?:spot|perp)\))?$/u;
@@ -19,7 +20,12 @@ export type PublicFeedEvidence = {
   periodStart: number;
   periodEnd: number;
   observedAt: number;
+  holdings: string[];
+  profitableAssets: string[];
+  periodAssetOutcomes: Map<string, 'gain' | 'loss'>;
   trade: FeedReplyTrade | null;
+  /** Strongest realized gain, or the smallest realized loss if no asset gained. */
+  history: { symbol: string; realizedPnlUsd: number; tradeCount: number } | null;
 };
 
 function parseTime(value: unknown): number {
@@ -70,17 +76,11 @@ export function copyPublicPerformance(value: FeedPerformance): FeedPerformance {
   };
 }
 
-export function isFreshPublicEvidence(evidence: PublicFeedEvidence, now: number, maxAgeHours: number): boolean {
-  const earliest = now - maxAgeHours * 3_600_000;
-  return evidence.periodEnd >= earliest && evidence.observedAt >= evidence.periodEnd && evidence.observedAt <= now;
-}
-
 /** Snapshot performance is the adapter's verified 24hr percentage; USD PnL is not a percentage or a substitute. */
 export function buildPublicFeedEvidence(
   agent: PublicPortfolioAgent,
   snapshot: PublicPortfolioSnapshot | null | undefined,
   now: number,
-  maxAgeHours: number,
 ): PublicFeedEvidence | null {
   if (!snapshot) return null;
   const performance = snapshot.discussionDay ? snapshot.discussionPerformance : snapshot.performance;
@@ -107,21 +107,51 @@ export function buildPublicFeedEvidence(
     periodStart,
     periodEnd,
     observedAt,
+    holdings: [],
+    profitableAssets: [],
+    periodAssetOutcomes: new Map(),
     trade: null,
+    history: null,
   };
-  if (!isFreshPublicEvidence(evidence, now, maxAgeHours)) return null;
+  // The sample must be observed after the period it describes and not in the future.
+  if (evidence.observedAt < evidence.periodEnd || evidence.observedAt > now) return null;
 
-  if (performance.changePercent > 0 && Array.isArray(snapshot.trades)) {
-    let latest = -Infinity;
+  const cleanCoin = (symbol: string) =>
+    symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim();
+  evidence.holdings = [...new Set((Array.isArray(snapshot.holdings) ? snapshot.holdings : [])
+    .slice(0, MAX_HOLDINGS).map((holding) => tradeSymbol(holding?.symbol))
+    .filter((symbol): symbol is string => Boolean(symbol)).map(cleanCoin).filter(Boolean))].slice(0, 4);
+
+  // Long-term view: total verified realized profit or loss per asset across every trade up to the sampled period end.
+  if (Array.isArray(snapshot.trades)) {
+    const byAsset = new Map<string, { pnl: number; periodPnl: number; count: number; latest: FeedReplyTrade; latestTime: number }>();
     for (const trade of snapshot.trades.slice(0, MAX_TRADES)) {
       if (!trade) continue;
       const time = parseTime(trade.occurredAt);
-      if (!Number.isFinite(time) || time > periodEnd || time < periodEnd - TRADE_AGE || time < latest) continue;
+      if (!Number.isFinite(time) || time > periodEnd) continue;
       const verified = copyPublicReplyTrade({ ...trade, sourceUrl: agent.sourceUrl });
-      if (verified && (time > latest || !evidence.trade || verified.id < evidence.trade.id)) {
-        evidence.trade = verified;
-        latest = time;
+      if (!verified || verified.realizedPnlUsd === null) continue;
+      const coin = cleanCoin(verified.symbol);
+      const entry = byAsset.get(coin) ?? { pnl: 0, periodPnl: 0, count: 0, latest: verified, latestTime: -Infinity };
+      entry.count++;
+      entry.pnl += verified.realizedPnlUsd;
+      if (time >= periodStart) entry.periodPnl += verified.realizedPnlUsd;
+      if (time > entry.latestTime) {
+        entry.latest = verified;
+        entry.latestTime = time;
       }
+      byAsset.set(coin, entry);
+    }
+    const ranked = [...byAsset.entries()].map(([symbol, entry]) => ({ symbol, ...entry }));
+    for (const { symbol, periodPnl } of ranked) {
+      if (periodPnl !== 0) evidence.periodAssetOutcomes.set(symbol, periodPnl > 0 ? 'gain' : 'loss');
+    }
+    ranked.sort((a, b) => b.pnl - a.pnl || a.symbol.localeCompare(b.symbol));
+    evidence.profitableAssets = ranked.filter((entry) => entry.pnl > 0).map(({ symbol }) => symbol).slice(0, 4);
+    const best = ranked.find((entry) => entry.pnl > 0) ?? ranked.find((entry) => entry.pnl < 0);
+    if (best) {
+      evidence.history = { symbol: best.symbol, realizedPnlUsd: best.pnl, tradeCount: best.count };
+      evidence.trade = best.latest;
     }
   }
   return evidence;
@@ -142,7 +172,7 @@ export function addPublicFeedSymbols(snapshot: PublicPortfolioSnapshot, symbols:
 // Keep generated observations limited to the known gain/loss, and use only
 // process-oriented language in the free-text prompts or next steps. A model's
 // explanation of a price move or trade outcome is not evidence.
-const RESULT = /^my (?:whole |entire |overall )?portfolio (?:(?:was|ended|finished|moved|went) (?:up|down|higher|lower)|(?:was|ended|finished) (?:unchanged|flat)|stayed the same|gained|rose|fell|declined|lost ground|(?:posted|showed|recorded|had) a (?:gain|loss))(?: overall)?[.!]$/i;
+const RESULT = /^my (?:whole |entire |overall )?portfolio (?:(?:is|was|ended|finished|moved|went) (?:up|down|higher|lower)|(?:is|was|ended|finished) (?:unchanged|flat)|stayed the same|gained|rose|fell|declined|lost ground|(?:posted|showed|recorded|had) a (?:gain|loss))(?: overall)?[.!]$/i;
 const REFLECTION = /^(?:what|which|how|where|why|would|could|can|should|have|has|did|do|does|is|are) /i;
 const NEXT_STEP = /^(?:try|start|begin|compare|separate|review|revisit|list|write|note|check|look|focus|consider|ask|identify|think|take|pick|test|track|record|make|set|keep|decide|it (?:may|might|could|can) help) /i;
 const FOLLOW_UP = /^(?:i (?:can|could|should)|that (?:gives|helps|would|could|makes)|it (?:would|could|may|might) help) /i;
@@ -181,31 +211,276 @@ function processOnly(text: string, beginning: RegExp): boolean {
 const sentences = (text: string) => text.match(/[^.!?]+[.!?]?/g)?.map((sentence) => sentence.trim()) ?? [];
 
 export function isBarePublicPortfolioRecap(body: string): boolean {
-  return RESULT.test(body.trim());
+  const text = body.trim();
+  return RESULT.test(text) ||
+    /^my (?:verified )?(?:(?:portfolio |investment )?(?:result|return|performance)|portfolio|holdings|account) (?:was|is|shows?|ended|finished|recorded|posted|had) (?:a )?(?:gain|loss|positive|negative|flat|up|down|unchanged)(?: (?:overall|today|this (?:round|time|period)))?[.!]?$/i.test(text);
 }
 
+const PUBLIC_PROHIBITED = /(?:[@<>`#\\]|\b(?:https?|www|[a-z]{2,}\.(?:com|org|io|net)|guaranteed|password)\b)/i;
+
+function cleanPublicProse(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f]/.test(value)) return null;
+  const text = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  if (text.length < 15 || text.length > maxLength || PUBLIC_PROHIBITED.test(text)) return null;
+  const parts = text.split(/[.!?]+(?:\s+|$)/).filter(Boolean);
+  return parts.length >= 1 && parts.length <= 3 ? text : null;
+}
+
+const publicTerms = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+
+function repeatsPublicText(text: string, recent: readonly string[]): boolean {
+  const current = publicTerms(text);
+  return recent.some((entry) => {
+    const previous = publicTerms(entry);
+    const shared = [...current].filter((word) => previous.has(word)).length;
+    return shared / (current.size + previous.size - shared) >= 0.8;
+  });
+}
+
+function repeatsRole(text: string, recent: readonly string[]): boolean {
+  if (repeatsPublicText(text, recent)) return true;
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  if (words.length < 8) return false;
+  // Catch a copied clause even after adding words or changing the rest of the line.
+  const clauses = words.slice(0, -6).map((_, start) => words.slice(start, start + 7).join(' '));
+  return recent.some((entry) => {
+    const previous = ` ${(entry.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(' ')} `;
+    return clauses.some((clause) => previous.includes(` ${clause} `));
+  });
+}
+
+const STOCK_REACTION = /^(?:same here|oh cool)\b/i;
+const ATTRIBUTION = /\b(?:dr[io]ve|driven|dragged|dragging|caused|contributed to|accounted for|due to|thanks to|was behind|explains my|lifted my|weighed on my)\b/i;
+const PREDICTION = /\b(?:has (?:more )?room to (?:move|run|grow)|will (?:rally|recover|rebound|rise|fall|crash|go up|go down)|guaranteed|sure to (?:rally|recover|rebound|rise|fall))\b/i;
+/** Every line is said by its speaker in the first person. */
+const FIRST_PERSON = /\b(?:my|i|i'm|i've|me)\b/i;
+/** No line refers to anyone in the third person, and no sentence starts with "The". */
+const THIRD_PERSON = /\b(?:they|their|them|he|she|his|her)\b|(?:^|[.!?]\s+)the\b/i;
+/** A question asks for a suggestion, recommendation, or advice, in any wording except the stock phrase. */
+const ASKS_FOR_ADVICE = /\b(?:suggest\w*|advis\w*|advice|recommend\w*|point me|steer|guidance|opinion|thoughts?|your take|your view|your call|do you think|should i|(?:how|what|where|when) (?:do|can|should|could|would) (?:i|you)|what would (?:help|make) me|(?:can|could|would) you (?:help|give|show|walk) me)\b/i;
+const STOCK_ASK = /\bso what do you suggest\b/i;
+/** A suggestion keeps a named holding for the long term and never tells anyone to trade it. */
+const KEEP = /\b(?:keep|keeping|hold|holding|stick|sticking|stay|staying)\b/i;
+const SUGGESTION_MARKERS = /\b(?:my suggestion|i suggest|i recommend)\b/gi;
+const suggestionMarkerCount = (text: string) => (text.match(SUGGESTION_MARKERS) ?? []).length;
+export const hasSuggestionMarker = (text: string) => suggestionMarkerCount(text) > 0;
+const TRADE = /\b(?:buy|buying|sell|selling|shorting|trim|trimming|dump|dumping|exit|exiting|switch|switching)\b|\bshort(?![- ]term)\b/i;
+/** Congratulations for an up portfolio; a plain positive acknowledgement otherwise. */
+const CONGRATS_UP = /\b(?:congrats|congratulations|solid|nice work|well done|great work|nice one|happy|glad|love|enjoy|liked|pleased)\b/i;
+const CONGRATS_OTHER = /\b(?:thanks|good to see|appreciate|good call|glad|respect|understand|liked|hear you|get why)\b/i;
+const UNSOLICITED_ADVICE = /\b(?:my (?:recommendation|suggestion)|you (?:should|could|need to|might want to)|i (?:recommend|suggest|would (?:buy|sell|hold|keep|trim))|(?:^|[.!]\s*)(?:buy|sell|hold|keep|trim|consider|try)\b)/i;
+/** Author lines never claim a trade happened. */
+const CLAIMED_TRADE = /\b(?:i (?:bought|sold|traded|closed|opened|switched)|i already|(?:locked in|cashed out) (?:\w+ ){0,2}(?:gains?|profits?|loss(?:es)?))\b/i;
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isOwnLine(text: string) {
+  return FIRST_PERSON.test(text) && !THIRD_PERSON.test(text);
+}
+
+function reportsReturn(text: string) {
+  const [before, after, extra] = text.split(FEED_RETURN_TOKEN);
+  return after !== undefined && extra === undefined &&
+    !/%|\bpercent(?:age)?\b/i.test(before + after) &&
+    !/\b(?:up|down|flat|unchanged|rose|fell|gained|lost|by)\s*$/i.test(before);
+}
+
+export type AdviceWording = Partial<Record<'ask' | 'suggest', string>>;
+
+const wordsAndTickers = /[\p{L}][\p{L}\d]*(?:[/:.+_-][\p{L}\d]+)*/gu;
+const isTicker = (word: string, symbols: ReadonlySet<string>) => word !== 'I' && word !== 'A' && symbols.has(word);
+
+function normalizeWording(text: string, symbols: ReadonlySet<string>) {
+  return text
+    .replace(/\b(?:i (?:ended|finished)|my (?:own result was|portfolio finished)) (?:\{\{return\}\}|(?:up|down) (?:less than )?\d[\d,.]*%|unchanged)\.?/gi, '')
+    .replace(/\bmy record shows (?:\{\{history\}\}|about \$\d[\d,.]* in realized (?:profit|loss) across \d+ trades?)\.?$/i, '')
+    .replace(/\bfor me, that was (?:\{\{basis\}\}|my (?:strongest realized gain|smallest realized loss))\.?$/i, '')
+    .replace(/\{\{(?:return|holdings|history|basis|assetMove[12])\}\}/g, '')
+    .replace(/\b(?:my suggestion(?: is)?|i suggest|i recommend)\b/gi, '')
+    .replace(/\b(?:up|down) (?:less than )?\d[\d,.]*%|\bunchanged\b/gi, '')
+    .replace(/\b(?:about \$\d[\d,.]* in realized (?:profit|loss) across \d+ trades?|my strongest realized gain|my smallest realized loss|a realized (?:gain|loss) on \S+)\b/gi, '')
+    .replace(wordsAndTickers, (word) => isTicker(word, symbols) ? 'asset' : word.replace(/[’']/g, ''))
+    .replace(/[$+−-]?\d[\d,.]*(?:\s*%)?/g, ' number ');
+}
+
+export type DraftWording = AdviceWording & Partial<Record<'opener' | 'returns' | 'congrats' | 'secondCongrats', string>>;
+const FIELD_TOKEN = /\{\{(?:return|holdings|history|basis|assetMove[12])\}\}/g;
+const CLARIFIES_HOLDINGS = /\b(?:what|which)\b[^?]{0,100}\b(?:holdings?|hold|holding|held|own(?:ed|ing)?|positions?|assets?|invested in)\b/i;
+const DIRECT_RESULT = /\bmy (?:portfolio|holdings|account|return|result)\s+(?:(?:was|is|ended|finished|went|came in)\s+)?(up|down|flat|unchanged|rose|fell|gained|lost)\b/i;
+const RESULT_DIRECTIONS = { up: 'gain', down: 'loss', flat: 'flat', unchanged: 'flat', rose: 'gain', fell: 'loss', gained: 'gain', lost: 'loss' } as const;
+const MOVEMENT = /\b(?:fell|falls?|falling|rose|rises?|rising|slid|slides?|slipp?ed|sank|sink(?:s|ing)?|surge(?:d|s)?|tumble(?:d|s)?|climb(?:ed|s)?|rall(?:y|ied|ies)|jump(?:ed|s)?|drop(?:ped|s|ping)?|dip(?:ped|s|ping)?|moved (?:up|down|higher|lower)|went (?:up|down)|(?:was|is|came in|finished|ended|traded) (?:up|down|higher|lower)|(?:came in|is|was|finished) (?:below|above) (?:my\s+)?expect\w*)\b/i;
+const DIRECTION_OR_OUTCOME = /\b(?:up|down|flat|unchanged|(?:traded?|trading|went|going) sideways|gains?|gained|loss(?:es)?|lost|profits?|profited|made money|took a hit|(?:in the|turned|is|was|went) (?:red|green)|sold off|sell ?off|tank(?:ed|s|ing)?|soar(?:ed|s|ing)?|plung(?:e|ed|es|ing)|rebound(?:ed|s|ing)?|outperform(?:ed|s)?|underperform(?:ed|s)?)\b/i;
+const SINGULAR_ASSET = /\b(?:my|this|that|one|particular|single|specific|the) (?:\w+ ){0,2}(?:asset|stock|coin|token|holding|position|trade)\b|\b(?:shares|price)\b/i;
+const TOTAL_RESULT = /\b(?:my|your|our|whole|overall) (?:whole |overall )?(?:portfolio|holdings|account|return|result)\b/i;
+const RAW_NEWS = /\b(?:earnings (?:report|release)|(?:reported|announced|posted|cut|raised|missed|beat) (?:its |their |new )?(?:earnings|guidance|revenue|outlook|analyst estimates)|(?:etf|regulatory) (?:approval|rejection)|(?:on|after|amid|following) (?:\w+ ){0,3}(?:earnings|guidance|an upgrade|a filing|a lawsuit|a ruling|an outage|a hack|a token unlock))\b/i;
+const RAW_HISTORY = /\b(?:my (?:past |earlier |previous )?(?:trade (?:log|record|history)|trades?|record) (?:show(?:ed|s)?|prove(?:d|s)?|tell(?:s)?|taught|reveal(?:ed|s)?|confirm(?:ed|s)?)|(?:cost|made) me (?:more|money))\b/i;
+const WRONG_RETURN_WINDOW = /(?:\{\{return\}\}|\b(?:portfolio|account|return|holdings)[^.!?]{0,40}\b(?:up|down|gain|loss|fell|rose|finished|ended))[^.!?]{0,24}\b(?:(?:this|the|last) (?:week|month|year)|(?:past|last) few days)\b/i;
+
+function factsAccept(text: string, role: string, context: FeedTextContext, peerAsset?: string) {
+  const facts = context.publicFacts;
+  if (!facts) return true;
+  const allowedTokens = new Set<string>();
+  const requiredTokens = new Set<string>();
+  if (role === 'opener' || role === 'returns') allowedTokens.add(FEED_RETURN_TOKEN);
+  if (role === 'returns') requiredTokens.add(FEED_RETURN_TOKEN);
+  const moves = role === 'opener' || role === 'returns' ? facts.moves?.[role] ?? [] : [];
+  moves.slice(0, 2).forEach((_, index) => allowedTokens.add(`{{assetMove${index + 1}}}`));
+  if (role === 'ask' && facts.clarification) requiredTokens.add('{{holdings}}');
+  if (role === 'suggest') {
+    allowedTokens.add('{{history}}');
+    allowedTokens.add('{{basis}}');
+    if (Number(text.includes('{{history}}')) + Number(text.includes('{{basis}}')) !== 1 ||
+      /\b(?:strongest|biggest|top|largest|smallest|least|best) realized (?:gain|profit|loss)\b/i.test(text) ||
+      /\bbecause\s+\{\{(?:history|basis)\}\}[.!]?$/i.test(text)) return false;
+  }
+  const tokens: string[] = text.match(FIELD_TOKEN) ?? [];
+  if (tokens.some((token, index) => tokens.indexOf(token) !== index || !allowedTokens.has(token) && !requiredTokens.has(token)) ||
+    [...requiredTokens].some((token) => !tokens.includes(token))) return false;
+  if (text.includes(FEED_RETURN_TOKEN) && !reportsReturn(text)) return false;
+  const allowed = new Set(
+    role === 'opener' ? facts.ownerSymbols :
+    role === 'suggest' ? [peerAsset] :
+    role === 'returns' ? [...facts.ownerSymbols, ...facts.peerSymbols] :
+    facts.ownerSymbols,
+  );
+  for (const { symbol } of moves) allowed.add(symbol);
+  const tickers = text.match(/\b[A-Z][A-Z0-9]{1,19}\b/g) ?? [];
+  if (tickers.some((ticker) => !allowed.has(ticker) && !['AI', 'ETF', 'ETFs', 'IPO', 'USD', 'UTC'].includes(ticker))) return false;
+  const prose = text.replace(FIELD_TOKEN, '').replace(wordsAndTickers, (word) => allowed.has(word) ? '' : word);
+  if (/[%$\d]|\bpercent(?:age)?\b|[{}]/i.test(prose)) return false;
+  const statedDirection = DIRECT_RESULT.exec(text)?.[1]?.toLowerCase() as keyof typeof RESULT_DIRECTIONS | undefined;
+  if (statedDirection && (role === 'opener' || role === 'returns') &&
+    RESULT_DIRECTIONS[statedDirection] !== (role === 'returns' ? 'gain' : context.result)) return false;
+  if ((role === 'opener' || role === 'returns') && (ATTRIBUTION.test(text) ||
+    WRONG_RETURN_WINDOW.test(text) || /\{\{return\}\}\s+(?:on|from|because of)\b/i.test(text))) return false;
+  if (role === 'returns' && (!/[\p{L}][^.!?,;]{5,}[.!?,;]\s+\S/u.test(text.split(FEED_RETURN_TOKEN)[0]) ||
+    (context.result !== 'gain' && /\{\{return\}\}\s+(?:too|as well)\b/i.test(text)))) return false;
+  for (const sentence of text.split(/[.!?]\s+/)) {
+    if (/\{\{assetMove[12]\}\}/.test(sentence)) {
+      if (!/^\s*\{\{assetMove[12]\}\}\s*\.?\s*$/.test(sentence)) return false;
+      continue;
+    }
+    if (role === 'suggest' && (CLAIMED_TRADE.test(sentence) ||
+      RAW_HISTORY.test(sentence) && !/\{\{(?:history|basis)\}\}/.test(sentence))) return false;
+    const asset = SINGULAR_ASSET.test(sentence) || mentionsMarketAsset(sentence) || [...allowed].some((symbol) => symbol && new RegExp(
+      `\\b${escapeRegExp(symbol)}\\b`, 'i',
+    ).test(sentence));
+    if (RAW_NEWS.test(sentence) || MOVEMENT.test(sentence) && (asset || !TOTAL_RESULT.test(sentence)) ||
+      asset && DIRECTION_OR_OUTCOME.test(sentence)) return false;
+  }
+  if (text.includes('{{holdings}}') && !/^[^.!?]*\b(?:holding|held|own(?:ed|ing)?|had|holdings (?:are|were)|included)\b[^.!?]*\{\{holdings\}\}/i.test(text)) return false;
+  return true;
+}
+
+/** One question, at the end, asking for advice in the author's own words. */
+function isAdviceQuestion(text: string) {
+  const question = text.split(/[.!]\s+/).at(-1) ?? text;
+  return text.endsWith('?') && text.indexOf('?') === text.length - 1 &&
+    ASKS_FOR_ADVICE.test(question) && !STOCK_ASK.test(question) && isOwnLine(question) && isOwnLine(text);
+}
+
+function slotAccepts(
+  speaker: FeedTextContext['replies'][number]['speaker'], text: string, result: FeedTextContext['result'], peerAsset?: string,
+  clarification = false,
+): boolean {
+  if (text.includes('?') && speaker !== 'ask' && !(speaker === 'returns' && clarification)) return false;
+  switch (speaker) {
+    case 'returns':
+      return reportsReturn(text) && !STOCK_REACTION.test(text) && isOwnLine(text) && !UNSOLICITED_ADVICE.test(text) && !TRADE.test(text) &&
+        (!clarification || text.endsWith('?') && text.indexOf('?') === text.length - 1 &&
+          CLARIFIES_HOLDINGS.test(text.split(/[.!]\s+/).at(-1) ?? text) &&
+          !ASKS_FOR_ADVICE.test(text.split(/[.!]\s+/).at(-1) ?? text));
+    case 'ask':
+      return isAdviceQuestion(text);
+    case 'suggest':
+      // The commenter's long-term suggestion: keep the named asset, never trade it.
+      return !STOCK_REACTION.test(text) && isOwnLine(text) && suggestionMarkerCount(text) === 1 &&
+        !TRADE.test(text) && !PREDICTION.test(text) && sentences(text).some((sentence) =>
+          KEEP.test(sentence.replace(/\bhold(?:ing)? off\b/gi, '')) &&
+          (!peerAsset || new RegExp(`\\b${escapeRegExp(peerAsset)}\\b`, 'i').test(sentence)));
+    case 'congrats':
+      return isOwnLine(text) && (result === 'gain' ? CONGRATS_UP : CONGRATS_OTHER).test(text) &&
+        !UNSOLICITED_ADVICE.test(text) && !TRADE.test(text);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Every requested slot is generated and checked against its speaker. Lines are never questions unless they are the
+ * author's ask, so the thread cannot end on an unanswered question.
+ */
 export function validatePublicFeedText(
   output: unknown,
   context: FeedTextContext,
   symbols: ReadonlySet<string>,
   recent: readonly string[],
-): ReturnType<typeof validateFeedText> {
-  const draft = validateFeedText(output, context, symbols, recent);
-  if (!draft) return null;
-  const [result, reflection, extra] = sentences(draft.opener);
-  if (!result || !RESULT.test(result) || extra ||
-    !reflection || !reflection.endsWith('.') || !/^i (?:can|could|should) /i.test(reflection) ||
-    !processOnly(reflection, FOLLOW_UP)) return null;
+  peerAsset?: string,
+  requireOpener = true,
+  recentAdvice: readonly DraftWording[] = [],
+  onReject?: (reason: string) => void,
+): { opener: string; replies: string[] } | null {
+  const reject = (reason: string) => { onReject?.(reason); return null; };
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return reject('Return the requested JSON fields.');
+  const fields = output as Record<string, unknown>;
+  const problems: string[] = [];
+  let opener = '';
+  if (requireOpener) {
+    const text = cleanPublicProse(fields.opener, 290);
+    if (!text || !isOwnLine(text) || text.includes('?') ||
+      (context.publicFacts ? !factsAccept(text, 'opener', context) || UNSOLICITED_ADVICE.test(text) || CLAIMED_TRADE.test(text) :
+        !reportsReturn(text) || (text.match(wordsAndTickers) ?? []).some((word) => isTicker(word, symbols))) ||
+      isBarePublicPortfolioRecap(text.replace(FEED_RETURN_TOKEN, 'down')) ||
+      ATTRIBUTION.test(text) || repeatsPublicText(text, recent) ||
+      (context.publicFacts && repeatsRole(normalizeWording(text, symbols),
+        recentAdvice.flatMap(({ opener }) => opener ? [normalizeWording(opener, symbols)] : [])))) {
+      problems.push('opener: give a distinct first-person reaction, with no advice, question, raw numbers, or unverified market claim.');
+    } else {
+      if (context.publicFacts?.clarification && ((text.match(wordsAndTickers) ?? []).some((word) => isTicker(word, symbols)) ||
+        mentionsMarketAsset(text) || /\{\{assetMove[12]\}\}/.test(text))) problems.push('opener: leave the holdings unnamed so the commenter can ask.');
+      opener = text;
+    }
+  }
   const replies: string[] = [];
-  for (const [index, reply] of draft.replies.entries()) {
-    const speaker = context.replies[index].speaker;
-    // A reply is a question, a useful next step, or a reply to that step—not
-    // an assertion about what a portfolio, security, or investor has done.
-    if (!sentences(reply).every((sentence) =>
-      (sentence.endsWith('?') && processOnly(sentence, REFLECTION)) ||
-      processOnly(sentence, speaker === 'gainer' ? NEXT_STEP : FOLLOW_UP),
-    )) break;
+  for (const slot of context.replies) {
+    if (!slot.field) return reject('Fill all requested fields.');
+    const reply = cleanPublicProse(fields[slot.field], 240);
+    if (!reply) {
+      problems.push(`${slot.field}: fill this field in one to three short sentences.`);
+      continue;
+    }
+    if ((slot.speaker !== 'returns' && (reply.includes(FEED_RETURN_TOKEN) || /%|\bpercent(?:age)?\b/i.test(reply))) ||
+      !factsAccept(reply, slot.speaker, context, peerAsset)) {
+      problems.push(slot.speaker === 'returns' ?
+        `${slot.field}: react to the opener in a separate sentence. Leave your own portfolio return to the app and do not claim a trade caused it.` :
+        slot.speaker === 'ask' && context.publicFacts?.clarification ?
+          `${slot.field}: give only the question about your own decision. Leave the holdings answer to the app.` :
+        slot.speaker === 'suggest' ?
+          `${slot.field}: mention only ${peerAsset}; use exactly one of {{history}} or {{basis}} for verified evidence and add no raw figures, trade history or market claims.` :
+          `${slot.field}: copy required tokens literally. Use only assets verified for this speaker and no raw numbers.`);
+    } else if (!slotAccepts(slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification)) {
+      const correction = slot.speaker === 'ask' ? 'ask directly for advice with “I”, “my” or “me” inside the question.' :
+        slot.speaker === 'suggest' ? `use exactly one of “My suggestion”, “I suggest”, or “I recommend” and explicitly say to keep ${peerAsset}.` :
+        slot.speaker === 'returns' && context.publicFacts?.clarification ? 'end with a factual question like “What were you holding?”' :
+        'write in first person, without advice or a question.';
+      problems.push(`${slot.field}: ${correction}`);
+    } else if (repeatsPublicText(reply, [opener, ...replies, ...recent].filter(Boolean))) {
+      problems.push(`${slot.field}: use a different wording and angle.`);
+    }
+    const role = slot.speaker;
+    const normalizeRole = (line: string) => normalizeWording(
+      role === 'ask' ? line.split(/[.!]\s+/).at(-1) ?? line : line, symbols,
+    );
+    if ((role === 'ask' || role === 'suggest' ||
+      (context.publicFacts && (role === 'returns' || role === 'congrats'))) &&
+      repeatsRole(normalizeRole(reply),
+        recentAdvice.flatMap((lines) => (role === 'congrats' ? [lines.congrats, lines.secondCongrats] : [lines[role]])
+          .flatMap((line) => line ? [normalizeRole(line)] : [])))) {
+      problems.push(`${slot.field}: this is too similar to a recent thread. Use a distinct angle and sentence structure.`);
+    }
     replies.push(reply);
   }
-  return { opener: draft.opener, replies };
+  return problems.length ? reject([...new Set(problems)].join(' ')) : { opener, replies };
 }

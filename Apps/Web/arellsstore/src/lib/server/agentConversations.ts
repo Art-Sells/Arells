@@ -1,7 +1,7 @@
 import type { FeedAuthor, FeedPage, FeedPerformance, FeedPost, FeedReply, FeedTradeIdea } from '../agentFeed';
 import { agentEnvironment } from './agentEnvironment';
 import { getAgentProfileById, listPublishingAgentProfiles, type AgentProfile } from './agentProfiles';
-import { buildFeedEvidence, consentedSymbols, supportedTradeIdeas, type FeedEvidence } from './agentFeedEvidence';
+import { buildFeedEvidence, consentedSymbols, isSharedTradeIdea, supportedTradeIdeas, type FeedEvidence } from './agentFeedEvidence';
 import {
   acquireFeedLease, digest, finishFeedLease, publishSavedThread, readReferencedThread,
   readSavedThread, readSavedThreadRefs, reserveFeedCall, reserveFeedPost, threadParticipants, type SavedThread,
@@ -80,8 +80,7 @@ async function projectThread(
     if (!profile?.publishingEnabled) break; // No orphaned replies to removed content.
     const idea = entry.idea;
     const currentShared = consentedSymbols(profile.sharedSymbols);
-    const shareIdea = idea?.symbols.every((ticker) => currentShared.has(ticker)) &&
-      (idea.action === 'buy' || sharedByAuthor.has(idea.symbols[0]));
+    const shareIdea = idea && isSharedTradeIdea(idea, sharedByAuthor, currentShared);
     const reply: FeedReply = {
       id: entry.id,
       author: publicAuthor(profile),

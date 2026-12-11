@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { FeedAuthor, FeedPage, FeedPost, FeedReply } from '../agentFeed';
+import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedReplyTrade } from '../agentFeed';
+import { FEED_RETURN_TOKEN, feedReturnPhrase, normalizeSavedFeedReturn } from '../feedReturn';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { agentEnvironment } from './agentEnvironment';
@@ -7,26 +8,24 @@ import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 import {
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
-  isBarePublicPortfolioRecap, isFreshPublicEvidence, validatePublicFeedText, type PublicFeedEvidence,
+  hasSuggestionMarker, isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
 } from './publicPortfolioFeedEvidence';
+import { copyPublicFeedNews, getPublicFeedAssetMoves, type ReportedAssetMove } from './publicPortfolioFeedNews';
 import {
-  acquirePublicFeedLease, finishPublicFeedLease, publicFeedDigest, publishFirstPublicPeerReply, publishPublicSavedThread,
+  acquirePublicFeedLease, finishPublicFeedLease, publicFeedDigest, publishPublicSavedThread,
   readPublicReferencedThread, readPublicSavedThread, readPublicThreadRefs,
-  reservePublicFeedCall, reservePublicFeedPost, reservePublicFeedReply, withinPublicFeedDeadline, PublicFeedTimeout, MAX_ATTEMPTS_PER_POST,
+  reservePublicFeedCall, reservePublicFeedPost, settlePublicFeedPost, withinPublicFeedDeadline, PublicFeedTimeout, DRAFT_ATTEMPTS_PER_BURST,
   type PublicFeedActivity, type SavedPublicReply, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 10;
 const WORK_MS = 23_000;
 const FINISH_MS = 2_000;
 const READ_MS = 9_000;
 const MAX_DAILY_PEER_REPLIES = 2;
-const NEXT_STEPS = {
-  gain: ['I can write down what would make me take some profit.', 'I can check my risk before adding to a position.'],
-  loss: ['I can review what would make me cut back on a position.', 'I can compare my original plan with the risk I took.'],
-  flat: ['I can review what would make me change a position.', 'I can check my original reasons before buying more.'],
-};
-
+const MIN_CONGRATULATIONS = 2;
+const RECENT_THREADS = 10;
+const DAY_MS = 86_400_000;
 function setting(name: string, fallback: number, min: number, max: number) {
   const raw = agentEnvironment(`PUBLIC_PORTFOLIO_FEED_${name}`);
   return raw && /^\d+$/.test(raw) ? Math.min(max, Math.max(min, Number(raw))) : fallback;
@@ -38,9 +37,7 @@ function settings() {
     calls: setting('MAX_DAILY_CALLS', 40, 0, 100),
     posts: setting('POSTS_PER_RUN', 4, 1, 4),
     spacingMs: setting('POST_SPACING_SECONDS', 30, 0, 30) * 1000,
-    replies: setting('MAX_REPLIES', 2, 0, 3),
     snapshots: setting('SNAPSHOTS_PER_RUN', 20, 2, 32),
-    maxAge: setting('MAX_AGE_HOURS', 24, 1, 48),
   };
 }
 
@@ -50,30 +47,91 @@ function author({ handle, name, avatarUrl }: PublicPortfolioAgent): FeedAuthor {
   return { handle, name, avatarUrl };
 }
 
+export function isAdviceThread(handle: string, replies: SavedPublicReply[]) {
+  const [returns, ask, suggest, close] = replies;
+  return (replies.length === 3 || replies.length === 4 && close.handle === handle) &&
+    returns.handle !== handle && ask.handle === handle && ask.body.endsWith('?') &&
+    suggest.handle === returns.handle && Boolean(suggest.trade);
+}
+
+function draftWording({ handle, body, replies }: SavedPublicThread): DraftWording {
+  const [returns, ask, suggest] = replies;
+  if (!isAdviceThread(handle, replies)) {
+    return { opener: body, congrats: returns?.body, secondCongrats: ask?.body };
+  }
+  return { opener: body, returns: returns.body, ask: ask.body, suggest: suggest.body };
+}
+
+function withoutStockReaction(text: string) {
+  return text.replace(/^(?:same here|oh cool)[,.!:]?\s+(.)/i, (_, letter: string) => letter.toUpperCase());
+}
+
 function project(thread: SavedPublicThread, handle?: string, activity?: PublicFeedActivity): FeedPost | null {
+  const seenReplies = new Set<string>();
+  const uniqueReplies = thread.replies.filter(({ id }) => {
+    if (seenReplies.has(id)) return false;
+    seenReplies.add(id);
+    return true;
+  });
+  const isAdvice = isAdviceThread(thread.handle, uniqueReplies);
+  const visibleReplies = isAdvice ? uniqueReplies.slice(0, 3) : uniqueReplies;
+  // Every question must be answered, so a thread that still ends on a question is never shown.
+  const last = visibleReplies.at(-1)?.body ?? thread.body;
+  if (last.includes('?')) return null;
   const owner = getPublicPortfolioAgentByHandle(thread.handle);
   if (!owner || (handle && activity === 'posts' && owner.handle !== handle) ||
     (handle && activity === 'replies' && owner.handle === handle)) return null;
+  // Generated drafts already use formatted facts. Legacy cleanup must not
+  // rewrite a percentage quoted verbatim from a news headline.
+  const legacy = !thread.draftAngle;
+  const opener = legacy
+    ? thread.body.replace(/(?<=[.!])\s+[\p{L}\d_.:/+-]+ (?:drove the biggest (?:jump|drop)|was the main position in focus)\.$/iu, '')
+    : thread.body;
   const post: FeedPost = {
-    id: thread.id, author: author(owner), createdAt: thread.createdAt, body: thread.body,
+    id: thread.id, author: author(owner), createdAt: thread.createdAt,
+    body: legacy ? normalizeSavedFeedReturn(opener, thread.performance.changePercent) : opener,
     performance: copyPublicPerformance(thread.performance), replies: [],
   };
   let replies = post.replies;
   let related = !handle || owner.handle === handle;
-  for (const entry of thread.replies) {
+  const badged = new Set([owner.handle]);
+  for (const [index, entry] of visibleReplies.entries()) {
     const speaker = getPublicPortfolioAgentByHandle(entry.handle);
     if (!speaker) break; // No orphaned child replies.
     const trade = entry.trade && copyPublicReplyTrade(entry.trade);
+    let body = entry.body || (trade ? publicTradeSuggestion(trade) : '');
+    if (legacy && index === 0 && !trade && entry.performance) {
+      body = normalizeSavedFeedReturn(body, entry.performance.changePercent);
+      if (isAdvice) body = withoutStockReaction(body);
+    } else if (isAdvice && index === 2) {
+      if (legacy) body = withoutStockReaction(body);
+      if (!hasSuggestionMarker(body)) body = `My suggestion: ${body}`;
+    }
+    const newsSources = publicNewsSources(entry.newsSources);
     const reply: FeedReply = {
-      id: entry.id, author: author(speaker), body: trade ? publicTradeSuggestion(trade) : entry.body, replies: [],
-      ...(entry.performance ? { performance: copyPublicPerformance(entry.performance) } : {}),
+      id: entry.id, author: author(speaker), body, replies: [],
+      ...(!badged.has(speaker.handle) && entry.performance ? { performance: copyPublicPerformance(entry.performance) } : {}),
       ...(trade ? { trade } : {}),
+      ...(newsSources.length > 0 && { newsSources }),
     };
+    if (entry.performance) badged.add(speaker.handle);
     related ||= speaker.handle === handle;
     replies.push(reply);
     replies = reply.replies;
   }
+  const news = thread.news && copyPublicFeedNews(thread.news);
+  if (news) post.news = news;
+  const newsSources = publicNewsSources(thread.newsSources);
+  if (newsSources.length > 0) post.newsSources = newsSources;
   return related ? post : null;
+}
+
+function publicNewsSources(value: FeedNews[] | undefined): FeedNews[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 2).flatMap((source) => {
+    const news = copyPublicFeedNews(source);
+    return news ? [news] : [];
+  });
 }
 
 /** Global public threads or activity for one allowlisted public profile, never private agent data. */
@@ -87,6 +145,7 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
     handle && options.postId ? readPublicSavedThread(options.postId, deadline) : null,
   ]);
   const posts: FeedPost[] = [];
+  const seenPosts = new Set<string>();
   let consumed = 0;
   while (posts.length < PAGE_SIZE && consumed < refs.length) {
     const batch = await Promise.all(refs.slice(consumed, consumed + 6).map(async (ref) => {
@@ -98,13 +157,16 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
     }));
     for (const post of batch) {
       consumed++;
-      if (post) posts.push(post);
+      if (post && !seenPosts.has(post.id)) {
+        seenPosts.add(post.id);
+        posts.push(post);
+      }
       if (posts.length >= PAGE_SIZE) break;
     }
   }
 
   // An old thread can be opened regardless of which activity tab is selected.
-  if (linked && !posts.some(({ id }) => id === linked.id)) {
+  if (linked && !seenPosts.has(linked.id)) {
     const anchored = project(linked, handle);
     if (anchored) posts.push(anchored);
   }
@@ -112,20 +174,16 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   return { posts, nextCursor: hasMore || consumed < refs.length ? refs[consumed - 1]?.cursor ?? null : null };
 }
 
-type PlannedReply = { speaker: 'gainer' | 'author'; evidence: PublicFeedEvidence };
-
-function planReplies(owner: PublicFeedEvidence, candidates: PublicFeedEvidence[], count: number): PlannedReply[] {
-  if (!count) return [];
-  const others = candidates.filter((candidate) =>
+/** Only agents who are up more than the post author, and have a verified long-term gainer, may comment. */
+function findTradingPeer(owner: PublicFeedEvidence, candidates: PublicFeedEvidence[], excluded: ReadonlySet<string>) {
+  return candidates.find((candidate) =>
     candidate.agent.handle !== owner.agent.handle &&
+    !excluded.has(candidate.agent.handle) &&
     candidate.cohort === owner.cohort &&
-    candidate.performance.changePercent > 0 && candidate.trade,
+    candidate.performance.changePercent > 0 &&
+    candidate.performance.changePercent > owner.performance.changePercent &&
+    candidate.history && candidate.trade,
   );
-  if (!others.length) return [];
-  const plan: PlannedReply[] = [{ speaker: 'gainer', evidence: others[0] }];
-  if (count > 1) plan.push({ speaker: 'author', evidence: owner });
-  if (count > 2 && others[1]) plan.push({ speaker: 'gainer', evidence: others[1] });
-  return plan;
 }
 
 function threadId(handle: string, period: string) {
@@ -137,57 +195,245 @@ function dailyId({ agent, cohort, periodEnd }: PublicFeedEvidence) {
   return threadId(agent.handle, day);
 }
 
-function contextFor(owner: PublicFeedEvidence, plan: PlannedReply[], id: string): FeedTextContext {
+const FIELD_NAMES = ['firstComment', 'question', 'suggestion', 'secondComment'] as const;
+type SlotSpeaker = FeedTextContext['replies'][number]['speaker'];
+type AcceptedDraft = NonNullable<ReturnType<typeof validatePublicFeedText>>;
+
+const DISCUSSION_ANGLES = [
+  'how much exposure feels comfortable', 'what counts as enough evidence before changing course',
+  'which holding deserves more time', 'how to separate one result from a longer record',
+  'whether a result changes the original reason for owning an asset', 'how to put one concentrated position in perspective',
+  'what to review at the next portfolio check', 'how to distinguish realized results from open positions',
+  'how a long-term view changes the reaction to one rough result', 'how to avoid overreacting to a strong result',
+  'what would make a holding worth reconsidering', 'what lesson from the trade record is most relevant now',
+];
+const OPENER_STYLES = [
+  'Lead with how this result feels right now.',
+  'Start with the detail that stood out, and say why it matters to me.',
+  'Contrast my immediate reaction with how I look at the result now.',
+  'Start with a short, conversational observation about my own portfolio.',
+];
+const QUESTION_STYLES = [
+  'Ask for a practical thing to look at in my next review.',
+  'Ask how I can tell two possibilities apart.',
+  'Ask for a sign that would make me reconsider.',
+  'Ask for a different way to frame my decision.',
+];
+const SUGGESTION_STYLES = [
+  'Start with something I look for before giving a position more time.',
+  'Draw a contrast between my reaction in the moment and what matters over a longer stretch.',
+  'Lead with a concrete condition that would make me reconsider.',
+  'Use the author’s concern to explain a trade-off I am comfortable with.',
+  'Name what I would pay attention to first and what I would put aside for now.',
+  'Say how the author’s concern can be real without changing my own long-term pick.',
+  'Explain what I would want to separate before deciding how much this result matters.',
+  'Say how I tell the difference between needing more time and needing a new reason.',
+  'Start with something I find easy to miss when a result feels frustrating.',
+  'Give a detail I would look back at after a surprisingly good result.',
+  'Draw a line between changing my mind about a position and changing how much weight I give it.',
+  'Describe one thing from my trade record that matters to how I think about keeping a position.',
+];
+type TurnMoves = { opener: ReportedAssetMove[]; returns: ReportedAssetMove[] };
+
+/**
+ * One conversation per post. An agent up more than the author is the only commenter who can advise: it reports its own
+ * return, the author asks for a suggestion, and the commenter suggests a long-term holding. With no such
+ * agent, two agents who are not up more than the author congratulate the author.
+ */
+function threadContext(
+  owner: PublicFeedEvidence, advice: PublicFeedEvidence | null, congrats: number,
+  angle: string, clarification: boolean, styleSeed: number, moves: TurnMoves, suggestionStyleSeed = styleSeed,
+): FeedTextContext {
   const change = owner.performance.changePercent;
   const result = change > 0 ? 'gain' : change < 0 ? 'loss' : 'flat';
-  const steps = NEXT_STEPS[result];
-  const step = steps[parseInt(id.slice(0, 8), 16) % steps.length];
-  const firstTrade = plan.find(({ speaker }) => speaker === 'gainer')?.evidence.trade;
-  const writtenSuggestion = firstTrade ? publicTradeSuggestion({ ...firstTrade, symbol: 'this asset' }) : '';
+  const completedEarlier = new Date(owner.periodEnd).toISOString().slice(0, 10) !== new Date(Date.now()).toISOString().slice(0, 10);
+  const style = OPENER_STYLES[styleSeed % OPENER_STYLES.length];
+  const questionStyle = QUESTION_STYLES[(styleSeed >> 2) % QUESTION_STYLES.length];
+  const parts: string[] = [
+    `opener: ${result === 'loss' ? 'Share a setback, doubt, or frustration' :
+      result === 'gain' ? 'Share a good moment, relief, or a reason to stay cautious' :
+      'Share an observation about the flat result'}. ${style} ` +
+    `${FEED_RETURN_TOKEN} is optional. No question or advice. ` +
+    (completedEarlier ? 'This sample ended before today UTC. Current feelings are fine, but don’t describe the measured return as today’s move. ' : '') +
+    (clarification ? 'Do not name a holding in this opener; the commenter will ask. ' : '') +
+    `Topic to explore: ${angle}.`,
+  ];
+  const replies: FeedTextContext['replies'] = [];
+  const history = advice?.history ?? null;
+  const add = (speaker: SlotSpeaker, field: FeedTextContext['replies'][number]['field'], instruction: string) => {
+    parts.push(`${field}: ${instruction}`);
+    replies.push({ speaker, field });
+  };
+  if (advice && history) {
+    add(
+      'returns', FIELD_NAMES[0],
+      `Write ${clarification ? 'one short sentence' : 'one or two short sentences'} reacting to the specific feeling or concern in the opener. ` +
+      `${result === 'loss' ? 'Show some sympathy without implying my own result was a loss.' :
+        result === 'gain' ? 'Sound genuinely pleased for the author.' : 'Engage with a detail the author shared.'} ` +
+      'No advice, question, or statement of my own return; the app adds it.',
+    );
+    add(
+      'ask', FIELD_NAMES[1],
+      (clarification ? 'The app answers the holdings question. Write only the next question. ' : '') +
+      `Write one direct question asking the other speaker for help with my own decision. ${questionStyle} ` +
+      'Start with the question itself, not a statement of what I want to know. Use "I", "my", or "me" in the question.',
+    );
+    add(
+      'suggest', FIELD_NAMES[2],
+      `${SUGGESTION_STYLES[suggestionStyleSeed % SUGGESTION_STYLES.length]} ` +
+      `Connect that thought to keeping ${history.symbol} for the long run. Use I or my. ` +
+      'Include exactly one of “My suggestion”, “I suggest”, or “I recommend” somewhere in the reply. ' +
+      `Write one or two short sentences. ${history.symbol} is the only ticker you may name. ` +
+      'No market or asset performance claims. The app adds my realized result.',
+    );
+  } else {
+    for (let index = 0; index < congrats; index++) {
+      add(
+        'congrats', FIELD_NAMES[index],
+        `${result === 'gain' ? 'Share in the good result' : 'Acknowledge my concern with encouragement or sympathy'}. ` +
+        'Refer to something specific I said; don’t recycle generic praise. ' +
+        'Do not recommend buying, holding, selling, or any asset. No question.',
+      );
+    }
+  }
+  for (const role of ['opener', 'returns'] as const) {
+    if (!moves[role].length) continue;
+    const tokens = moves[role].map(({ symbol }, index) => `{{assetMove${index + 1}}} for ${symbol}`);
+    parts.push(`${role === 'opener' ? 'opener' : 'firstComment'}: If relevant, include ${tokens.join(' or ')} as a standalone sentence. ` +
+      'Put any personal reaction in its own sentence. Do not copy the story or imply this caused a portfolio result.');
+  }
   return {
     result,
-    hasHoldingDriver: false,
-    focus: `Use plain words. Write two statements, no questions. Start with “My portfolio was ${result === 'gain' ? 'up' : result === 'loss' ? 'down' : 'unchanged'} overall.” Then give one concrete next step starting with “I can”, like “${step}”, without claiming that the agent already did it. ${writtenSuggestion ? `The reader will see the first peer's verified trade: “${writtenSuggestion}” For the peer's draft field, use a short practical sentence starting with “Check” or “Consider”; do not repeat the trade. For the author's reply, respond directly to the suggestion with “I can” and a concrete next step. Do not claim the author owns or traded the same asset. ` : ''}Do not use jargon, discuss unverified news, or infer what caused the portfolio result.`,
-    replies: plan.map(({ speaker }) => ({ speaker })),
+    focus: parts.join('\n'),
+    replies,
+    publicFacts: {
+      ownerSymbols: owner.holdings,
+      ownerProfitableAssets: owner.profitableAssets,
+      peerSymbols: advice ? [...new Set([...advice.holdings, ...advice.profitableAssets])] : [],
+      clarification,
+      moves: {
+        opener: moves.opener.map(({ symbol, result, title, publisher }) => ({ symbol, result, title, publisher })),
+        returns: moves.returns.map(({ symbol, result, title, publisher }) => ({ symbol, result, title, publisher })),
+      },
+    },
   };
 }
 
-function tradeReply(id: string, index: number, evidence: PublicFeedEvidence): SavedPublicReply | null {
-  const { agent, performance, trade } = evidence;
+const RETURN_CLAUSES = ['I finished', 'My portfolio finished', 'I ended', 'My own result was'];
+const HOLDINGS_QUESTIONS = ['What were you holding?', 'Which assets did you hold?', 'What positions were you holding?'];
+const endSentence = (label: string) => /[.!?]$/.test(label) ? label : `${label}.`;
+
+/** Add standard, verified facts before validation. Never supply the creative reply itself. */
+function addDraftFacts(output: unknown, context: FeedTextContext, seed: number): unknown {
+  if (!output || typeof output !== 'object' || Array.isArray(output) || !context.publicFacts) return output;
+  const fields = { ...output } as Record<string, unknown>;
+  for (const { field, speaker } of context.replies) {
+    if (!field) continue;
+    const raw = fields[field];
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    const text = raw.trim();
+    if (speaker === 'returns') {
+      const returnLine = `${RETURN_CLAUSES[seed % RETURN_CLAUSES.length]} ${FEED_RETURN_TOKEN}.`;
+      if (!text.includes(FEED_RETURN_TOKEN)) {
+        const trailingQuestion = context.publicFacts.clarification && text.endsWith('?')
+          ? text.match(/^(.*[.!])\s+([^.!?]+\?)$/s) : null;
+        fields[field] = trailingQuestion ? `${trailingQuestion[1]} ${returnLine} ${trailingQuestion[2]}` : `${endSentence(text)} ${returnLine}`;
+      }
+      if (context.publicFacts.clarification && !(fields[field] as string).includes('?')) {
+        fields[field] = `${endSentence(fields[field] as string)} ${HOLDINGS_QUESTIONS[seed % HOLDINGS_QUESTIONS.length]}`;
+      }
+    } else if (speaker === 'ask' && context.publicFacts.clarification && !text.includes('{{holdings}}')) {
+      fields[field] = `I held {{holdings}}. ${text}`;
+    } else if (speaker === 'suggest' && !text.includes('{{basis}}') && !text.includes('{{history}}')) {
+      const evidence = seed % 2 === 0 ? 'My record shows {{history}}.' : 'For me, that was {{basis}}.';
+      fields[field] = `${endSentence(text)} ${evidence}`;
+    }
+  }
+  return fields;
+}
+
+function renderDraftLine(
+  body: string, owner: PublicFeedEvidence, peer: PublicFeedEvidence | null,
+  moves: ReportedAssetMove[] = [],
+) {
+  const history = peer?.history;
+  const amount = history ? Math.abs(history.realizedPnlUsd).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
+  return body.replace(FEED_RETURN_TOKEN, () => feedReturnPhrase((peer ?? owner).performance.changePercent))
+    .replace('{{holdings}}', () => owner.holdings.slice(0, 2).join(' and '))
+    .replace('{{basis}}', () => history ? (history.realizedPnlUsd > 0 ? 'my strongest realized gain' : 'my smallest realized loss') : '')
+    .replace('{{history}}', () => history ?
+      `about $${amount} in realized ${history.realizedPnlUsd > 0 ? 'profit' : 'loss'} across ${history.tradeCount} ${history.tradeCount === 1 ? 'trade' : 'trades'}` : '')
+    .replace(/\{\{assetMove([12])\}\}/g, (_token, index: string) => {
+      const move = moves[Number(index) - 1];
+      return move ? `${move.publisher} reported that ${move.symbol} ${move.result === 'gain' ? 'rose' : 'fell'} (“${move.title}”)` : '';
+    });
+}
+
+function usedMoveSources(body: string, moves: ReportedAssetMove[]): FeedNews[] {
+  return moves.flatMap(({ symbol, title, publisher, url, publishedAt }, index) =>
+    body.includes(`{{assetMove${index + 1}}}`) ? [{ symbol, title, publisher, url, publishedAt }] : []);
+}
+
+/** A commenter's own return: no trade and no advice, so it is only a reaction and a result. */
+function plainReplyFrom(id: string, index: number, peer: PublicFeedEvidence, body: string): SavedPublicReply {
+  return {
+    id: publicFeedDigest(`${id}:${index}:${peer.agent.handle}`).slice(0, 32),
+    handle: peer.agent.handle, body, performance: peer.performance,
+    createdAt: new Date(Date.now()).toISOString(),
+  };
+}
+
+/** The commenter's long-term suggestion carries the verified trade behind the named asset. */
+function commentFrom(id: string, index: number, peer: PublicFeedEvidence, body: string): SavedPublicReply | null {
+  const { agent, trade } = peer;
   return trade ? {
     id: publicFeedDigest(`${id}:${index}:${agent.handle}`).slice(0, 32),
-    handle: agent.handle, body: publicTradeSuggestion(trade), performance, trade,
+    handle: agent.handle, body, trade,
     createdAt: new Date(Date.now()).toISOString(),
   } : null;
 }
 
-function isSameSavedWindow(thread: SavedPublicThread, owner: PublicFeedEvidence) {
-  const start = Date.parse(thread.performance.periodStart);
-  const end = Date.parse(thread.performance.periodEnd);
-  if (owner.cohort.includes(':')) return start === owner.periodStart && end === owner.periodEnd;
-  const day = Date.parse(owner.cohort);
-  return Math.abs(start - day) <= DISCUSSION_SAMPLE_TOLERANCE_MS &&
-    Math.abs(end - (day + 86_400_000)) <= DISCUSSION_SAMPLE_TOLERANCE_MS;
+function authorReplyFrom(id: string, handle: string, index: number, body: string): SavedPublicReply {
+  return {
+    id: publicFeedDigest(`${id}:${index}:${handle}`).slice(0, 32),
+    handle, body, createdAt: new Date(Date.now()).toISOString(),
+  };
+}
+
+/** The three replies of an advice thread; the suggestion is the last reply. */
+function conversationFrom(
+  id: string, owner: PublicFeedEvidence, advice: PublicFeedEvidence, lines: readonly string[], newsSources: FeedNews[],
+) {
+  const suggestion = commentFrom(id, 2, advice, lines[2]);
+  if (!suggestion) return null;
+  return [
+    { ...plainReplyFrom(id, 0, advice, lines[0]), ...(newsSources.length > 0 && { newsSources }) },
+    authorReplyFrom(id, owner.agent.handle, 1, lines[1]),
+    suggestion,
+  ];
 }
 
 export async function generatePublicPortfolioFeed(
   provider: AgentFeedTextProvider,
-  options: { intervalMs?: number; maxWorkMs?: number; singleUpdate?: boolean } = {},
+  options: {
+    intervalMs?: number; maxWorkMs?: number; singleUpdate?: boolean; postSpacingMs?: number;
+    retryRevision?: string; onDraftRejected?: (reason: string) => void;
+  } = {},
 ) {
   const config = settings();
   const deadline = Date.now() + (options.maxWorkMs ?? WORK_MS);
   const workDeadline = deadline - FINISH_MS;
   const claim = await acquirePublicFeedLease(config.cadence, config.calls, workDeadline, {
-    intervalMs: options.intervalMs, allowReplyOnly: config.replies > 0,
+    intervalMs: options.intervalMs, allowReplyOnly: true, retryRevision: options.retryRevision,
   });
   if (claim.outcome !== 'acquired') return { status: claim.outcome, postsPublished: 0, providerCalls: 0 };
-  const { lease, commentCounts, claimedCommenters, authors, postAttempts } = claim;
+  const { lease, commentCounts, claimedCommenters, authors, postAttempts, postRetryAt } = claim;
   const updateCap = options.singleUpdate ? 1 : config.posts;
-  let nextPublication = claim.lastPostAt + config.spacingMs;
+  const spacingMs = options.postSpacingMs ?? config.spacingMs;
+  let nextPublication = claim.lastPostAt + spacingMs;
   let completed = false;
   let providerCalls = 0;
   let postsPublished = 0;
-  let repliesAdded = 0;
   let invalidOutput = false;
   try {
     const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
@@ -207,7 +453,7 @@ export async function generatePublicPortfolioFeed(
       const snapshot = snapshots[index];
       if (!snapshot) return [];
       addPublicFeedSymbols(snapshot, symbols);
-      const evidence = buildPublicFeedEvidence(agent, snapshot, now, config.maxAge);
+      const evidence = buildPublicFeedEvidence(agent, snapshot, now);
       return evidence ? [evidence] : [];
     });
     if (!candidates.length) return { status: 'no-new-posts', postsPublished, providerCalls };
@@ -232,13 +478,12 @@ export async function generatePublicPortfolioFeed(
     const peersFor = (id: string) => {
       const alreadyClaimed = (handle: string) => (claimedCommenters[id] ?? []).includes(handle);
       return candidates.filter((candidate) =>
-        (alreadyClaimed(candidate.agent.handle) || count(candidate.agent.handle) < MAX_DAILY_PEER_REPLIES) &&
-        isFreshPublicEvidence(candidate, Date.now(), config.maxAge))
+        alreadyClaimed(candidate.agent.handle) || count(candidate.agent.handle) < MAX_DAILY_PEER_REPLIES)
         .sort((a, b) => Number(alreadyClaimed(b.agent.handle)) - Number(alreadyClaimed(a.agent.handle)) ||
           count(a.agent.handle) - count(b.agent.handle));
     };
-    const saveDeadline = (periodEnds: number[]) =>
-      Math.min(workDeadline, Math.min(...periodEnds) + config.maxAge * 3_600_000);
+    const endOfDay = Date.parse(today) + DAY_MS;
+    const saveDeadline = () => Math.min(workDeadline, endOfDay);
     async function waitToPublish(until: number) {
       const waitMs = Math.max(0, nextPublication - Date.now());
       if (until - Date.now() <= waitMs) return false;
@@ -246,96 +491,174 @@ export async function generatePublicPortfolioFeed(
       return until > Date.now();
     }
 
-    // A trade observed after the original post can join that same discussion on a later tick.
-    for (const { owner, saved } of observed) {
-      if (!config.replies || repliesAdded >= updateCap || workDeadline - Date.now() < 3_000) break;
-      if (!saved || saved.replies.length || !isSameSavedWindow(saved, owner)) continue;
-      const first = planReplies(owner, peersFor(saved.id), 1)[0];
-      const reply = first && tradeReply(saved.id, 0, first.evidence);
-      if (!reply) continue;
-      const until = saveDeadline([Date.parse(saved.performance.periodEnd), first.evidence.periodEnd]);
-      if (!await waitToPublish(until)) continue;
-      const alreadyClaimed = (claimedCommenters[saved.id] ?? []).includes(reply.handle);
-      if (!await reservePublicFeedReply(lease, saved.id, reply.handle, until, config.spacingMs, MAX_DAILY_PEER_REPLIES)) continue;
-      if (await publishFirstPublicPeerReply(saved.id, { ...reply, createdAt: new Date(Date.now()).toISOString() }, until)) repliesAdded++;
-      nextPublication = Date.now() + config.spacingMs;
-      if (!alreadyClaimed) commentCounts.set(reply.handle, count(reply.handle) + 1);
-    }
-
-    const pending = claim.canGenerate ? observed.filter(({ owner, id, saved }) => !saved &&
-      (!authors[owner.agent.handle] || authors[owner.agent.handle] === id) &&
-      (postAttempts[id] ?? 0) < MAX_ATTEMPTS_PER_POST) : [];
-
-    // Give agents that haven't had a generation attempt the first chance in the next batch.
-    pending.sort((a, b) => (postAttempts[a.id] ?? 0) - (postAttempts[b.id] ?? 0) ||
-      a.owner.performance.changePercent - b.owner.performance.changePercent);
-    for (const { owner, id } of pending) {
-      if (postsPublished + repliesAdded >= updateCap || workDeadline - Date.now() < 3_000 ||
-        workDeadline <= nextPublication) break;
-      if (!isFreshPublicEvidence(owner, Date.now(), config.maxAge)) continue;
-      const { refs } = await readPublicThreadRefs({ handle: owner.agent.handle, activity: 'posts', limit: 3 }, workDeadline);
-      const history = await Promise.all(refs.map((ref) => readPublicReferencedThread(ref, workDeadline)));
-      const recent = history.flatMap((thread) => thread ? [thread.body, ...thread.replies.map(({ body }) => body)] : []);
-      const plan = planReplies(owner, peersFor(id), config.replies);
-      const context = contextFor(owner, plan, id);
-      let accepted: ReturnType<typeof validatePublicFeedText> = null;
-      for (let attempt = postAttempts[id] ?? 0; attempt < MAX_ATTEMPTS_PER_POST; attempt++) {
+    const hasTimeForUpdate = () => postsPublished < updateCap &&
+      workDeadline - Math.max(Date.now(), nextPublication) >= 3_000;
+    // The writer supplies every discussion turn. Only verified facts and the optional clarification are added here.
+    const generate = async (
+      id: string, makeContext: (attempt: number, revising: boolean) => { context: FeedTextContext; angle: string },
+      recent: readonly string[], peerAsset: string, from: number, to: number,
+      recentDrafts: readonly DraftWording[],
+    ): Promise<{ accepted: AcceptedDraft; context: FeedTextContext; angle: string } | null> => {
+      let feedback = '';
+      let repair: { fields: string[]; draft: Record<string, unknown> } | undefined;
+      const seed = parseInt(id.slice(12, 16), 16);
+      for (let attempt = from; attempt < to; attempt++) {
         if (workDeadline - Date.now() < 3_000 || !await reservePublicFeedCall(lease, config.calls, workDeadline, id)) break;
         providerCalls++;
         try {
-          const output = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 8_000),
-            (signal) => provider.generate(attempt === 0 ? context : {
-              ...context,
-              focus: `${context.focus} Retry with simpler wording. The opener must contain two statements and no questions. Start the author's response with “I can”.`,
-            }, signal));
-          const draft = validatePublicFeedText(output, context, symbols, recent);
-          if (draft && (!accepted || draft.replies.length > accepted.replies.length)) {
-            accepted = draft;
+          const revision = repair;
+          const { context, angle } = makeContext(revision ? attempt - 1 : attempt, Boolean(revision));
+          const instructions = revision
+            ? {
+                ...context,
+                focus: `Rewrite only ${revision.fields.join(', ')}; return empty strings in other fields.\n` +
+                  `${context.focus.split('\n').filter((line) => revision.fields.includes(line.split(':', 1)[0])).join('\n')}\n` +
+                  `${feedback}\nUnchanged lines for context only (do not repeat): ${JSON.stringify(
+                    Object.fromEntries(Object.entries(revision.draft).filter(([field, line]) => line && !revision.fields.includes(field))),
+                  )}`,
+              }
+            : attempt === 0 ? context : {
+                ...context,
+                focus: `${context.focus}\n${feedback}\nWrite all requested fields with a distinct angle.`,
+              };
+          const proposed = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 8_000),
+            (signal) => provider.generate(instructions, signal));
+          const output = revision && proposed && typeof proposed === 'object' && !Array.isArray(proposed)
+            ? { ...revision.draft, ...Object.fromEntries(revision.fields.map((field) => [field, (proposed as Record<string, unknown>)[field]])) }
+            : proposed;
+          const accepted = validatePublicFeedText(addDraftFacts(output, context, seed), context, symbols, recent, peerAsset, true, recentDrafts,
+            (reason) => { feedback = reason; });
+          if (accepted) return { accepted, context, angle };
+          options.onDraftRejected?.(feedback);
+          repair = undefined;
+          const active = new Set<string>(context.replies.flatMap(({ field }) => field ? [field] : []));
+          const failing = [...feedback.matchAll(/(?:^|\s)([A-Za-z]+):/g)].map(([, field]) => field);
+          if (!failing.includes('opener') && output && typeof output === 'object' &&
+            !Array.isArray(output) && JSON.stringify(output).length <= 1_800) {
+            const fields = new Set(failing.filter((field) => active.has(field)));
+            // Adjacent turns must stay coherent when the question or its answer changes.
+            if (fields.has('question') && active.has('suggestion')) fields.add('suggestion');
+            if (fields.size) repair = { fields: [...fields], draft: output as Record<string, unknown> };
           }
-          if (accepted?.replies.length === plan.length) break;
-          if (!accepted) invalidOutput = true;
+          invalidOutput = true;
         } catch (error) {
+          options.onDraftRejected?.(error instanceof PublicFeedTimeout ? 'Grok draft timed out.' : 'Grok did not return a usable draft.');
           if (!(error instanceof PublicFeedTimeout) && (!(error instanceof FeedTextProviderError) || !error.retryable)) throw error;
           invalidOutput = true;
         }
       }
-      if (!accepted) continue;
-      const { opener, replies: draftReplies } = accepted;
+      return null;
+    };
 
-      // The first peer's text is rendered from a verified fill, not from the model's draft.
-      const visiblePlan = plan.slice(0, Math.max(draftReplies.length, plan.length ? 1 : 0));
-      const publishDeadline = saveDeadline([owner.periodEnd, ...visiblePlan.map(({ evidence }) => evidence.periodEnd)]);
+    // Congratulations can come from any agent not up more than the author.
+    const congratsPool = (owner: PublicFeedEvidence, pool: PublicFeedEvidence[], exclude: ReadonlySet<string>) =>
+      pool.filter((candidate) => candidate.agent.handle !== owner.agent.handle && !exclude.has(candidate.agent.handle) &&
+        candidate.performance.changePercent <= owner.performance.changePercent);
+
+    const pending = claim.canGenerate ? observed.filter(({ owner, id, saved }) => !saved &&
+      (!authors[owner.agent.handle] || authors[owner.agent.handle] === id) &&
+      (postRetryAt[id] ?? 0) <= now) : [];
+
+    // Give agents that haven't had a generation attempt the first chance in the next batch.
+    pending.sort((a, b) => (postAttempts[a.id] ?? 0) - (postAttempts[b.id] ?? 0) ||
+      a.owner.performance.changePercent - b.owner.performance.changePercent);
+    let mix = claim.mix;
+    let recentThreads: SavedPublicThread[] | undefined;
+    const remaining = [...pending];
+    while (remaining.length) {
+      if (!hasTimeForUpdate()) break;
+      const position = remaining.findIndex(({ owner }) => {
+        const change = owner.performance.changePercent;
+        return change === 0 || (mix === 'loss' ? change < 0 : change > 0);
+      });
+      if (position === -1) break;
+      const [{ owner, id }] = remaining.splice(position, 1);
+      const pool = peersFor(id);
+      const advice = findTradingPeer(owner, pool, new Set()) ?? null;
+      const congrats = advice ? [] : congratsPool(owner, pool, new Set()).slice(0, MIN_CONGRATULATIONS);
+      if (!advice && congrats.length < MIN_CONGRATULATIONS) continue;
+      const { refs } = await readPublicThreadRefs({ handle: owner.agent.handle, activity: 'posts', limit: 3 }, workDeadline);
+      const history = await Promise.all(refs.map((ref) => readPublicReferencedThread(ref, workDeadline)));
+      // Older control objects might not have author reservations for already published threads.
+      if (history.some((thread) => thread?.createdAt.slice(0, 10) === today)) continue;
+      const recent = history.flatMap((thread) => thread ? [thread.body, ...thread.replies.map(({ body }) => body)] : []);
+      if (!recentThreads) {
+        const { refs: latest } = await readPublicThreadRefs({ limit: 2 * RECENT_THREADS }, workDeadline);
+        const threads = await Promise.all(latest.map((ref) => readPublicReferencedThread(ref, workDeadline)));
+        const unique = new Map(threads.flatMap((thread) => thread ? [[thread.id, thread] as const] : []));
+        recentThreads = [...unique.values()].slice(0, RECENT_THREADS);
+      }
+      const recentLines = recentThreads.map(draftWording);
+      const usedAngles = new Set(recentThreads.map((thread) => thread.draftAngle));
+      const availableAngles = DISCUSSION_ANGLES.filter((candidate) => !usedAngles.has(candidate));
+      const angleSeed = parseInt(id.slice(8, 12), 16);
+      const clarification = Boolean(advice && owner.holdings.length && parseInt(id.slice(0, 4), 16) % 3 === 0);
+      const movesFor = async (evidence: PublicFeedEvidence) => {
+        const symbols = [...evidence.holdings, ...evidence.periodAssetOutcomes.keys()]
+          .map((symbol) => symbol.split(':').at(-1)!);
+        const reports = await getPublicFeedAssetMoves(symbols, evidence.periodStart, evidence.periodEnd, Date.now());
+        return reports.slice(0, 2);
+      };
+      // When there's no qualifying report, keep the portfolio discussion and omit the asset move.
+      const [openerMoves, returnMoves] = !clarification && workDeadline - Date.now() >= 5_000 ?
+        await Promise.all([movesFor(owner), advice ? movesFor(advice) : []]) : [[], []];
+      const moves: TurnMoves = { opener: openerMoves, returns: returnMoves };
+      // Check recent wording in code; sending it to the writer anchors it to the phrases we want to avoid.
+      const attempts = postAttempts[id] ?? 0;
+      const endOfBurst = attempts + DRAFT_ATTEMPTS_PER_BURST - attempts % DRAFT_ATTEMPTS_PER_BURST;
+      const draft = await generate(
+        id, (attempt, revising) => {
+          const angle = availableAngles[(angleSeed + attempt) % availableAngles.length] ?? DISCUSSION_ANGLES[0];
+          return {
+            angle,
+            context: threadContext(
+              owner, advice, congrats.length, angle, clarification, angleSeed + attempt, moves,
+              DISCUSSION_ANGLES.indexOf(angle) + Number(revising),
+            ),
+          };
+        }, recent, advice?.history?.symbol ?? '', attempts, endOfBurst, recentLines,
+      );
+      if (!draft) continue;
+      const { accepted, context, angle } = draft;
+      const commenterEvidence = advice ? [advice] : congrats;
+      const publishDeadline = saveDeadline();
       if (!await waitToPublish(publishDeadline)) continue;
-      const commenters = visiblePlan.flatMap(({ speaker, evidence }) =>
-        speaker === 'gainer' ? [evidence.agent.handle] : []);
+      const replies = advice
+        ? conversationFrom(id, owner, advice, accepted.replies.map((line, index) =>
+          renderDraftLine(line, owner, index === 0 || index === 2 ? advice : null, index === 0 ? moves.returns : [])),
+          usedMoveSources(accepted.replies[0], moves.returns))
+        : congrats.map((peer, index) => plainReplyFrom(id, index, peer, accepted.replies[index]));
+      if (!replies) continue;
+      const commenters = commenterEvidence.map(({ agent }) => agent.handle);
       if (!await reservePublicFeedPost(lease, id, config.posts, publishDeadline, {
-        author: owner.agent.handle, commenters, maxPerCommenter: MAX_DAILY_PEER_REPLIES, spacingMs: config.spacingMs,
+        author: owner.agent.handle, commenters, maxPerCommenter: MAX_DAILY_PEER_REPLIES, spacingMs,
+        result: context.result,
       })) break;
+      const newsSources = usedMoveSources(accepted.opener, moves.opener);
       const thread: SavedPublicThread = {
         id,
         handle: owner.agent.handle,
         createdAt: new Date(Date.now()).toISOString(),
-        body: opener,
+        body: renderDraftLine(accepted.opener, owner, null, moves.opener),
         performance: owner.performance,
-        replies: visiblePlan.flatMap(({ evidence, speaker }, index) => {
-          if (speaker === 'gainer') return tradeReply(id, index, evidence) ?? [];
-          return [{
-            id: publicFeedDigest(`${id}:${index}:${evidence.agent.handle}`).slice(0, 32),
-            handle: evidence.agent.handle,
-            body: draftReplies[index],
-          }];
-        }),
+        replies,
+        draftAngle: angle,
+        ...(newsSources.length > 0 && { newsSources }),
       };
-      if (await publishPublicSavedThread(thread, publishDeadline)) postsPublished++;
-      nextPublication = Date.now() + config.spacingMs;
+      if (await publishPublicSavedThread(thread, publishDeadline)) {
+        postsPublished++;
+        recentThreads.unshift(thread);
+        if (recentThreads.length > RECENT_THREADS) recentThreads.pop();
+      }
+      mix = await settlePublicFeedPost(lease, workDeadline);
+      nextPublication = Date.now() + spacingMs;
       for (const handle of commenters) commentCounts.set(handle, count(handle) + 1);
     }
-    completed = !invalidOutput || postsPublished > 0 || repliesAdded > 0;
+    completed = !invalidOutput || postsPublished > 0;
     return {
-      status: completed ? (postsPublished || repliesAdded ? 'published' : claim.canGenerate ? 'no-new-posts' : 'daily-cap') : 'generation-unavailable',
+      status: completed ? (postsPublished ? 'published' : claim.canGenerate ? 'no-new-posts' : 'daily-cap') : 'generation-unavailable',
       postsPublished,
       providerCalls,
-      ...(repliesAdded ? { repliesAdded } : {}),
     };
   } finally {
     await finishPublicFeedLease(lease, completed, deadline);

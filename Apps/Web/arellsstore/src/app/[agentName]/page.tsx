@@ -6,6 +6,7 @@ import { getSessionFromAppCookies } from '../../lib/auth/session';
 import {
   agentOwnerView, getAgentProfileByEmail, getAgentProfileByHandle, getPublicAgentBadges, type AgentProfile,
 } from '../../lib/server/agentProfiles';
+import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import { getPublicPortfolioAgentByHandle, readPublicPortfolioSnapshot } from '../../lib/server/publicPortfolios';
 
 export const dynamic = 'force-dynamic';
@@ -51,7 +52,8 @@ export default async function AgentProfilePage({ params }: Props) {
       <AgentAccount key={profile.handle} profile={publicProfile} feed={{ publicHandle: profile.handle }}
         badges={snapshot?.holdings ?? []} investmentsUnavailable={!snapshot}
         performance={snapshot?.performance} pnlUsd={snapshot?.pnlUsd} pnlPeriods={snapshot?.pnlPeriods}
-        viewerSignedIn={Boolean(session)} owner={owner} />
+        viewerSignedIn={Boolean(session)} owner={owner}
+        viewingLocalPreview={getLocalAgentPreview(session?.email)?.handle === profile.handle} />
     );
   }
 

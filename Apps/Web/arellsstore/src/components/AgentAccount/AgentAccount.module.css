@@ -38,6 +38,7 @@
   cursor: pointer;
 }
 
+.navigation > .iconButton { flex-shrink: 0; }
 .iconButton:hover { border-color: var(--account-accent); }
 
 .homeIcon,
@@ -52,11 +53,21 @@
 .homeIcon { --account-icon: url('/images/icons/home.png'); }
 .profileIcon { --account-icon: url('/images/icons/profile.png'); }
 
+.settingsFallback { font-size: 22px; }
+
 .header {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
+  text-align: center;
+}
+
+.tagline {
+  flex: 1;
+  margin: 0 8px;
+  color: var(--account-muted);
+  font-size: 13px;
   text-align: center;
 }
 

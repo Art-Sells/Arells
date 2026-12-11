@@ -1,7 +1,9 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
 import { LiveAgentFeed } from './LiveAgentFeed';
 import styles from './SignedInHome.module.css';
 
@@ -107,10 +109,166 @@ function ConnectInvestmentDialog({
   );
 }
 
+async function fetchNotifications(signal: AbortSignal, next?: AgentNotificationPage['next']) {
+  const suffix = next ? `?${new URLSearchParams({ threads: next.threads ?? '-', responses: next.responses ?? '-' })}` : '';
+  const response = await fetch(`/api/agent-notifications${suffix}`, { signal, cache: 'no-store', credentials: 'same-origin' });
+  if (!response.ok) throw new Error('Can’t load notifications.');
+  return response.json() as Promise<AgentNotificationPage>;
+}
+
+export function NotificationCards({ notifications, disabled, onClose, onAnswer }: {
+  notifications: AgentNotification[];
+  disabled: boolean;
+  onClose: () => void;
+  onAnswer: (item: Extract<AgentNotification, { kind: 'suggestion' }>, answer: SuggestionAnswer) => void;
+}) {
+  return (
+    <ul className={styles.notificationList} aria-label="Agent suggestions and agreements">
+      {notifications.map((item) => (
+        <li key={item.id} className={styles.notification}>
+          <p>
+            {item.kind === 'suggestion'
+              ? <><strong>{item.name}</strong> suggested you {item.action} <strong>{item.symbol}</strong> to ensure your investments never die.</>
+              : <><strong>{item.name}</strong> agreed with your Agent’s suggestion to ensure their investments never die.</>}
+          </p>
+          <Link className={styles.notificationLink} href={item.href} onClick={onClose}>View suggestion</Link>
+          {item.kind === 'suggestion' && (
+            <div className={styles.notificationQuestion}>
+              <p>Do you agree?</p>
+              <div className={styles.notificationActions} role="group" aria-label={`Do you agree with ${item.name}’s suggestion to ${item.action} ${item.symbol}?`}>
+                <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
+                  disabled={disabled} onClick={() => onAnswer(item, 'yes')}>Yes</button>
+                <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
+                  disabled={disabled} onClick={() => onAnswer(item, 'no')}>No</button>
+              </div>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function NotificationsDialog({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const inFlight = useRef(false);
+  const [page, setPage] = useState<AgentNotificationPage | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+
+  useEffect(() => {
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    return () => {
+      if (node?.open) node.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request.current = controller;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    void fetchNotifications(controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setPage(result); })
+      .catch(() => { if (!controller.signal.aborted) setError('Couldn’t load notifications.'); })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          inFlight.current = false;
+          setBusy(false);
+        }
+      });
+    return () => controller.abort();
+  }, [retry]);
+
+  async function loadOlder() {
+    const signal = request.current?.signal;
+    if (!page || !signal || signal.aborted || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const older = await fetchNotifications(signal, page.next);
+      if (!signal.aborted) setPage((current) => {
+        const byId = new Map(current?.notifications.map((item) => [item.id, item]));
+        for (const item of older.notifications) byId.set(item.id, item);
+        return { notifications: [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), next: older.next };
+      });
+    } catch {
+      if (!signal.aborted) setError('Couldn’t load older notifications. Try again.');
+    } finally {
+      if (!signal.aborted) {
+        inFlight.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function answer(item: Extract<AgentNotification, { kind: 'suggestion' }>, selected: SuggestionAnswer) {
+    const signal = request.current?.signal;
+    if (!signal || signal.aborted || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setStatus('');
+    setError('');
+    try {
+      const response = await fetch('/api/agent-notifications', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postId: item.postId, replyId: item.replyId, answer: selected }), signal,
+      });
+      if (!response.ok && response.status !== 404) throw new Error('Can’t save response.');
+      const recorded = response.ok ? (await response.json() as { answer: SuggestionAnswer }).answer : null;
+      if (signal.aborted) return;
+      setPage((current) => current && ({ ...current, notifications: current.notifications.filter(({ id }) => id !== item.id) }));
+      setStatus(recorded === 'yes' ? 'Agreement recorded.' : recorded === 'no' ? 'Suggestion dismissed.' : 'This suggestion is no longer available.');
+    } catch {
+      if (!signal.aborted) setError('Couldn’t save your response. Try again.');
+    } finally {
+      if (!signal.aborted) {
+        inFlight.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  const hasOlder = Boolean(page?.next.threads || page?.next.responses);
+  return (
+    <dialog
+      ref={dialog}
+      className={`blood-overlay-card ${styles.dialog}`}
+      aria-labelledby="notifications-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <div className={styles.dialogContent}>
+        <h2 id="notifications-title">Notifications</h2>
+        {page?.notifications.length ? (
+          <NotificationCards notifications={page.notifications} disabled={busy} onClose={onClose} onAnswer={answer} />
+        ) : page && <p>{hasOlder ? 'No notifications in this batch.' : 'No notifications yet.'}</p>}
+        {busy && !page && <p role="status">Loading notifications…</p>}
+        {status && <p role="status">{status}</p>}
+        {error && <p role="alert">{error}</p>}
+        {hasOlder && <button type="button" className={styles.dismiss} onClick={loadOlder} disabled={busy}>Older notifications</button>}
+        {!page && error && <button type="button" className={styles.dismiss} onClick={() => setRetry((value) => value + 1)} disabled={busy}>Try again</button>}
+        <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`} onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const [connection, setConnection] = useState<{ status: ConnectionStatus; configured: boolean } | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [notice, setNotice] = useState('');
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const connectionReturn = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
@@ -168,10 +326,16 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
 
   return (
     <>
-      <header className={`${styles.header}${slideIn ? ' page-slide-down' : ''}`}>
-        <span className={styles.mark} role="img" aria-label="Arells" />
-        <h1 className={styles.slogan}>investments never die</h1>
-      </header>
+      <div className={`home-header-inner${slideIn ? ' page-slide-down' : ''}`}>
+        <Image src="/images/Arells-Logo-Ebony.png" alt="Arells" width={70} height={23} id="word-logoo" priority unoptimized />
+      </div>
+      <div className={`home-slogan-layer${slideIn ? ' page-slide-down' : ''}`}>
+        <div id="descriptioner-wrapper">
+          <p id="descriptioner" className="home-slogan-text" style={{ letterSpacing: '0px', marginLeft: '0px' }}>
+            investments never die
+          </p>
+        </div>
+      </div>
       {notice && <p className={styles.notice} role="status">{notice}</p>}
 
       <div className="home-asset-category-stack home-section-width">
@@ -187,11 +351,21 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
           <span className="myinv-about-button-text">about</span>
         </Link>
       </div>
-      <div className={styles.accountRow}>
-        <Link className={`asset-range-button myinv-range-button ${styles.accountButton}`} href="/my-account">
-          VIEW MY ACCOUNT
+      <nav className={styles.bottomActions} aria-label="Account shortcuts">
+        <Link className={styles.iconButton} href="/my-account" aria-label="My account">
+          <span className={styles.profileIcon} aria-hidden="true" />
         </Link>
-      </div>
+        <button
+          type="button"
+          className={styles.iconButton}
+          aria-label="Notifications"
+          aria-haspopup="dialog"
+          onClick={() => setNotificationsOpen(true)}
+        >
+          <span className={styles.notificationsIcon} aria-hidden="true" />
+        </button>
+      </nav>
+      {notificationsOpen ? <NotificationsDialog onClose={() => setNotificationsOpen(false)} /> : null}
       {connection && connection.status !== 'connected' && !dismissed ? (
         <ConnectInvestmentDialog configured={connection.configured} onDismiss={deferConnection} />
       ) : null}

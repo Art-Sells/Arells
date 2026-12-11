@@ -95,6 +95,12 @@ export function buildFeedEvidence(
   };
 }
 
+/** Keep trade ideas private when either agent stops sharing the required symbols. */
+export function isSharedTradeIdea(idea: FeedTradeIdea, authorSymbols: ReadonlySet<string>, peerSymbols: ReadonlySet<string>) {
+  return idea.symbols.every((ticker) => peerSymbols.has(ticker)) &&
+    (idea.action === 'buy' || authorSymbols.has(idea.symbols[0]));
+}
+
 /** An idea is a suggestion, not a claim that the trades caused the portfolio's return. */
 export function supportedTradeIdeas(owner: FeedEvidence, gainer: FeedEvidence): FeedTradeIdea[] {
   const buys: [string, Trade][] = [];

@@ -33,7 +33,7 @@ async function getProvider(signal: AbortSignal): Promise<AgentFeedTextProvider> 
     }
   }
   if (!value) throw new Error('The conversations worker Grok secret is empty.');
-  const provider = getGrokFeedTextProvider(value);
+  const provider = getGrokFeedTextProvider(value, 'public-feed');
   if (!provider) throw new Error('The conversations worker could not initialize Grok.');
   cached = { provider, expiresAt: Date.now() + SECRET_TTL_MS };
   return provider;

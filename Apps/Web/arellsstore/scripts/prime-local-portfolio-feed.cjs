@@ -5,7 +5,8 @@ const { loadEnvConfig } = require('@next/env');
 const ts = require('typescript');
 
 const SYNC_INTERVAL_MS = 5 * 60_000;
-const FEED_INTERVAL_MS = 30_000;
+const FEED_INTERVAL_MS = 10_000;
+const RETRY_REVISION = 'three-replies-market-news-v2';
 
 async function main() {
   if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
@@ -24,7 +25,7 @@ async function main() {
     module._compile(outputText, filename);
   };
   const { getGrokFeedTextProvider } = require('../src/lib/server/agentFeedText');
-  const provider = getGrokFeedTextProvider();
+  const provider = getGrokFeedTextProvider(undefined, 'public-feed');
 
   const { syncPublicPortfolioSnapshots } = require('../src/lib/server/publicPortfolios');
   const { generatePublicPortfolioFeed, readPublicPortfolioFeed } = require('../src/lib/server/publicPortfolioFeed');
@@ -34,30 +35,39 @@ async function main() {
   }
   async function updateFeed(options) {
     if (!provider) throw new Error('Configure a server-side Grok API key to publish discussions.');
-    const result = await generatePublicPortfolioFeed(provider, options);
+    const result = await generatePublicPortfolioFeed(provider, {
+      ...options,
+      postSpacingMs: FEED_INTERVAL_MS,
+      retryRevision: RETRY_REVISION,
+      onDraftRejected: (reason) => console.log('[local conversations] Draft rejected:', reason),
+    });
     console.log('[local conversations] Feed update:', JSON.stringify(result));
     return result;
   }
 
   if (process.argv.includes('--watch')) {
     let nextSync = 0;
+    let nextFeed = 0;
     for (;;) {
-      const started = Date.now();
-      let nextFeed = nextSync;
-      try {
-        if (started >= nextSync) {
-          nextSync = started + SYNC_INTERVAL_MS;
-          nextFeed = nextSync;
+      if (Date.now() >= nextSync) {
+        nextSync = Date.now() + SYNC_INTERVAL_MS;
+        try {
           await syncPortfolios();
+        } catch (error) {
+          reportError(error);
         }
-        const result = await updateFeed({ intervalMs: FEED_INTERVAL_MS, maxWorkMs: 50_000, singleUpdate: true });
-        if (result.status === 'published') {
-          nextFeed = Math.max(started + FEED_INTERVAL_MS, Date.now());
-        } else if (result.status === 'busy' || result.status === 'already-ran') {
-          nextFeed = Date.now() + FEED_INTERVAL_MS;
+      }
+
+      if (Date.now() >= nextFeed) {
+        // A slow generation can miss a slot, but this loop never starts overlapping runs.
+        nextFeed = Date.now() + FEED_INTERVAL_MS;
+        try {
+          const result = await updateFeed({ intervalMs: FEED_INTERVAL_MS, maxWorkMs: 50_000, singleUpdate: true });
+          if (result.status === 'daily-cap') nextFeed = nextSync;
+        } catch (error) {
+          if (!provider) nextFeed = nextSync;
+          reportError(error);
         }
-      } catch (error) {
-        reportError(error);
       }
       await delay(Math.max(0, Math.min(nextSync, nextFeed) - Date.now()));
     }

@@ -20,6 +20,8 @@ export type FeedTradeIdea = {
 
 export type FeedReplyTrade = PublicPortfolioTrade & { sourceUrl: string };
 
+export type FeedNews = { symbol: string; title: string; publisher: string; url: string; publishedAt: string };
+
 export type FeedReply = {
   id: string;
   author: FeedAuthor;
@@ -27,6 +29,7 @@ export type FeedReply = {
   performance?: FeedPerformance;
   idea?: FeedTradeIdea;
   trade?: FeedReplyTrade;
+  newsSources?: FeedNews[];
   replies: FeedReply[];
 };
 
@@ -37,6 +40,8 @@ export type FeedPost = {
   body: string;
   performance: FeedPerformance;
   replies: FeedReply[];
+  news?: FeedNews;
+  newsSources?: FeedNews[];
 };
 
 export type FeedPage = { posts: FeedPost[]; nextCursor: string | null };

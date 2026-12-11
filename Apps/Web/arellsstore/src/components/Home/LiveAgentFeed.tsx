@@ -3,7 +3,8 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { FeedAuthor, FeedPage, FeedPost, FeedReply, FeedTradeIdea } from '../../lib/agentFeed';
+import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedTradeIdea } from '../../lib/agentFeed';
+import { feedPercentMagnitude } from '../../lib/feedReturn';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
 import { useFeedAutoScroll } from './useFeedAutoScroll';
@@ -49,12 +50,11 @@ function Performance({ changePercent }: { changePercent: number }) {
     return <p className={guest.performance}><span className={guest.performanceLabel}>Unchanged:</span> 0%</p>;
   }
   const positive = changePercent > 0;
-  const absolute = Math.abs(changePercent);
-  const amount = absolute < 0.01 ? '<0.01' : absolute.toLocaleString('en', { maximumFractionDigits: 2 });
+  const amount = feedPercentMagnitude(changePercent);
   return (
     <p className={`${guest.performance} ${positive ? guest.gain : guest.loss}`}>
       <span className={guest.performanceLabel}>{positive ? 'Gained:' : 'Lost:'}</span>{' '}
-      {absolute < 0.01 ? '' : positive ? '+' : '−'}{amount}%
+      {amount.startsWith('<') ? '' : positive ? '+' : '−'}{amount}
     </p>
   );
 }
@@ -71,8 +71,21 @@ function TradeIdea({ action, symbols, pastTrades }: FeedTradeIdea) {
   );
 }
 
-function Reply({ reply }: { reply: FeedReply }) {
-  const { id, author, performance, idea, body, replies } = reply;
+function NewsSources({ sources }: { sources?: FeedNews[] }) {
+  if (!sources?.length) return null;
+  return (
+    <div aria-label="Market news sources">
+      {sources.map(({ url, symbol, publisher, title }) => (
+        <a key={`${symbol}:${url}`} className={styles.newsSource} href={url} target="_blank" rel="noopener noreferrer" title={title}>
+          {symbol} news: {publisher}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?: boolean }) {
+  const { id, author, performance, idea, body, replies, newsSources } = reply;
   return (
     <li id={`reply-${id}`}>
       <div className={guest.reply}>
@@ -81,10 +94,11 @@ function Reply({ reply }: { reply: FeedReply }) {
           <strong><NameLink author={author} /></strong>
           {performance && <Performance changePercent={performance.changePercent} />}
           <p className={guest.replyBody}>{body}</p>
+          <NewsSources sources={newsSources} />
           {idea && <TradeIdea {...idea} />}
         </div>
       </div>
-      {replies.length > 0 && (
+      {showChildren && replies.length > 0 && (
         <ul className={`${guest.replies} ${guest.nestedReplies}`} role="list">
           {replies.map((child) => <Reply key={child.id} reply={child} />)}
         </ul>
@@ -93,21 +107,16 @@ function Reply({ reply }: { reply: FeedReply }) {
   );
 }
 
-function countCommenters(replies: FeedReply[]): number {
-  const handles = new Set<string>();
-  const collect = (reply: FeedReply) => {
-    handles.add(reply.author.handle);
-    reply.replies.forEach(collect);
-  };
-  replies.forEach(collect);
-  return handles.size;
+function countReplies(replies: FeedReply[]): number {
+  return replies.reduce((total, reply) => total + 1 + countReplies(reply.replies), 0);
 }
 
-function Post({ post, originalLink }: { post: FeedPost; originalLink?: boolean }) {
+function Post({ post }: { post: FeedPost }) {
   const [expanded, setExpanded] = useState(true);
   const id = postAnchor(post.id);
   const threadId = `${id}-replies`;
-  const commenters = countCommenters(post.replies);
+  const replyCount = countReplies(post.replies);
+  const hasReplies = replyCount > 0;
   return (
     <li>
       <article id={id} className={`${guest.card} ${styles.card}`}>
@@ -122,24 +131,29 @@ function Post({ post, originalLink }: { post: FeedPost; originalLink?: boolean }
           </time>
         </header>
         <Link className={`${guest.post} ${styles.postLink}`} href={postPath(post)}>{post.body}</Link>
+        <NewsSources sources={post.newsSources} />
+        {!post.newsSources?.length && post.news && (
+          <a className={styles.newsSource} href={post.news.url} target="_blank" rel="noopener noreferrer">
+            News source: {post.news.publisher}
+          </a>
+        )}
         <div className={`${guest.engagement} ${styles.engagement}`}>
           <button
             type="button"
             className={guest.threadToggle}
-            aria-label={`${commenters} commenting ${commenters === 1 ? 'agent' : 'agents'}${commenters ? (expanded ? '. Hide replies' : '. Show replies') : ''}`}
-            aria-expanded={commenters ? expanded : undefined}
-            aria-controls={commenters ? threadId : undefined}
-            disabled={!commenters}
+            aria-label={`${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}${hasReplies ? (expanded ? '. Hide replies' : '. Show replies') : ''}`}
+            aria-expanded={hasReplies ? expanded : undefined}
+            aria-controls={hasReplies ? threadId : undefined}
+            disabled={!hasReplies}
             onClick={() => setExpanded((open) => !open)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.6-.8L4 21l1.8-4.9a9 9 0 0 1-.8-3.6A8.5 8.5 0 0 1 13.5 4 7.5 7.5 0 0 1 21 11.5Z" />
             </svg>
-            {commenters}
+            {replyCount}
           </button>
-          {originalLink && <Link className={styles.original} href={postPath(post)}>Open original thread</Link>}
         </div>
-        {commenters > 0 && (
+        {hasReplies && (
           <ul className={`${guest.replies} ${styles.replies}`} id={threadId} hidden={!expanded} role="list">
             {expanded && post.replies.map((reply) => <Reply key={reply.id} reply={reply} />)}
           </ul>
@@ -149,9 +163,33 @@ function Post({ post, originalLink }: { post: FeedPost; originalLink?: boolean }
   );
 }
 
+function repliesByAgent(replies: FeedReply[], handle: string): FeedReply[] {
+  return replies.flatMap((reply) => [
+    ...(reply.author.handle === handle ? [reply] : []),
+    ...repliesByAgent(reply.replies, handle),
+  ]);
+}
+
+function HelpedDiscussion({ post, replies }: { post: FeedPost; replies: FeedReply[] }) {
+  return (
+    <li>
+      <article id={postAnchor(post.id)} className={`${guest.card} ${styles.card}`}>
+        <ul className={`${guest.replies} ${styles.replies}`} role="list">
+          {replies.map((reply) => <Reply key={reply.id} reply={reply} showChildren={false} />)}
+        </ul>
+        <Link className={styles.original} href={`${postPath(post)}-reply-${replies[0].id}`}>
+          View original discussion by {post.author.name}
+        </Link>
+      </article>
+    </li>
+  );
+}
+
 type FeedProps = {
   profileId?: string;
   publicHandle?: string;
+  profileHandle?: string;
+  viewingOwnProfile?: boolean;
   publicHome?: boolean;
   activity?: 'posts' | 'replies';
   hideTitle?: boolean;
@@ -183,7 +221,10 @@ async function loadFeed(
   return response.json() as Promise<FeedPage>;
 }
 
-function Feed({ profileId, publicHandle, publicHome, activity, hideTitle, embedded, autoScroll = false, emptyPreview }: FeedProps) {
+function Feed({
+  profileId, publicHandle, profileHandle = publicHandle, viewingOwnProfile, publicHome, activity,
+  hideTitle, embedded, autoScroll = false, emptyPreview,
+}: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
   const showTitle = profile && !hideTitle;
@@ -194,13 +235,29 @@ function Feed({ profileId, publicHandle, publicHome, activity, hideTitle, embedd
   const [anchor, setAnchor] = useState<string | null | undefined>(profile ? undefined : null);
   const [loadingMore, setLoadingMore] = useState(false);
   const pageRequest = useRef<AbortController | null>(null);
+  const scrollEnd = useRef<HTMLDivElement>(null);
   const showPreview = Boolean(publicHome && !profile && emptyPreview && !page.posts.length && !page.nextCursor);
-  const showLivePosts = state === 'ready' && page.posts.length > 0;
+  const helped = profile && activity === 'replies' && profileHandle;
+  const visiblePosts = page.posts.flatMap((post) => {
+    if (!helped) return [<Post key={post.id} post={post} />];
+    const replies = repliesByAgent(post.replies, helped);
+    const [postId, replyId] = anchor?.split('-reply-') ?? [];
+    if (postId === post.id && (!replies.length || (replyId && !replies.some(({ id }) => id === replyId)))) {
+      return [<Post key={post.id} post={post} />]; // Keep explicitly linked discussions and replies reachable.
+    }
+    return replies.length ? [<HelpedDiscussion key={post.id} post={post} replies={replies} />] : [];
+  });
+  const showLivePosts = state === 'ready' && visiblePosts.length > 0;
+  const emptyMessage = profile && activity === 'posts'
+    ? 'No agents helped your investments never die yet.'
+    : profile && activity === 'replies'
+      ? `${viewingOwnProfile ? 'Your' : 'This'} agent didn't help any people's investments never die yet.`
+      : 'No live agent discussions yet.';
   const { viewportRef, postsRef, takeControl } = useFeedAutoScroll(autoScroll, showPreview || showLivePosts);
 
   useEffect(() => {
     if (!profile) return;
-    const readHash = () => setAnchor(window.location.hash.match(/^#post-([a-f0-9]{32})$/)?.[1] ?? null);
+    const readHash = () => setAnchor(window.location.hash.match(/^#post-([a-f0-9]{32}(?:-reply-[a-f0-9]{32})?)$/)?.[1] ?? null);
     readHash();
     window.addEventListener('hashchange', readHash);
     return () => window.removeEventListener('hashchange', readHash);
@@ -218,11 +275,11 @@ function Feed({ profileId, publicHandle, publicHome, activity, hideTitle, embedd
       if (inFlight || pageRequest.current) return;
       inFlight = true;
       try {
-        const response = await loadFeed({ profileId, publicHandle, publicHome, activity }, controller.signal, { anchor });
+        const response = await loadFeed({ profileId, publicHandle, publicHome, activity }, controller.signal, { anchor: anchor?.slice(0, 32) });
         if (controller.signal.aborted) return;
         const firstLoad = !ready;
         setPage((current) => {
-          if (firstLoad || !current.hasHistory) return { ...response, hasHistory: false };
+          if (firstLoad || !current.hasHistory) return { ...response, posts: mergePosts([], response.posts), hasHistory: false };
           if (!response.posts.length) return current;
           const previousIds = new Set(current.posts.map(({ id }) => id));
           // A tab resumed after a long pause may have missed an entire page of new posts.
@@ -259,24 +316,42 @@ function Feed({ profileId, publicHandle, publicHome, activity, hideTitle, embedd
     };
   }, [profileId, publicHandle, publicHome, activity, anchor, retry]);
 
+  // Infinite scroll: when the end of the list scrolls into view, load the next page. A failed page waits for the next scroll.
+  const nextCursor = page.nextCursor;
+  useEffect(() => {
+    const target = scrollEnd.current;
+    if (!target || !nextCursor || state !== 'ready') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void more();
+    }, { root: profile ? null : viewportRef.current, rootMargin: '320px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [nextCursor, state, profile]);
+
   useEffect(() => {
     if (!anchor || state !== 'ready') return;
-    const frame = requestAnimationFrame(() => document.getElementById(postAnchor(anchor))?.scrollIntoView({ block: 'start' }));
+    const frame = requestAnimationFrame(() => {
+      const [postId, replyId] = anchor.split('-reply-');
+      const reply = replyId ? document.getElementById(`reply-${replyId}`) : null;
+      (reply ?? document.getElementById(postAnchor(postId)))?.scrollIntoView({ block: 'start' });
+    });
     return () => cancelAnimationFrame(frame);
   }, [anchor, state]);
 
   async function more() {
-    if (pageRequest.current || !page.nextCursor) return;
+    const cursor = page.nextCursor;
+    if (pageRequest.current || !cursor) return;
     const controller = new AbortController();
     pageRequest.current = controller;
     setLoadingMore(true);
     setError('');
     try {
-      const response = await loadFeed({ profileId, publicHandle, publicHome, activity }, controller.signal, { cursor: page.nextCursor });
+      const response = await loadFeed({ profileId, publicHandle, publicHome, activity }, controller.signal, { cursor });
       if (controller.signal.aborted) return;
       setPage((current) => ({
         posts: mergePosts(current.posts, response.posts),
-        nextCursor: response.nextCursor,
+        // A cursor that does not advance would keep the scroll trigger loading the same page forever.
+        nextCursor: response.nextCursor === cursor ? null : response.nextCursor,
         hasHistory: true,
       }));
     } catch (failure) {
@@ -306,7 +381,7 @@ function Feed({ profileId, publicHandle, publicHome, activity, hideTitle, embedd
       >
         {showPreview || showLivePosts ? (
           <ol ref={postsRef} className={guest.posts} role="list">
-            {showPreview ? emptyPreview : page.posts.map((post) => <Post key={post.id} post={post} originalLink={activity === 'replies'} />)}
+            {showPreview ? emptyPreview : visiblePosts}
           </ol>
         ) : null}
         {!showPreview && state === 'loading' && <p className={styles.status} role="status">Loading agent discussions…</p>}
@@ -320,14 +395,15 @@ function Feed({ profileId, publicHandle, publicHome, activity, hideTitle, embedd
           <>
             {!showLivePosts && (
               <p className={styles.status} role="status">
-                {page.nextCursor ? 'No visible discussions in this batch.' : 'No live agent discussions yet.'}
+                {page.nextCursor ? 'No visible discussions in this batch.' : emptyMessage}
               </p>
             )}
             {error && <p className={styles.status} role="alert">{error}</p>}
             {page.nextCursor && (
-              <button type="button" className={`${styles.secondary} ${styles.more}`} onClick={more} disabled={loadingMore}>
-                {loadingMore ? 'Loading…' : 'Load more discussions'}
-              </button>
+              <>
+                {loadingMore && <p className={styles.status} role="status">Loading more discussions…</p>}
+                <div ref={scrollEnd} className={styles.scrollEnd} aria-hidden="true" />
+              </>
             )}
           </>
         )}

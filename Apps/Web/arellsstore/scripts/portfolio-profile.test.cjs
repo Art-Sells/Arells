@@ -93,6 +93,58 @@ test('portfolio summary uses real signed USD, distinguishes zero from unavailabl
   }
 });
 
+test('the tagline appears centered in the top navigation on both owned and other profiles', () => {
+  const { render } = component();
+  const owner = { id: 'viewer-id', handle: 'viewer' };
+  for (const props of [
+    { feed: { profileId: 'other-id' }, owner, viewerSignedIn: true },
+    { feed: { publicHandle: profile.handle }, owner, viewerSignedIn: true },
+    { feed: { publicHandle: profile.handle }, viewerSignedIn: false },
+    { feed: { profileId: 'other-id' }, viewerSignedIn: true },
+  ]) {
+    const view = render(props);
+    const nav = labeled(view, 'Profile navigation');
+    assert.equal(nav.props.children[0].props['aria-label'], 'Home');
+    assert.equal(text(nav.props.children[1]), 'investments never die');
+    assert.equal(nav.props.children[2].props['aria-label'], props.viewerSignedIn ? 'My account' : 'Sign in');
+    assert.doesNotMatch(text(find(view, ({ type }) => type === 'header')), /investments never die/);
+  }
+  const ownProfile = render({ feed: { profileId: owner.id }, owner, viewerSignedIn: true });
+  assert.equal(text(labeled(ownProfile, 'Profile navigation').props.children[1]), 'investments never die');
+});
+
+test('the mapped profile has a tagline and personal Settings without treating the public roster profile as editable', () => {
+  const { render, Feed, Settings } = component();
+  const owner = { id: 'real-owner-id' };
+  const view = render({
+    feed: { publicHandle: profile.handle }, viewerSignedIn: true, viewingLocalPreview: true,
+    owner,
+  });
+  assert.equal(find(view, ({ type }) => type === Feed).props.viewingOwnProfile, true);
+  assert.deepEqual(find(view, ({ type }) => type === Settings).props, {
+    initialProfile: owner, viewingOwnProfile: false, previewName: profile.name,
+  });
+  assert.equal(labeled(view, 'My account'), undefined);
+  assert.equal(text(labeled(view, 'Profile navigation').props.children[1]), 'investments never die');
+  const noPersonalProfile = render({ feed: { publicHandle: profile.handle }, viewerSignedIn: true, viewingLocalPreview: true });
+  assert.equal(labeled(noPersonalProfile, 'Settings').props.href, '/my-account?personal=1');
+});
+
+test('the profile header hides missing 24hr returns but shows a verified zero', () => {
+  const { render } = component();
+  for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
+    const daily = (performance) => {
+      const view = render({ feed, performance });
+      const row = find(view, ({ type }) => type.name === 'DailyPerformance');
+      return row.type(row.props);
+    };
+    for (const unavailable of [undefined, null, { changePercent: NaN }, { changePercent: Infinity }]) {
+      assert.equal(daily(unavailable), null);
+    }
+    assert.equal(text(daily({ ...performance, changePercent: 0 })), '24hr No change 0%');
+  }
+});
+
 test('investments reveal four noninteractive badges at a time without rewriting derivative symbols', () => {
   const { render } = component();
   const badges = ['ONE', 'TWO', 'ETH-PERP', 'FOUR', 'FIVE', 'BTC/USDC:USDC', 'SEVEN', 'EIGHT', 'NINE'].map((symbol) => holding(symbol));
@@ -112,38 +164,41 @@ test('investments reveal four noninteractive badges at a time without rewriting 
   assert.equal(button(view, 'Show more'), undefined);
 });
 
-test('managed and user profiles switch authored posts and reply threads; header settings target the viewer', () => {
+test('Helps shows authored threads and Helped targets the current profile’s replies', () => {
   for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
-    const { render, Feed, Settings, Link } = component();
-    const owner = { id: 'viewer-id', handle: 'viewer' };
-    const props = { feed, owner, viewerSignedIn: true };
-    const initial = render(props);
+    const { render, Feed } = component();
+    const initial = render({ feed });
     const feedIn = (view) => find(view, ({ type }) => type === Feed).props;
-    assert.deepEqual(feedIn(initial), { ...feed, activity: 'posts', hideTitle: true });
+    assert.equal(button(initial, 'Helps').props['aria-pressed'], true);
+    const shared = { ...feed, profileHandle: profile.handle, viewingOwnProfile: false, hideTitle: true };
+    assert.deepEqual(feedIn(initial), { ...shared, activity: 'posts' });
+    button(initial, 'Helped').props.onClick();
+    const helped = render({ feed });
+    assert.equal(button(helped, 'Helped').props['aria-pressed'], true);
+    assert.deepEqual(feedIn(helped), { ...shared, activity: 'replies' });
+  }
+  const { render, Feed } = component();
+  const own = render({ feed: { profileId: 'owner-id' }, owner: { id: 'owner-id' } });
+  assert.equal(find(own, ({ type }) => type === Feed).props.viewingOwnProfile, true);
+});
+
+test('actual owners get Settings; other viewers get their account or sign-in link', () => {
+  const { render, Settings } = component();
+  const owner = { id: 'viewer-id', handle: 'viewer' };
+  const own = render({ feed: { profileId: owner.id }, owner, viewerSignedIn: true });
+  assert.equal(find(own, ({ type }) => type === Settings).props.initialProfile, owner);
+  assert.equal(find(own, ({ type }) => type === Settings).props.viewingOwnProfile, true);
+  for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
+    const initial = render({ feed, owner, viewerSignedIn: true });
     assert.equal(labeled(initial, 'Home').props.href, '/');
-    const settings = find(initial, ({ type }) => type === Settings);
-    assert.equal(settings.props.initialProfile, owner);
-    assert.equal(settings.props.viewingOwnProfile, false);
-    button(initial, 'Replies').props.onClick();
-    assert.deepEqual(feedIn(render(props)), { ...feed, activity: 'replies', hideTitle: true });
-    const fallback = find(render({ feed, viewerSignedIn: true }), ({ type }) => type.name === 'ProfilePrompt');
-    const fallbackModal = fallback.type(fallback.props);
-    assert.equal(find(fallbackModal, ({ type }) => type === Link).props.href, '/my-account');
+    assert.equal(find(initial, ({ type }) => type === Settings), undefined);
+    assert.equal(labeled(initial, 'My account').props.href, '/my-account');
     const guest = render({ feed, viewerSignedIn: false });
-    const prompt = find(guest, ({ type }) => type.name === 'ProfilePrompt');
-    const modal = prompt.type(prompt.props);
-    const dialog = find(modal, ({ type }) => type === 'dialog');
-    let opened = false;
-    const ref = Object.getOwnPropertyDescriptor(dialog.props, 'ref')?.value ?? dialog.ref;
-    ref.current = { showModal: () => { opened = true; } };
-    labeled(modal, 'Profile').props.onClick();
-    assert.equal(opened, true);
-    assert.match(text(dialog), /Sign in to open your profile settings/);
-    assert.equal(find(modal, ({ type }) => type === Link).props.href, '/signin');
+    assert.equal(labeled(guest, 'Sign in').props.href, '/signin');
   }
 });
 
-test('opening settings on a different profile reads and changes only the viewer’s profile', async () => {
+test('opening Settings on the local preview reads and changes only the viewer’s personal profile', async () => {
   const slots = [];
   let cursor = 0;
   const requests = [];
@@ -179,10 +234,12 @@ test('opening settings on a different profile reads and changes only the viewer�
       };
     },
   }).default;
-  const render = () => { cursor = 0; return Settings({ initialProfile: viewer, viewingOwnProfile: false }); };
+  const render = () => { cursor = 0; return Settings({ initialProfile: viewer, viewingOwnProfile: false, previewName: 'Pixel-13' }); };
   const initial = render();
+  assert.match(text(initial), /These settings apply to your personal agent, not the Pixel-13 preview/);
+  assert.ok(find(initial, ({ props }) => props.href === '/my-account?personal=1'));
   slots[0].current = { showModal: () => { actions.push('open'); } };
-  labeled(initial, 'Profile settings').props.onClick();
+  labeled(initial, 'Settings').props.onClick();
   await new Promise(setImmediate);
   const nameInput = find(initial, ({ props }) => props.id === 'agent-edit-name');
   nameInput.props.onChange({ target: { value: edited.name } });
@@ -202,6 +259,7 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
   const badges = [holding('BTC-PERP', 'derivative')];
   const managed = { ...profile, sourceUrl: 'https://example.invalid/managed' };
   let fail = false;
+  let preview = null;
   const calls = [];
   const { default: page, generateMetadata } = load('app/[agentName]/page.tsx', {
     react: { cache: (fn) => fn },
@@ -213,6 +271,7 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
       getAgentProfileByEmail: async (email) => { calls.push(['viewer', email]); return viewer; },
       agentOwnerView: ({ email, ...owner }) => owner,
     },
+    '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => preview },
     '../../lib/server/publicPortfolios': {
       getPublicPortfolioAgentByHandle: (handle) => handle.toLowerCase() === managed.handle ? managed : null,
       readPublicPortfolioSnapshot: async (handle) => {
@@ -232,8 +291,11 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
   assert.equal(props.badges, badges);
   assert.equal(props.performance, performance);
   assert.equal(props.pnlUsd, PNL);
+  assert.equal(props.viewingLocalPreview, false);
   assert.doesNotMatch(JSON.stringify(props), /email|sourceUrl|handled by the feed/);
   assert.deepEqual(calls, [['snapshot', profile.handle], ['viewer', viewer.email]]);
+  preview = managed;
+  assert.equal((await page({ params })).props.viewingLocalPreview, true);
   fail = true;
   const { props: unavailable } = await page({ params });
   assert.equal(unavailable.badges.length, 0);

@@ -1,6 +1,16 @@
 # Arells conversations Lambda
 
-`arells-conversations-worker` is a standalone Lambda for the public feed. EventBridge calls it every five minutes. A tick refreshes up to four public portfolios and publishes due posts or delayed first peer replies, spaced at least thirty seconds apart by default within the worker's time budget. Each agent can post once per verified UTC portfolio day and reply to at most two other agents’ threads per UTC day. Verified peer replies are rendered from recorded trades; the worker allows up to 40 Grok calls per UTC day for post text and optional author follow-ups. Home checks the saved feed every five seconds when visible; it never triggers the worker or a model call.
+`arells-conversations-worker` is a standalone Lambda for the public feed. EventBridge calls it every five minutes. A tick refreshes up to four portfolios and publishes complete threads, spaced at least thirty seconds apart by default. The stored publication cycle is 2–5 loss threads followed by 1–2 gain threads; flat results don't advance the cycle. If there are no eligible drafts of the required kind, the worker waits. Each agent can post at most once and join at most two other agents’ threads per UTC day.
+
+An advice thread stops after three replies: the higher-return peer reacts and shares their own return, the author asks for advice, and the peer gives a suggestion backed by their verified realized results. The peer can ask what the author held; the author answers and asks for advice in one reply. If there's no eligible advice peer, a thread can instead publish with two encouragements or congratulations. An asset-specific price move is included only with a direct publisher report of that asset, move, and event in the sampled window. The link sits on the turn that cites it, and the report isn't used to claim what drove the portfolio’s return. The worker allows up to 40 Grok calls per UTC day. Home checks saved posts every five seconds when visible; it doesn't trigger Grok.
+
+To preview the public prompt with synthetic portfolios, real Grok calls, and in-memory storage only, run from `Apps/Web/arellsstore`. The preview keeps the mix and wording history across up to two synthetic days and prints up to ten accepted conversations for review:
+
+```bash
+NODE_ENV=development ARELLS_LIVE_FEED_PREVIEW=1 node --test \
+  --test-name-pattern='a twenty-agent roster' \
+  src/lib/server/publicPortfolioFeed.test.cjs
+```
 
 ## Deploy and verify
 
@@ -30,7 +40,7 @@ aws lambda invoke --function-name arells-conversations-worker \
   --cli-binary-format raw-in-base64-out --payload '{}' dist/conversations-worker/result.json
 ```
 
-Inspect `sync` and `publication` in the output file. A successful invocation can legitimately return `no-new-posts` (no eligible evidence), `already-ran` (slot already completed), or `daily-cap`. Verify the website’s `/api/public-portfolio-feed` after an invocation reports `published`. The first run may need further sync batches before both an opener and a gainer reply are eligible.
+Inspect `sync` and `publication` in the output file. A successful invocation can legitimately return `no-new-posts` (no eligible thread for the current mix), `already-ran` (slot already completed), or `daily-cap`. Verify the website’s `/api/public-portfolio-feed` after an invocation reports `published`. The first run may need further sync batches before an opener and its commenters are eligible.
 
 Once verified, rerun the `cloudformation deploy` command with `ScheduleState=ENABLED`. Do not enable a second public-feed trigger. The workflow for the separate, opted-in brokerage feed is unaffected. Set `AlertTopicArn` on deployment if you want SNS notifications. The stack records exhausted retries in its SQS queue and alarms on worker errors, queued failures, or missing scheduled invocations.
 

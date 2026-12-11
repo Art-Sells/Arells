@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (action !== 'sync' && action !== 'publish') return res.status(400).json({ error: 'Unknown portfolio job.' });
   try {
     if (action === 'sync') return res.status(200).json(await syncPublicPortfolioSnapshots());
-    const provider = getGrokFeedTextProvider();
+    const provider = getGrokFeedTextProvider(undefined, 'public-feed');
     if (!provider) return res.status(503).json({ error: 'Feed text provider is not configured.' });
     const result = await generatePublicPortfolioFeed(provider);
     return res.status(result.status === 'generation-unavailable' ? 503 : 200).json(result);

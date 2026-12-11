@@ -6,8 +6,10 @@ import { useGuestPreview } from '../hooks/useGuestPreview';
 import HomeAboutMountLoader from './HomeAboutMountLoader';
 import GuestAgentLanding from './Home/GuestAgentLanding';
 import SignedInHome, { resetConnectionPrompt } from './Home/SignedInHome';
+import { useHomePullToRefresh } from './Home/useHomePullToRefresh';
 
 const Index = () => {
+  useHomePullToRefresh();
   const { email, authSessionLoading } = useUser();
   const guestPreview = useGuestPreview();
   const showGuestLanding =

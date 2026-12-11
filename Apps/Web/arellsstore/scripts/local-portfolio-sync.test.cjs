@@ -7,8 +7,9 @@ const { runInNewContext } = require('node:vm');
 const filename = require.resolve('./prime-local-portfolio-feed.cjs');
 const source = readFileSync(filename, 'utf8');
 
-function run({ missingKey = false, failFirstSync = false, publicationStatuses = [] } = {}) {
+function run({ missingKey = false, failFirstSync = false, publicationStatuses = [], generationMs = 0 } = {}) {
   const calls = [];
+  const publishStarts = [];
   const pauses = [];
   let now = 0;
   const fakeProcess = { argv: ['node', filename, '--watch'], env: {}, chdir() {}, cwd: () => 'app' };
@@ -32,9 +33,14 @@ function run({ missingKey = false, failFirstSync = false, publicationStatuses = 
       },
     },
     '../src/lib/server/publicPortfolioFeed': {
-      async generatePublicPortfolioFeed(actualProvider) {
+      async generatePublicPortfolioFeed(actualProvider, options) {
         assert.equal(actualProvider, provider);
+        assert.equal(options.intervalMs, 10_000);
+        assert.equal(options.postSpacingMs, 10_000);
+        assert.equal(options.singleUpdate, true);
+        publishStarts.push(now);
         calls.push('publish');
+        now += generationMs;
         return { status: publicationStatuses.shift() ?? 'no-new-posts' };
       },
     },
@@ -46,43 +52,53 @@ function run({ missingKey = false, failFirstSync = false, publicationStatuses = 
     process: fakeProcess,
     console: { log() {}, error: (_, message) => calls.push(message) },
   });
-  return { calls, pauses, fakeProcess };
+  return { calls, pauses, publishStarts, fakeProcess };
 }
 
-test('local watch syncs immediately, then syncs before each feed update', async () => {
-  const { calls, pauses, fakeProcess } = run();
+test('local watch syncs every five minutes and checks the feed every ten seconds', async () => {
+  const { calls, pauses, fakeProcess, publishStarts } = run();
   await flush();
   assert.equal(fakeProcess.env.NODE_ENV, 'development');
   assert.deepEqual(calls, ['sync', 'publish']);
-  assert.equal(pauses[0].ms, 300_000);
-  pauses[0].resume();
-  await flush();
-  assert.deepEqual(calls, ['sync', 'publish', 'sync', 'publish']);
+  for (let tick = 0; tick < 30; tick++) {
+    assert.equal(pauses[tick].ms, 10_000);
+    pauses[tick].resume();
+    await flush();
+  }
+  assert.deepEqual(publishStarts, Array.from({ length: 31 }, (_, i) => i * 10_000));
+  assert.deepEqual(calls.slice(-3), ['publish', 'sync', 'publish']);
+  assert.equal(calls.filter((call) => call === 'sync').length, 2);
 });
 
-test('local watch publishes queued activity at thirty-second intervals without re-polling Hyperliquid', async () => {
-  const { calls, pauses } = run({ publicationStatuses: ['published', 'published', 'no-new-posts'] });
+test('local watch keeps the ten-second cadence after publication and generation failure', async () => {
+  const { calls, pauses } = run({ publicationStatuses: ['published', 'generation-unavailable', 'no-new-posts', 'daily-cap'] });
   await flush();
-  assert.equal(pauses[0].ms, 30_000);
-  pauses[0].resume();
-  await flush();
-  assert.equal(pauses[1].ms, 30_000);
-  pauses[1].resume();
-  await flush();
-  assert.deepEqual(calls, ['sync', 'publish', 'publish', 'publish']);
-  assert.equal(pauses[2].ms, 240_000);
-  pauses[2].resume();
-  await flush();
-  assert.deepEqual(calls, ['sync', 'publish', 'publish', 'publish', 'sync', 'publish']);
+  for (let tick = 0; tick < 3; tick++) {
+    assert.equal(pauses[tick].ms, 10_000);
+    pauses[tick].resume();
+    await flush();
+  }
+  assert.deepEqual(calls, ['sync', 'publish', 'publish', 'publish', 'publish']);
+  assert.equal(pauses[3].ms, 270_000);
 });
 
-test('local watch retries transient sync failures and still syncs without a Grok key', async () => {
+test('a slow run does not overlap another generation', async () => {
+  const { publishStarts, pauses } = run({ generationMs: 16_000 });
+  await flush();
+  assert.equal(pauses[0].ms, 0);
+  pauses[0].resume();
+  await flush();
+  assert.deepEqual(publishStarts, [0, 16_000]);
+});
+
+test('local watch can publish from cached data after a sync failure and still syncs without a key', async () => {
   const retry = run({ failFirstSync: true });
   const noKey = run({ missingKey: true });
   await flush();
-  assert.deepEqual(retry.calls, ['sync', 'TimeoutError']);
+  assert.deepEqual(retry.calls, ['sync', 'TimeoutError', 'publish']);
   assert.deepEqual(noKey.calls, ['sync', 'Configure a server-side Grok API key to publish discussions.']);
   retry.pauses[0].resume();
   await flush();
-  assert.deepEqual(retry.calls, ['sync', 'TimeoutError', 'sync', 'publish']);
+  assert.deepEqual(retry.calls, ['sync', 'TimeoutError', 'publish', 'publish']);
+  assert.equal(noKey.pauses[0].ms, 300_000);
 });

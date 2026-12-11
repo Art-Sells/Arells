@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import type { Request } from 'aws-sdk';
 import type { AWSError } from 'aws-sdk/lib/error';
-import type { FeedPerformance, FeedReplyTrade } from '../agentFeed';
+import type { FeedNews, FeedPerformance, FeedReplyTrade } from '../agentFeed';
 import { getServerS3, isMissingS3Object } from './awsS3';
 import { publicPortfolioStoragePrefix } from './publicPortfolioStorage';
 import { s3BucketNameOrThrow } from './s3Bucket';
@@ -24,6 +24,7 @@ export type SavedPublicReply = {
   createdAt?: string;
   performance?: FeedPerformance;
   trade?: FeedReplyTrade;
+  newsSources?: FeedNews[];
 };
 export type SavedPublicThread = {
   id: string;
@@ -31,13 +32,24 @@ export type SavedPublicThread = {
   handle: string;
   body: string;
   performance: FeedPerformance;
+  news?: FeedNews;
+  newsSources?: FeedNews[];
+  draftAngle?: string;
   replies: SavedPublicReply[];
 };
 type Lease = { token: string; slot: number };
+type MixKind = 'loss' | 'gain';
+type PostResult = MixKind | 'flat';
+type Mix = { kind: MixKind; remaining: number; lossTarget: number; gainTarget: number };
+/** The ETag, if present, is an abandoned canonical version this reservation may replace. */
+type PendingPost = { id: string; result: PostResult; etag?: string };
+type ThreadObject = SavedPublicThread | { id?: never; abandoned: string };
 type Claim = {
   outcome: 'acquired'; lease: Lease; commentCounts: Map<string, number>;
   claimedCommenters: Record<string, string[]>;
   authors: Record<string, string>; postAttempts: Record<string, number>; lastPostAt: number; canGenerate: boolean;
+  postRetryAt: Record<string, number>;
+  mix: MixKind;
 } |
   { outcome: 'already-ran' | 'busy' | 'daily-cap' };
 type Control = {
@@ -49,8 +61,12 @@ type Control = {
   calls: number;
   authors?: Record<string, string>;
   postAttempts?: Record<string, number>;
+  postRetryAt?: Record<string, number>;
+  retryRevision?: string;
   commentClaims?: Record<string, string[]>;
   lastPostAt?: number;
+  mix?: Mix;
+  pendingPost?: PendingPost;
 };
 type Versioned<T> = { value: T; etag: string };
 type ThreadRef = { cursor: string; id: string };
@@ -146,42 +162,90 @@ async function putJson(key: string, value: unknown, deadline: number, etag?: str
 
 async function changeControl<T>(
   deadline: number,
-  change: (state: Control, now: number) => { next?: Control; result: T },
+  change: (state: Control, now: number) => { next?: Control; result: T } | Promise<{ next?: Control; result: T }>,
 ): Promise<T> {
   for (let attempt = 0; attempt < 6; attempt++) {
     const current = await getJson<Control>(CONTROL, deadline);
     const now = Date.now();
     const day = dayAt(now);
     const previous = current?.value ?? { completedThrough: -1, slot: -1, postClaims: [], day, calls: 0 };
-    const state = previous.day === day ? previous : { ...previous, day, calls: 0, authors: {}, postAttempts: {}, commentClaims: {} };
-    const { next, result } = change(state, now);
+    const state = previous.day === day ? previous :
+      { ...previous, day, calls: 0, authors: {}, postAttempts: {}, postRetryAt: {}, commentClaims: {} };
+    const { next, result } = await change(state, now);
     if (!next || await putJson(CONTROL, next, deadline, current?.etag)) return result;
   }
   throw new Error('Public portfolio feed control contention');
 }
 
+function newMix(previous?: Mix): Mix {
+  const lossTargets = [2, 3, 4, 5].filter((size) => size !== previous?.lossTarget);
+  const lossTarget = lossTargets[randomInt(lossTargets.length)];
+  const gainTarget = previous ? 3 - previous.gainTarget : randomInt(1, 3);
+  return { kind: 'loss', remaining: lossTarget, lossTarget, gainTarget };
+}
+
+function advanceMix(mix: Mix): Mix {
+  if (mix.remaining > 1) return { ...mix, remaining: mix.remaining - 1 };
+  return mix.kind === 'loss' ? { ...mix, kind: 'gain', remaining: mix.gainTarget } : newMix(mix);
+}
+
+function threadResult(thread: SavedPublicThread): PostResult {
+  const change = thread.performance.changePercent;
+  return change < 0 ? 'loss' : change > 0 ? 'gain' : 'flat';
+}
+
+/** Reconcile the canonical object before dropping the pending reservation from control. */
+async function reconcileMix(mix: Mix, pending: PendingPost, deadline: number): Promise<Mix> {
+  const key = threadKey(pending.id);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await getJson<ThreadObject>(key, deadline);
+    const thread = current?.value;
+    if (thread?.id !== undefined) {
+      if (thread.id !== pending.id) throw new Error('Invalid public portfolio feed thread');
+      return pending.result === mix.kind && threadResult(thread) === mix.kind ? advanceMix(mix) : mix;
+    }
+    if (current?.etag !== pending.etag) return mix; // Another reconciliation already fenced this attempt.
+    // Both publication and abandonment must replace the same S3 version. A PUT that
+    // arrives late after an abort/lease handoff cannot commit past this marker.
+    if (await putJson(key, { abandoned: randomUUID() }, deadline, pending.etag)) return mix;
+  }
+  throw new Error('Public portfolio feed reconciliation contention');
+}
+
 export function acquirePublicFeedLease(
   cadenceMinutes: number, dailyCap: number, deadline: number,
-  options: { allowReplyOnly?: boolean; intervalMs?: number } = {},
+  options: { allowReplyOnly?: boolean; intervalMs?: number; retryRevision?: string } = {},
 ): Promise<Claim> {
-  return changeControl<Claim>(deadline, (state, now) => {
+  return changeControl<Claim>(deadline, async (state, now) => {
     const interval = options.intervalMs ?? cadenceMinutes * 60_000;
     const slot = now - (now % interval);
     if (state.completedThrough >= slot || state.slot > slot) return { result: { outcome: 'already-ran' } };
     if (state.lease && state.lease.expiresAt > now) return { result: { outcome: 'busy' } };
     const canGenerate = state.calls < dailyCap;
     if (!canGenerate && !options.allowReplyOnly) return { result: { outcome: 'daily-cap' } };
+    // A changed local writer gets fresh per-draft attempts, not a fresh day of calls or post reservations.
+    const newRevision = options.retryRevision !== undefined && options.retryRevision !== state.retryRevision;
+    const postAttempts = newRevision ? {} : state.postAttempts ?? {};
+    const postRetryAt = newRevision ? {} : state.postRetryAt ?? {};
+    const { pendingPost, ...rest } = state;
+    let mix = state.mix ?? newMix();
+    if (pendingPost) mix = await reconcileMix(mix, pendingPost, deadline);
     const lease = { token: randomUUID(), slot };
     const commentCounts = new Map<string, number>();
     for (const handles of Object.values(state.commentClaims ?? {})) {
       for (const handle of handles) commentCounts.set(handle, (commentCounts.get(handle) ?? 0) + 1);
     }
     return {
-      next: { ...state, slot, postClaims: state.slot === slot ? state.postClaims : [], lease: { ...lease, expiresAt: now + LEASE_MS } },
+      next: {
+        ...rest, mix, slot, postClaims: state.slot === slot ? state.postClaims : [],
+        ...(newRevision && { retryRevision: options.retryRevision, postAttempts, postRetryAt }),
+        lease: { ...lease, expiresAt: Date.now() + LEASE_MS },
+      },
       result: {
         outcome: 'acquired', lease, commentCounts, authors: state.authors ?? {},
         claimedCommenters: state.commentClaims ?? {},
-        postAttempts: state.postAttempts ?? {}, lastPostAt: state.lastPostAt ?? 0, canGenerate,
+        postAttempts, postRetryAt, lastPostAt: state.lastPostAt ?? 0, canGenerate,
+        mix: mix.kind,
       },
     };
   });
@@ -191,16 +255,23 @@ function owns(state: Control, lease: Lease, now: number): boolean {
   return state.lease?.token === lease.token && state.lease.expiresAt > now && state.slot === lease.slot;
 }
 
-export const MAX_ATTEMPTS_PER_POST = 2;
+export const DRAFT_ATTEMPTS_PER_BURST = 2;
+export const DRAFT_RETRY_COOLDOWN_MS = 60_000;
 
 export function reservePublicFeedCall(lease: Lease, dailyCap: number, deadline: number, postId?: string): Promise<boolean> {
   return changeControl(deadline, (state, now) => {
-    const attempts = postId ? state.postAttempts?.[postId] ?? 0 : 0;
-    if (!owns(state, lease, now) || state.calls >= dailyCap || attempts >= MAX_ATTEMPTS_PER_POST) return { result: false };
+    const attempts = postId ? (state.postAttempts?.[postId] ?? 0) + 1 : 0;
+    if (!owns(state, lease, now) || state.calls >= dailyCap || (postId && (state.postRetryAt?.[postId] ?? 0) > now)) {
+      return { result: false };
+    }
     return {
       next: {
         ...state, calls: state.calls + 1,
-        ...(postId ? { postAttempts: { ...state.postAttempts, [postId]: attempts + 1 } } : {}),
+        ...(postId && { postAttempts: { ...state.postAttempts, [postId]: attempts } }),
+        // Fence the cooldown along with the call reservation so a restart or competing lease cannot bypass it.
+        ...(postId && attempts % DRAFT_ATTEMPTS_PER_BURST === 0 && {
+          postRetryAt: { ...state.postRetryAt, [postId]: now + DRAFT_RETRY_COOLDOWN_MS },
+        }),
       },
       result: true,
     };
@@ -209,11 +280,17 @@ export function reservePublicFeedCall(lease: Lease, dailyCap: number, deadline: 
 
 export function reservePublicFeedPost(
   lease: Lease, id: string, postCap: number, deadline: number,
-  options: { author?: string; commenters: readonly string[]; maxPerCommenter: number; spacingMs: number } =
+  options: { author?: string; commenters: readonly string[]; maxPerCommenter: number; spacingMs: number; result?: PostResult } =
     { commenters: [], maxPerCommenter: 2, spacingMs: 0 },
 ): Promise<boolean> {
-  return changeControl(deadline, (state, now) => {
+  return changeControl(deadline, async (state, now) => {
     if (!owns(state, lease, now)) return { result: false };
+    const result = options.result;
+    const pending = state.pendingPost;
+    if (result !== undefined) {
+      if (!PUBLIC_POST_ID.test(id) || (result !== 'flat' && result !== state.mix?.kind)) return { result: false };
+      if (pending) return { result: pending.id === id && pending.result === result };
+    }
     const authoredId = options.author && state.authors?.[options.author];
     if (authoredId && authoredId !== id) return { result: false };
     const alreadyReserved = state.postClaims.includes(id);
@@ -226,6 +303,8 @@ export function reservePublicFeedPost(
       const count = Object.entries(commentClaims).filter(([postId, handles]) => postId !== id && handles.includes(handle)).length;
       if (count >= options.maxPerCommenter) return { result: false };
     }
+    const canonical = result === undefined ? null : await getJson<ThreadObject>(threadKey(id), deadline);
+    if (canonical?.value?.id !== undefined || !owns(state, lease, Date.now())) return { result: false };
     return {
       next: {
         ...state,
@@ -233,9 +312,25 @@ export function reservePublicFeedPost(
         lastPostAt: now,
         ...(options.author ? { authors: { ...state.authors, [options.author]: id } } : {}),
         commentClaims: { ...commentClaims, [id]: commenters },
+        ...(result === undefined ? {} : { pendingPost: { id, result, etag: canonical?.etag } }),
       },
       result: true,
     };
+  });
+}
+
+export function settlePublicFeedPost(lease: Lease, deadline: number): Promise<MixKind> {
+  let settling: PendingPost | undefined;
+  return changeControl(deadline, async (state, now) => {
+    const { pendingPost, ...rest } = state;
+    const expiresAt = state.lease?.expiresAt ?? 0;
+    const kind = state.mix?.kind ?? 'loss';
+    if (!pendingPost || !state.mix || !owns(state, lease, now)) return { result: kind };
+    // A CAS retry should not abandon a newer reservation made by the same lease.
+    if (settling && (settling.id !== pendingPost.id || settling.etag !== pendingPost.etag)) return { result: kind };
+    settling = pendingPost;
+    const mix = await reconcileMix(state.mix, pendingPost, Math.min(deadline, expiresAt));
+    return { next: { ...rest, mix }, result: mix.kind };
   });
 }
 
@@ -247,26 +342,9 @@ export function finishPublicFeedLease(lease: Lease, completed: boolean, deadline
   });
 }
 
-export function reservePublicFeedReply(
-  lease: Lease, id: string, handle: string, deadline: number, spacingMs: number, maxPerCommenter: number,
-): Promise<boolean> {
-  return changeControl(deadline, (state, now) => {
-    if (!owns(state, lease, now) || now < (state.lastPostAt ?? 0) + spacingMs) return { result: false };
-    const commentClaims = state.commentClaims ?? {};
-    const reserved = commentClaims[id] ?? [];
-    if (!reserved.includes(handle) && Object.values(commentClaims).filter((handles) => handles.includes(handle)).length >= maxPerCommenter) {
-      return { result: false };
-    }
-    return {
-      next: { ...state, lastPostAt: now, commentClaims: { ...commentClaims, [id]: [...new Set([...reserved, handle])] } },
-      result: true,
-    };
-  });
-}
-
 export async function readPublicSavedThread(id: string, deadline: number): Promise<SavedPublicThread | null> {
   if (!PUBLIC_POST_ID.test(id)) return null;
-  const thread = (await getJson<SavedPublicThread>(threadKey(id), deadline))?.value;
+  const thread = (await getJson<ThreadObject>(threadKey(id), deadline))?.value;
   return thread?.id === id ? thread : null;
 }
 
@@ -285,32 +363,24 @@ async function ensureIndexes(key: string, indexes: Iterable<string>, deadline: n
 
 /** Index pointers are only visible once their canonical thread has been committed. */
 export async function publishPublicSavedThread(thread: SavedPublicThread, deadline: number): Promise<boolean> {
+  const control = (await getJson<Control>(CONTROL, deadline))?.value;
+  const pending = control?.pendingPost?.id === thread.id ? control.pendingPost : undefined;
+  const expiresAt = control?.lease?.expiresAt ?? 0;
+  if (pending && (expiresAt <= Date.now() || pending.result !== threadResult(thread))) {
+    throw new Error('Invalid public portfolio feed publication reservation');
+  }
+  const writeDeadline = pending ? Math.min(deadline, expiresAt) : deadline;
   const indexes = new Set([latestIndex, profileIndex(thread.handle), profileIndex(thread.handle, 'posts')]);
   for (const { handle } of thread.replies) {
     if (handle !== thread.handle) for (const prefix of peerIndexes(handle)) indexes.add(prefix);
   }
-  await ensureIndexes(`${sortKey(thread)}.json`, indexes, deadline);
+  await ensureIndexes(`${sortKey(thread)}.json`, indexes, writeDeadline);
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (await putJson(threadKey(thread.id), thread, deadline)) return true;
-    if (await readPublicSavedThread(thread.id, deadline)) return false;
+    if (await putJson(threadKey(thread.id), thread, writeDeadline, pending?.etag)) return true;
+    const existing = (await getJson<ThreadObject>(threadKey(thread.id), writeDeadline))?.value;
+    if (existing?.id === thread.id) return false;
   }
   throw new Error('Public portfolio feed publication contention');
-}
-
-/** Attach a first peer comment while preserving the original post, ID and timestamp. */
-export async function publishFirstPublicPeerReply(
-  id: string, reply: SavedPublicReply, deadline: number,
-): Promise<boolean> {
-  if (!PUBLIC_POST_ID.test(id) || !reply.trade) return false;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const current = await getJson<SavedPublicThread>(threadKey(id), deadline);
-    if (!current || current.value.id !== id || current.value.replies.length || current.value.handle === reply.handle) return false;
-    const updated = { ...current.value, replies: [reply] };
-    // The original Home/profile pointers may use a legacy cursor; leave them intact.
-    await ensureIndexes(`${sortKey(updated)}.json`, peerIndexes(reply.handle), deadline);
-    if (await putJson(threadKey(id), updated, deadline, current.etag)) return true;
-  }
-  throw new Error('Public portfolio feed reply contention');
 }
 
 export async function readPublicThreadRefs(
