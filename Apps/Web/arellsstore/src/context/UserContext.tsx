@@ -14,7 +14,7 @@ interface UserContextType {
   /** Referral / share id for personalized asset URLs (`/bitcoin/{shareId}`). */
   shareId: string;
   isSignedIn: boolean;
-  signOut: () => Promise<boolean>;
+  signOut: () => void;
   authSessionLoading: boolean;
   /** Re-read the auth cookie into `email` (e.g. immediately after login). */
   refreshAuthSession: () => Promise<void>;
@@ -85,20 +85,15 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     return next;
   }, [setSessionId]);
 
-  const signOut = useCallback(async () => {
-    try {
-      const response = await fetch('/api/auth/logout', { method: 'POST', cache: 'no-store', ...fetchOpts });
-      if (!response.ok || (await response.json()).ok !== true) return false;
-    } catch {
-      return false;
-    }
-    setEmailState('');
-    setShareIdState('');
-    setEmailInvestments([]);
-    setEmailInvestmentsReady(false);
-    setEmailTotals({ acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 });
-    setEmailTotalsLiquid({ acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 });
-    return true;
+  const signOut = useCallback(() => {
+    void fetch('/api/auth/logout', { method: 'POST', ...fetchOpts }).finally(() => {
+      setEmailState('');
+      setShareIdState('');
+      setEmailInvestments([]);
+      setEmailInvestmentsReady(false);
+      setEmailTotals({ acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 });
+      setEmailTotalsLiquid({ acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 });
+    });
   }, []);
 
   const isSignedIn = Boolean(email);

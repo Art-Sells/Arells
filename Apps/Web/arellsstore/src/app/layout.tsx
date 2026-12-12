@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import { ReactNode } from 'react';
 import './css/global.css';
 import { UserProvider } from '../context/UserContext';
+import { AlienCharacterCreateProvider } from '../context/AlienCharacterCreateContext';
+import AlienCharacterCreateHost from '../components/Assets/shared/AlienCharacterCreateHost';
 import AssetNavCircleLoaderHost from '../components/Assets/shared/AssetNavCircleLoaderHost';
 import AnalyticsBeacon from '../components/Analytics/AnalyticsBeacon';
 import ReferralCaptureRoot from './referral-capture';
@@ -9,13 +11,13 @@ import { VavityProvider } from '../context/VavityAggregator';
 import { defaultSiteIcons } from '../lib/defaultSiteIcons';
 import { getSiteMetadataBase } from '../lib/siteMetadataBase';
 
-/** Default tab icons; individual pages can override these via `metadata.icons`. */
+/** Default tab icons; `/bitcoin`, `/ethereum`, `/bnb`, `/solana`, `/tron`, `/cardano`, `/stellar`, `/bitcoin-cash`, `/chainlink`, `/vavity` override via their own `metadata.icons`. */
 export const metadata: Metadata = {
   metadataBase: getSiteMetadataBase(),
   icons: defaultSiteIcons,
 };
 
-/** Lets `env(safe-area-inset-*)` reflect the notch and home indicator on phones. */
+/** Lets `env(safe-area-inset-*)` reflect notch / home indicator on phones (e.g. My Investments header). */
 export const viewport: Viewport = {
   viewportFit: 'cover',
 };
@@ -60,10 +62,13 @@ const RootLayout = ({ children }: LayoutProps) => {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd(origin)) }}
         />
         <UserProvider>
-          <ReferralCaptureRoot />
-          <AnalyticsBeacon />
-          <VavityProvider>{children}</VavityProvider>
-          <AssetNavCircleLoaderHost />
+          <AlienCharacterCreateProvider>
+            <ReferralCaptureRoot />
+            <AnalyticsBeacon />
+            <VavityProvider>{children}</VavityProvider>
+            <AssetNavCircleLoaderHost />
+            <AlienCharacterCreateHost />
+          </AlienCharacterCreateProvider>
         </UserProvider>
       </body>
     </html>

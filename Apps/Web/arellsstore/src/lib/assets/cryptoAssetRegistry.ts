@@ -41,14 +41,21 @@ export type CryptoAssetConfig = {
 
 const COINGECKO_PRO = 'https://pro-api.coingecko.com/api/v3';
 
-// BTC has no page, but existing Vavity investments still need its price and history.
-const BITCOIN_MARKET = {
-  id: 'bitcoin',
-  coingeckoId: 'bitcoin',
-  s3VapaKey: 'vavity/bitcoinVAPA.json',
-} as const;
-
 export const CRYPTO_ASSETS: readonly CryptoAssetConfig[] = [
+  {
+    id: 'bitcoin',
+    href: '/bitcoin',
+    label: 'Bitcoin',
+    ticker: 'BTC',
+    displayName: 'Bitcoin',
+    theme: 'bitcoin',
+    cssModifier: 'bitcoin',
+    coingeckoId: 'bitcoin',
+    s3VapaKey: 'vavity/bitcoinVAPA.json',
+    metaTitle: 'Bitcoin never dies',
+    faviconPath: '/images/favicons/BtcBadge.svg',
+    ogBannerPath: '/api/public/stock-metaposter?file=metaposter',
+  },
   {
     id: 'ethereum',
     href: '/ethereum',
@@ -195,7 +202,7 @@ export type CryptoAssetId = (typeof CRYPTO_ASSETS)[number]['id'];
 
 export const SUPPORTED_CRYPTO_ASSET_IDS: CryptoAssetId[] = CRYPTO_ASSETS.map((a) => a.id);
 
-/** Home `/` table: overflow assets load on "Show more assets". */
+/** Home `/` table: first paint through Tron (TRX); overflow assets load on "Show more assets". */
 export const HOME_INITIAL_ASSET_COUNT = 6;
 export const HOME_LOAD_MORE_BATCH = 6;
 
@@ -211,10 +218,8 @@ export const CRYPTO_ASSET_BY_ID: Record<CryptoAssetId, CryptoAssetConfig> = Obje
   CRYPTO_ASSETS.map((a) => [a.id, a])
 ) as Record<CryptoAssetId, CryptoAssetConfig>;
 
-const CRYPTO_MARKETS = [BITCOIN_MARKET, ...CRYPTO_ASSETS];
-
 export const CRYPTO_VAPA_KEYS: Record<string, string> = Object.fromEntries(
-  CRYPTO_MARKETS.map((a) => [a.id, a.s3VapaKey])
+  CRYPTO_ASSETS.map((a) => [a.id, a.s3VapaKey])
 );
 
 export function getCryptoAssetMeta(id: string): Pick<CryptoAssetConfig, 'href' | 'label'> | null {
@@ -224,7 +229,7 @@ export function getCryptoAssetMeta(id: string): Pick<CryptoAssetConfig, 'href' |
 }
 
 export function getVapaRefreshConfigs(): VapaAssetConfig[] {
-  return CRYPTO_MARKETS.map((a) => ({
+  return CRYPTO_ASSETS.map((a) => ({
     id: a.id,
     ...(a.coingeckoId !== a.id ? { coingeckoId: a.coingeckoId } : {}),
     s3Key: a.s3VapaKey,
@@ -235,7 +240,7 @@ export function getVapaRefreshConfigs(): VapaAssetConfig[] {
 
 export function getAssetSpotPriceEntries(): Record<string, { path: string; responseKey: string }> {
   return Object.fromEntries(
-    CRYPTO_MARKETS.map((a) => [
+    CRYPTO_ASSETS.map((a) => [
       a.id,
       {
         path: `/api/assets/crypto/${a.id}/${a.id}Price`,

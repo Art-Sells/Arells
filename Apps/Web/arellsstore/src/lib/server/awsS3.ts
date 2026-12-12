@@ -1,13 +1,7 @@
-import S3 from 'aws-sdk/clients/s3';
+import AWS from 'aws-sdk';
 import { s3BucketNameOrThrow } from './s3Bucket';
 
-let s3Singleton: S3 | null = null;
-
-export function isMissingS3Object(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const { code, statusCode } = error as { code?: string; statusCode?: number };
-  return code === 'NoSuchKey' || code === 'NotFound' || statusCode === 404;
-}
+let s3Singleton: AWS.S3 | null = null;
 
 /**
  * S3 for server / API routes. Reads WS_* (or standard AWS_* fallbacks).
@@ -16,7 +10,7 @@ export function isMissingS3Object(error: unknown): boolean {
  * Alien-generate worker Lambda: always use the execution role. Static WS_ or AWS_ access
  * keys in that function's env override the role; dead keys leave jobs stuck at 1% forever.
  */
-export function getServerS3(): S3 {
+export function getServerS3(): AWS.S3 {
   if (s3Singleton) return s3Singleton;
   const region =
     process.env.WS_REGION?.trim() ||
@@ -32,13 +26,13 @@ export function getServerS3(): S3 {
   const preferIamRole =
     process.env.ARELLS_S3_USE_IAM_ROLE?.trim() === '1' || /alien-generate/i.test(functionName);
 
-  const config: S3.ClientConfiguration = { region };
+  const config: AWS.S3.ClientConfiguration = { region };
   if (!preferIamRole && accessKeyId && secretAccessKey) {
     config.accessKeyId = accessKeyId;
     config.secretAccessKey = secretAccessKey;
   }
 
-  s3Singleton = new S3(config);
+  s3Singleton = new AWS.S3(config);
   return s3Singleton;
 }
 

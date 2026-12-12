@@ -1,10 +1,20 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Pack Bitcoin alien compose JPEGs into API Lambdas (Amplify otherwise ENOENT on /tmp/app/public/...).
+  experimental: {
+    outputFileTracingIncludes: {
+      '/api/user/alien-compose': ['./src/server-data/alien-compose/**/*'],
+      '/api/user/alien-generate': ['./src/server-data/alien-compose/**/*'],
+      '/api/user/alien-videos': ['./src/server-data/alien-compose/**/*'],
+    },
+  },
   async redirects() {
     return [
       { source: '/analytics-internal', destination: '/metrics', permanent: true },
-      { source: '/my-portfolio', destination: '/my-account', permanent: true },
-      { source: '/earn-money-weekly', destination: '/my-account', permanent: true },
+      { source: '/my-portfolio', destination: '/my-investments', permanent: true },
+      { source: '/earn-money-weekly', destination: '/my-investments', permanent: true },
+      { source: '/thebitcoinalienrace', destination: '/bitcoin', permanent: true },
+      { source: '/thebitcoinalienrace/:date', destination: '/bitcoin', permanent: true },
     ];
   },
   async headers() {
@@ -104,6 +114,10 @@ const nextConfig = {
       if (stripeWebhookSecret) {
         defs['process.env.STRIPE_WEBHOOK_SECRET'] = JSON.stringify(stripeWebhookSecret);
       }
+      const stripePriceCg = process.env.STRIPE_PRICE_CHARACTER_GENERATION?.trim();
+      if (stripePriceCg) {
+        defs['process.env.STRIPE_PRICE_CHARACTER_GENERATION'] = JSON.stringify(stripePriceCg);
+      }
 
       /*
        * Grok: do NOT DefinePlugin-replace process.env.GROK_API_KEY.
@@ -128,35 +142,39 @@ const nextConfig = {
       );
       if (grokApiKey) {
         defs['process.env.ARELLS_GROK_API_KEY_BUILD'] = JSON.stringify(grokApiKey);
+        console.log(
+          `[next.config] Grok build fallback set (len=${grokApiKey.length}, prefix=${grokApiKey.slice(0, 4)})`
+        );
+      } else {
+        console.warn(
+          '[next.config] GROK_API_KEY missing at build — runtime Amplify env must supply it'
+        );
+      }
+      const grokImageModel = process.env.GROK_IMAGE_MODEL?.trim();
+      if (grokImageModel) {
+        defs['process.env.GROK_IMAGE_MODEL'] = JSON.stringify(grokImageModel);
+      }
+      const grokVideoModel = process.env.GROK_VIDEO_MODEL?.trim();
+      if (grokVideoModel) {
+        defs['process.env.GROK_VIDEO_MODEL'] = JSON.stringify(grokVideoModel);
+      }
+      const grokVideoResolution = process.env.GROK_VIDEO_RESOLUTION?.trim();
+      if (grokVideoResolution) {
+        defs['process.env.GROK_VIDEO_RESOLUTION'] = JSON.stringify(grokVideoResolution);
       }
 
-      const agentConfig = Object.fromEntries([
-        'INVESTMENT_CONNECTIONS_ORIGIN',
-        'INVESTMENT_CONNECTIONS_ENCRYPTION_KEY',
-        'SNAPTRADE_CLIENT_ID',
-        'SNAPTRADE_CONSUMER_KEY',
-        'AGENT_FEED_JOB_SECRET',
-        'AGENT_FEED_GROK_API_KEY',
-        'AGENT_FEED_GROK_MODEL',
-        'AGENT_FEED_CADENCE_MINUTES',
-        'AGENT_FEED_MAX_DAILY_CALLS',
-        'AGENT_FEED_POSTS_PER_RUN',
-        'AGENT_FEED_MAX_REPLIES',
-        'AGENT_FEED_PROFILE_POOL',
-        'AGENT_FEED_SNAPSHOTS_PER_RUN',
-        'AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN',
-        'AGENT_FEED_SNAPSHOT_MAX_AGE_HOURS',
-        'PUBLIC_PORTFOLIO_FEED_CADENCE_MINUTES',
-        'PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS',
-        'PUBLIC_PORTFOLIO_FEED_POSTS_PER_RUN',
-        'PUBLIC_PORTFOLIO_FEED_POST_SPACING_SECONDS',
-        'PUBLIC_PORTFOLIO_FEED_SNAPSHOTS_PER_RUN',
-      ].flatMap((key) => {
-        const value = process.env[key]?.trim();
-        return value ? [[key, value]] : [];
-      }));
-      if (Object.keys(agentConfig).length) {
-        defs['process.env.ARELLS_AGENTS_BUILD_CONFIG'] = JSON.stringify(JSON.stringify(agentConfig));
+      /* Non-secret Lambda name — must be inlined; Amplify often drops custom runtime env. */
+      const alienGenerateWorker =
+        process.env.ALIEN_GENERATE_WORKER_FUNCTION_NAME?.trim();
+      if (alienGenerateWorker) {
+        defs['process.env.ALIEN_GENERATE_WORKER_FUNCTION_NAME'] =
+          JSON.stringify(alienGenerateWorker);
+      }
+      const alienGenerateAllowClient =
+        process.env.ALIEN_GENERATE_ALLOW_CLIENT?.trim();
+      if (alienGenerateAllowClient) {
+        defs['process.env.ALIEN_GENERATE_ALLOW_CLIENT'] =
+          JSON.stringify(alienGenerateAllowClient);
       }
 
       if (Object.keys(defs).length > 0) {

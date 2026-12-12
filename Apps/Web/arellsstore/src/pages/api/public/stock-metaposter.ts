@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { METAPOSTER_CACHE_CONTROL } from '../../../lib/assets/assetSharePath';
-import { getServerS3, isMissingS3Object } from '../../../lib/server/awsS3';
+import { isMissingS3Object } from '../../../lib/server/alienPhoto';
+import { getServerS3 } from '../../../lib/server/awsS3';
 import { s3BucketNameOrThrow } from '../../../lib/server/s3Bucket';
 
 const STOCK_KEYS = {
