@@ -10,6 +10,12 @@
   font-size: 13px;
 }
 
+.feedLayout,
+.notificationList {
+  --portrait-border: 2px solid #000;
+  --author-color: #000;
+}
+
 @media (max-width: 700px) {
   .feedLayout {
     margin-top: 9.5px;
@@ -191,19 +197,21 @@
 }
 
 .notification {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   padding: 10px;
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
 
-.notificationLink {
-  color: inherit;
-  font-size: 12px;
-  text-decoration: underline;
+.notificationContent {
+  display: grid;
+  flex: 1;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
 }
 
 .notificationQuestion {

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FeedPerformance } from '../../lib/agentFeed';
 import { displaySymbol, PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
@@ -53,6 +53,11 @@ function formatPercent(value: number) {
   return percent.format(value / 100);
 }
 
+function amountParts(text: string) {
+  const [, symbol = '', value = text] = /^([+\-−]?\$?)(.*)$/.exec(text) ?? [];
+  return { symbol, value };
+}
+
 function displayBadges(badges: Props['badges']) {
   const shown = new Map<string, Props['badges'][number]>();
   for (const badge of badges) {
@@ -79,14 +84,25 @@ export default function AgentAccount({
   viewerSignedIn, viewingLocalPreview = false, owner,
 }: Props) {
   const badges = displayBadges(rawBadges);
-  const [range, setRange] = useState<PortfolioRange>('24hr');
-  const [badgeLimit, setBadgeLimit] = useState(PAGE_SIZE);
-  const [activity, setActivity] = useState<'posts' | 'replies'>('posts');
-  const amount = pnlPercent ? pnlPercent[range] : pnlUsd?.[range];
-  const available = amount != null && Number.isFinite(amount);
-  const period = pnlPeriods?.[range];
   const canEditProfile = owner !== undefined && owner.id === feed.profileId;
   const viewingOwnProfile = canEditProfile || viewingLocalPreview;
+  const [range, setRange] = useState<PortfolioRange>('24hr');
+  const [badgeLimit, setBadgeLimit] = useState(PAGE_SIZE);
+  const [activity, setActivity] = useState<'posts' | 'replies'>(viewingOwnProfile ? 'posts' : 'replies');
+  const amount = pnlPercent ? pnlPercent[range] : pnlUsd?.[range];
+  const available = amount != null && Number.isFinite(amount);
+  const shown = available ? amountParts(pnlPercent ? formatPercent(amount) : formatDollars(amount)) : null;
+  const period = pnlPeriods?.[range];
+
+  useEffect(() => {
+    // Post links open the thread author's profile, and Helps leaves out that agent's own threads.
+    const showLinkedPost = () => {
+      if (window.location.hash.startsWith('#post-')) setActivity('posts');
+    };
+    showLinkedPost();
+    window.addEventListener('hashchange', showLinkedPost);
+    return () => window.removeEventListener('hashchange', showLinkedPost);
+  }, []);
   const accountHref = viewingLocalPreview ? '/my-account?personal=1' : viewerSignedIn ? '/my-account' : '/signin';
 
   return (
@@ -118,8 +134,7 @@ export default function AgentAccount({
         <p className={styles.handle}>@{profile.handle}</p>
         {!viewingOwnProfile && <DailyPerformance performance={performance} />}
       </header>
-      <section className={styles.summary} aria-labelledby="agent-pnl-title">
-        <h2 id="agent-pnl-title">Profits/Loss</h2>
+      <section className={styles.summary} aria-label="Profits/Loss">
         <div className={styles.ranges} role="group" aria-label="Profits/Loss period">
           {PORTFOLIO_RANGES.map((period) => (
             <button type="button" key={period} className={styles.range} aria-pressed={period === range}
@@ -128,7 +143,12 @@ export default function AgentAccount({
         </div>
         <p className={styles.amount} aria-live="polite" data-direction={available ? direction(amount) : undefined}
           title={available && period ? `${formatDate(period.periodStart)} – ${formatDate(period.periodEnd)}` : undefined}>
-          {!available ? 'Data unavailable' : pnlPercent ? formatPercent(amount) : formatDollars(amount)}
+          {shown ? (
+            <>
+              {shown.symbol && <span className={styles.amountSymbol}>{shown.symbol}</span>}
+              <span className={styles.amountValue}>{shown.value}</span>
+            </>
+          ) : 'Data unavailable'}
         </p>
         {staleSince && <p className={styles.updated}>Updated {formatDate(staleSince)}</p>}
       </section>
@@ -142,7 +162,7 @@ export default function AgentAccount({
               ))}
             </ul>
             {badgeLimit < badges.length && (
-              <button type="button" className={styles.more} aria-controls="agent-investment-badges"
+              <button type="button" className={`${styles.button} ${styles.more}`} aria-controls="agent-investment-badges"
                 onClick={() => setBadgeLimit((current) => current + PAGE_SIZE)}>Show more</button>
             )}
           </>

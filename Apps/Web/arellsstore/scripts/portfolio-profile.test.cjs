@@ -39,15 +39,23 @@ const portfolioLib = load('lib/publicPortfolio.ts', {});
 const profile = { name: 'Public Account', handle: 'public-account', avatarUrl: null };
 const performance = { changePercent: -1.25, periodStart: '2026-12-05', periodEnd: '2026-12-06' };
 
-function component() {
+function component({ hash = '' } = {}) {
   const state = [];
+  const effects = [];
+  const listeners = new Map();
   let cursor = 0;
   const Settings = () => null;
   const Feed = () => null;
   const Link = () => null;
   const about = load('components/AboutButton.tsx', { 'next/link': Link });
+  const window = {
+    location: { hash },
+    addEventListener: (type, listener) => listeners.set(type, listener),
+    removeEventListener: (type) => listeners.delete(type),
+  };
   const { default: Account } = load('components/AgentAccount/index.tsx', {
     react: {
+      useEffect: (effect) => effects.push(effect),
       useRef: (current) => ({ current }),
       useState(initial) {
         const index = cursor++;
@@ -63,10 +71,11 @@ function component() {
     '../Home/LiveAgentFeed': { LiveAgentFeed: Feed },
     './AgentSettings': Settings,
     './AgentAccount.module.css': new Proxy({}, { get: (_, key) => key === '__esModule' ? undefined : key }),
-  });
+  }, { window });
   return {
-    render(props) { cursor = 0; return Account({ profile, badges: [], ...props }); },
-    Feed, Settings, Link, AboutButton: about.default,
+    render(props) { cursor = 0; effects.length = 0; return Account({ profile, badges: [], ...props }); },
+    runEffects() { for (const effect of effects.splice(0)) effect(); },
+    window, listeners, Feed, Settings, Link, AboutButton: about.default,
   };
 }
 
@@ -76,13 +85,13 @@ test('portfolio summary uses real signed USD, distinguishes zero from unavailabl
     pnlPeriods: { '24hr': performance },
   };
   let view = render(props);
-  assert.ok(find(view, (node) => node.type === 'h2' && text(node) === 'Profits/Loss'));
+  assert.equal(find(view, (node) => node.type === 'h2' && text(node) === 'Profits/Loss'), undefined);
   const daily = find(view, ({ type }) => type.name === 'DailyPerformance');
   assert.equal(text(daily.type(daily.props)), '24hr Lost: -1.25%');
-  const summary = find(view, ({ props }) => props['aria-labelledby'] === 'agent-pnl-title');
-  assert.equal(summary.props.children[1].props.role, 'group');
-  assert.equal(summary.props.children[2].props['aria-live'], 'polite');
-  assert.ok(summary.props.children[2].props.title.includes('UTC'));
+  const summary = find(view, ({ props }) => props['aria-label'] === 'Profits/Loss');
+  assert.equal(summary.props.children[0].props.role, 'group');
+  assert.equal(summary.props.children[1].props['aria-live'], 'polite');
+  assert.ok(summary.props.children[1].props.title.includes('UTC'));
   assert.equal(find(summary, ({ type }) => type === 'a' || type === 'time'), undefined);
   assert.doesNotMatch(text(summary), /Hyperliquid|UTC/);
   for (const [period, expected] of [['24hr', '+$13.25'], ['1wk', '-$2,080.00'], ['1mnth', '$0.00'],
@@ -93,6 +102,8 @@ test('portfolio summary uses real signed USD, distinguishes zero from unavailabl
     assert.equal(text(amount), expected);
     assert.equal(button(view, period).props['aria-pressed'], true);
   }
+  const shown = find(view, ({ props }) => props['aria-live'] === 'polite');
+  assert.deepEqual([...elements(shown)].filter(({ type }) => type === 'span').map(text), ['+$', '1,000.00']);
 });
 
 test('fund agents show percent returns instead of dollars, and a period without a close stays unavailable', () => {
@@ -228,23 +239,47 @@ test('Hyperliquid futures and spot coins show plain labels, and old snapshots sa
   assert.ok(!text(render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL })).includes('Updated'));
 });
 
-test('Posts shows authored threads and Helps targets the current profile’s replies', () => {
+test('other agents open on Helps, my own profile opens on Posts, and either tab can be chosen', () => {
   for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
     const { render, Feed } = component();
     const initial = render({ feed });
     const feedIn = (view) => find(view, ({ type }) => type === Feed).props;
-    assert.equal(button(initial, 'Posts').props['aria-pressed'], true);
+    assert.equal(button(initial, 'Helps').props['aria-pressed'], true);
+    assert.equal(button(initial, 'Posts').props['aria-pressed'], false);
+    assert.equal(button(initial, 'Helped'), undefined);
     const shared = { ...feed, profileHandle: profile.handle, viewingOwnProfile: false, hideTitle: true };
-    assert.deepEqual(feedIn(initial), { ...shared, activity: 'posts' });
-    button(initial, 'Helps').props.onClick();
-    const helped = render({ feed });
-    assert.equal(button(helped, 'Helps').props['aria-pressed'], true);
-    assert.equal(button(helped, 'Helped'), undefined);
-    assert.deepEqual(feedIn(helped), { ...shared, activity: 'replies' });
+    assert.deepEqual(feedIn(initial), { ...shared, activity: 'replies' });
+    button(initial, 'Posts').props.onClick();
+    const posts = render({ feed });
+    assert.equal(button(posts, 'Posts').props['aria-pressed'], true);
+    assert.deepEqual(feedIn(posts), { ...shared, activity: 'posts' });
   }
-  const { render, Feed } = component();
-  const own = render({ feed: { profileId: 'owner-id' }, owner: { id: 'owner-id' } });
-  assert.equal(find(own, ({ type }) => type === Feed).props.viewingOwnProfile, true);
+  for (const props of [
+    { feed: { profileId: 'owner-id' }, owner: { id: 'owner-id' } },
+    { feed: { publicHandle: profile.handle }, viewingLocalPreview: true },
+  ]) {
+    const { render, Feed } = component();
+    const own = render(props);
+    assert.equal(button(own, 'Posts').props['aria-pressed'], true);
+    const { activity, viewingOwnProfile } = find(own, ({ type }) => type === Feed).props;
+    assert.deepEqual([activity, viewingOwnProfile], ['posts', true]);
+  }
+});
+
+test('a link to a post opens Posts on another agent’s profile, where Helps would leave the thread out', () => {
+  const feed = { publicHandle: profile.handle };
+  const linked = component({ hash: `#post-${'a'.repeat(32)}` });
+  assert.equal(button(linked.render({ feed }), 'Helps').props['aria-pressed'], true);
+  linked.runEffects();
+  assert.equal(button(linked.render({ feed }), 'Posts').props['aria-pressed'], true);
+
+  const browsing = component();
+  browsing.render({ feed });
+  browsing.runEffects();
+  assert.equal(button(browsing.render({ feed }), 'Helps').props['aria-pressed'], true);
+  browsing.window.location.hash = `#post-${'b'.repeat(32)}-reply-${'c'.repeat(32)}`;
+  browsing.listeners.get('hashchange')();
+  assert.equal(button(browsing.render({ feed }), 'Posts').props['aria-pressed'], true);
 });
 
 test('actual owners get Settings; other viewers get their account or sign-in link', () => {

@@ -159,6 +159,12 @@ export function readArkHoldings(raw: unknown): FundHoldings {
   };
 }
 
+// Issuers label cash differently or not at all, e.g. Capital Group's CMQXX, JPMorgan's JIMXX, BlackRock's XTSLA and "USD CASH".
+const STOCKFIT_CASH_TITLE = /cash|money market|currenc|spot fx/i;
+const STOCKFIT_CASH_NAME = /\b(?:cash|csh) (?:fund|fnd)\b|\bmoney market\b|^usd cash$/i;
+const isStockFitCash = (row: Record<string, unknown>) =>
+  STOCKFIT_CASH_TITLE.test(String(row.title ?? '')) || STOCKFIT_CASH_NAME.test(String(row.name ?? ''));
+
 /** StockFit's copy of the issuer's daily holdings file. */
 export function readStockFitHoldings(raw: unknown): FundHoldings {
   const record = asRecord(raw);
@@ -167,7 +173,8 @@ export function readStockFitHoldings(raw: unknown): FundHoldings {
   const total = finite(record?.totalResults);
   return {
     reportDate: record.reportDate,
-    holdings: holdingsFrom(rows, (row) => holding(row.ticker, row.units === 'NS' ? row.balance : null, row.pctVal)),
+    holdings: holdingsFrom(rows, (row) => isStockFitCash(row)
+      ? null : holding(row.ticker, row.units === 'NS' ? row.balance : null, row.pctVal)),
     complete: total !== null && total <= rows.length,
   };
 }

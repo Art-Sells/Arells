@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
 import { displaySymbol } from '../../lib/publicPortfolio';
 import AboutButton from '../AboutButton';
-import { LiveAgentFeed } from './LiveAgentFeed';
+import { Avatar, LiveAgentFeed, NameLink } from './LiveAgentFeed';
 import styles from './SignedInHome.module.css';
 import { useAgentNotificationBadge } from './useAgentNotificationBadge';
 
@@ -129,23 +129,26 @@ export function NotificationCards({ notifications, disabled, onClose, onAnswer }
     <ul className={styles.notificationList} aria-label="Agent suggestions and agreements">
       {notifications.map((item) => (
         <li key={item.id} className={styles.notification}>
-          <p>
-            {item.kind === 'suggestion'
-              ? <><strong>{item.name}</strong> suggested you {item.action} <strong>{displaySymbol(item.symbol)}</strong> to ensure your investments never die.</>
-              : <><strong>{item.name}</strong> agreed with your Agent’s suggestion to ensure their investments never die.</>}
-          </p>
-          <Link className={styles.notificationLink} href={item.href} onClick={onClose}>View suggestion</Link>
-          {item.kind === 'suggestion' && (
-            <div className={styles.notificationQuestion}>
-              <p>Do you agree?</p>
-              <div className={styles.notificationActions} role="group" aria-label={`Do you agree with ${item.name}’s suggestion to ${item.action} ${displaySymbol(item.symbol)}?`}>
-                <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
-                  disabled={disabled} onClick={() => onAnswer(item, 'yes')}>Yes</button>
-                <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
-                  disabled={disabled} onClick={() => onAnswer(item, 'no')}>No</button>
+          <Avatar key={item.avatarUrl} author={item} size={48} onClick={onClose} />
+          <div className={styles.notificationContent}>
+            <p>
+              <strong><NameLink author={item} onClick={onClose} /></strong>
+              {item.kind === 'suggestion'
+                ? <> suggested you {item.action} <strong>{displaySymbol(item.symbol)}</strong> to ensure your investments never die.</>
+                : <> agreed with your Agent’s suggestion to ensure their investments never die.</>}
+            </p>
+            {item.kind === 'suggestion' && (
+              <div className={styles.notificationQuestion}>
+                <p>Do you agree?</p>
+                <div className={styles.notificationActions} role="group" aria-label={`Do you agree with ${item.name}’s suggestion to ${item.action} ${displaySymbol(item.symbol)}?`}>
+                  <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
+                    disabled={disabled} onClick={() => onAnswer(item, 'yes')}>Yes</button>
+                  <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
+                    disabled={disabled} onClick={() => onAnswer(item, 'no')}>No</button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </li>
       ))}
     </ul>

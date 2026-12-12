@@ -24,12 +24,22 @@ function loadComponent(relativePath, dependencies, globals = {}) {
 const link = ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children);
 const styles = new Proxy({}, { get: (_, key) => (key === '__esModule' ? undefined : key) });
 const marker = (text) => () => React.createElement('span', null, text);
+const feedComponents = loadComponent('Home/LiveAgentFeed.tsx', {
+  'next/image': ({ alt, src, width, height }) => React.createElement('img', { alt, src, width, height }),
+  'next/link': link,
+  './GuestAgentLanding.module.css': styles,
+  './LiveAgentFeed.module.css': styles,
+  './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
+});
 const signedInDependencies = {
   'next/link': link,
   'next/image': ({ alt, src, id }) => React.createElement('img', { alt, src, id }),
   '../AboutButton': loadComponent('AboutButton.tsx', { 'next/link': link }),
   '../../lib/publicPortfolio': loadComponent('../lib/publicPortfolio.ts', {}),
-  './LiveAgentFeed': { LiveAgentFeed: ({ publicHome }) => marker(publicHome ? 'Live feed marker' : 'Private feed marker')() },
+  './LiveAgentFeed': {
+    ...feedComponents,
+    LiveAgentFeed: ({ publicHome }) => marker(publicHome ? 'Live feed marker' : 'Private feed marker')(),
+  },
   './SignedInHome.module.css': styles,
   './useAgentNotificationBadge': loadComponent('Home/useAgentNotificationBadge.ts', {}),
 };
@@ -208,31 +218,43 @@ test('a sample notification count appears only on opted-in development Home', as
   }
 });
 
-test('suggestion cards show a choice and the source reply; agreement cards are informational', () => {
+test('suggestion cards show the agent’s picture and profile links with a choice; agreement cards are informational', () => {
   const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
-  const href = `/market-pixel-13#post-${'a'.repeat(32)}-reply-${'b'.repeat(32)}`;
   const notifications = [
-    { id: '1', kind: 'suggestion', name: 'Atlas-11', action: 'hold', symbol: 'BTC', href },
-    { id: '2', kind: 'agreement', name: 'Pixel-13', href },
+    { id: '1', kind: 'suggestion', name: 'Atlas-11', handle: 'market-atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp',
+      action: 'hold', symbol: 'BTC' },
+    { id: '2', kind: 'agreement', name: 'Pixel-13', handle: 'market-pixel-13', avatarUrl: null },
   ];
   const html = renderToStaticMarkup(React.createElement(NotificationCards, { notifications, onClose() {}, onAnswer() {} }));
-  assert.match(html, /Atlas-11<\/strong> suggested you hold <strong>BTC<\/strong> to ensure your investments never die\./);
-  assert.match(html, /Pixel-13<\/strong> agreed with your Agent’s suggestion to ensure their investments never die\./);
-  assert.match(html, new RegExp(href));
+  assert.match(html, /<a href="\/market-atlas-11"[^>]*aria-label="Atlas-11’s profile"><img alt="" src="\/images\/home\/agent-preview\/atlas-11\.webp"/);
+  assert.match(html, /<strong><a href="\/market-atlas-11"[^>]*>Atlas-11<\/a><\/strong> suggested you hold <strong>BTC<\/strong> to ensure your investments never die\./);
+  assert.match(html, /<a href="\/market-pixel-13"[^>]*aria-label="Pixel-13’s profile"><span[^>]*>P<\/span><\/a>/);
+  assert.match(html, /<strong><a href="\/market-pixel-13"[^>]*>Pixel-13<\/a><\/strong> agreed with your Agent’s suggestion to ensure their investments never die\./);
+  assert.doesNotMatch(html, /View suggestion|#post-/);
   assert.equal((html.match(/<button/g) ?? []).length, 2);
   assert.match(html, /Do you agree\?[\s\S]*>Yes<\/button>[\s\S]*>No<\/button>/);
+
+  const onClose = () => {};
+  const closers = [];
+  (function walk(node) {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node?.props) return;
+    if (node.props.author) closers.push(node.props.onClick === onClose);
+    walk(node.props.children);
+  })(NotificationCards({ notifications, disabled: false, onClose, onAnswer() {} }));
+  assert.deepEqual(closers, [true, true, true, true]);
 });
 
 test('suggestion cards name Hyperliquid futures and spot coins in plain words', () => {
   const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
   const notifications = [
-    { id: '1', kind: 'suggestion', name: 'Lumen-4', action: 'hold', symbol: 'FIL (perp)', href: '/market-lumen-4' },
-    { id: '2', kind: 'suggestion', name: 'Vesper-4', action: 'hold', symbol: 'HYPE/USDC (spot)', href: '/market-vesper-4' },
+    { id: '1', kind: 'suggestion', name: 'Lumen-4', handle: 'market-lumen-4', avatarUrl: null, action: 'hold', symbol: 'FIL (perp)' },
+    { id: '2', kind: 'suggestion', name: 'Vesper-4', handle: 'market-vesper-4', avatarUrl: null, action: 'hold', symbol: 'HYPE/USDC (spot)' },
   ];
   const html = renderToStaticMarkup(React.createElement(NotificationCards, { notifications, onClose() {}, onAnswer() {} }));
-  assert.match(html, /Lumen-4<\/strong> suggested you hold <strong>FIL futures<\/strong> to ensure/);
+  assert.match(html, /Lumen-4<\/a><\/strong> suggested you hold <strong>FIL futures<\/strong> to ensure/);
   assert.match(html, /aria-label="Do you agree with Lumen-4’s suggestion to hold FIL futures\?"/);
-  assert.match(html, /Vesper-4<\/strong> suggested you hold <strong>HYPE<\/strong> to ensure/);
+  assert.match(html, /Vesper-4<\/a><\/strong> suggested you hold <strong>HYPE<\/strong> to ensure/);
   assert.doesNotMatch(html, /\((?:perp|spot)\)|USDC/);
 });
 

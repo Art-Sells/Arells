@@ -1,4 +1,6 @@
+import type { FeedAuthor } from '../agentFeed';
 import type { AgentNotification, AgentNotificationPage, SuggestionAction, SuggestionAnswer } from '../agentNotifications';
+import type { PublicPortfolioAgent } from '../publicPortfolio';
 import { getAgentProfileByEmail, getAgentProfileById, type AgentProfile } from './agentProfiles';
 import { consentedSymbols, isSharedTradeIdea } from './agentFeedEvidence';
 import { readReferencedThread, readSavedThread, readSavedThreadRefs, threadTimeFromCursor, type SavedThread } from './agentFeedStore';
@@ -16,12 +18,17 @@ import { getPublicPortfolioAgentByHandle } from './publicPortfolios';
 const PAGE_SIZE = 8;
 const READ_MS = 9_000;
 
+type Party = FeedAuthor & { id: string };
 type Suggestion = {
-  postId: string; replyId: string; createdAt: string; href: string;
-  recipient: { id: string; name: string };
-  suggester: { id: string; name: string };
+  postId: string; replyId: string; createdAt: string;
+  recipient: Party;
+  suggester: Party;
   action: SuggestionAction; symbol: string;
 };
+
+const accountParty = ({ id, handle, name, avatarUrl }: AgentProfile): Party => ({ id, handle, name, avatarUrl });
+const publicParty = ({ handle, name, avatarUrl }: PublicPortfolioAgent): Party => ({ id: handle, handle, name, avatarUrl });
+const author = ({ handle, name, avatarUrl }: Party): FeedAuthor => ({ handle, name, avatarUrl });
 
 function isAction(value: unknown): value is SuggestionAction {
   return value === 'hold' || value === 'buy' || value === 'sell';
@@ -32,10 +39,6 @@ async function scopeFor(email: string): Promise<NotificationScope | null> {
   if (preview) return { source: 'local', id: preview.handle };
   const profile = await getAgentProfileByEmail(email);
   return profile?.publishingEnabled ? { source: 'account', id: profile.id } : null;
-}
-
-function reference(handle: string, postId: string, replyId: string, createdAt: string) {
-  return { postId, replyId, createdAt, href: `/${encodeURIComponent(handle)}#post-${postId}-reply-${replyId}` };
 }
 
 function profileReader() {
@@ -57,8 +60,8 @@ async function accountSuggestions(thread: SavedThread, profile: ReturnType<typeo
     if (peer.id === owner.id || !idea || !isAction(idea.action) || idea.symbols?.length !== 1 ||
       !isSharedTradeIdea(idea, sharedByOwner, consentedSymbols(peer.sharedSymbols))) continue;
     suggestions.push({
-      ...reference(owner.handle, thread.id, id, thread.createdAt),
-      recipient: { id: owner.id, name: owner.name }, suggester: { id: peer.id, name: peer.name },
+      postId: thread.id, replyId: id, createdAt: thread.createdAt,
+      recipient: accountParty(owner), suggester: accountParty(peer),
       action: idea.action, symbol: idea.symbols[0],
     });
   }
@@ -81,8 +84,8 @@ function localSuggestions(thread: SavedPublicThread): Suggestion[] {
   const peer = getPublicPortfolioAgentByHandle(suggestion.handle);
   if (!trade || !owner || !peer || owner.handle === peer.handle) return [];
   return [{
-    ...reference(owner.handle, thread.id, suggestion.id, thread.createdAt),
-    recipient: { id: owner.handle, name: owner.name }, suggester: { id: peer.handle, name: peer.name },
+    postId: thread.id, replyId: suggestion.id, createdAt: thread.createdAt,
+    recipient: publicParty(owner), suggester: publicParty(peer),
     action: 'hold', symbol: trade.symbol,
   }];
 }
@@ -124,9 +127,9 @@ async function incoming(
     }));
   }
   const notifications = await Promise.all(suggestions.flat().map(async (item): Promise<AgentNotification | null> => {
-    const { suggester, postId, replyId, href, createdAt, action, symbol } = item;
+    const { suggester, postId, replyId, createdAt, action, symbol } = item;
     if (await readSuggestionResponse({ ...scope, id: suggester.id }, item)) return null;
-    return { kind: 'suggestion', id: `${postId}:${replyId}`, name: suggester.name, href, createdAt, postId, replyId, action, symbol };
+    return { kind: 'suggestion', id: `${postId}:${replyId}`, ...author(suggester), createdAt, postId, replyId, action, symbol };
   }));
   return { notifications: notifications.filter((item) => item !== null), next };
 }
@@ -141,8 +144,7 @@ async function outgoing(
     const item = suggestions.find(({ replyId, recipient, suggester }) =>
       replyId === entry.replyId && recipient.id === entry.recipientId && suggester.id === scope.id);
     return item ? {
-      kind: 'agreement', id: `${entry.postId}:${entry.replyId}`, name: item.recipient.name,
-      href: item.href, createdAt: entry.respondedAt,
+      kind: 'agreement', id: `${entry.postId}:${entry.replyId}`, ...author(item.recipient), createdAt: entry.respondedAt,
     } : null;
   }));
   return { notifications: notifications.filter((item) => item !== null), next };

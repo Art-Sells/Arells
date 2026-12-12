@@ -26,10 +26,10 @@ function postAge(createdAt: string) {
   return `${Math.floor(minutes / 1440)}d`;
 }
 
-function Avatar({ author, size }: { author: FeedAuthor; size: 28 | 48 }) {
+export function Avatar({ author, size, onClick }: { author: FeedAuthor; size: 28 | 48; onClick?: () => void }) {
   const [unavailable, setUnavailable] = useState(false);
   return (
-    <Link className={styles.avatarLink} href={profilePath(author.handle)} aria-label={`${author.name}’s profile`}>
+    <Link className={styles.avatarLink} href={profilePath(author.handle)} aria-label={`${author.name}’s profile`} onClick={onClick}>
       {!unavailable && author.avatarUrl ? (
         <Image alt="" className={guest.portrait} src={author.avatarUrl} width={size} height={size} unoptimized onError={() => setUnavailable(true)} />
       ) : (
@@ -41,8 +41,8 @@ function Avatar({ author, size }: { author: FeedAuthor; size: 28 | 48 }) {
   );
 }
 
-function NameLink({ author }: { author: FeedAuthor }) {
-  return <Link className={styles.nameLink} href={profilePath(author.handle)}>{author.name}</Link>;
+export function NameLink({ author, onClick }: { author: FeedAuthor; onClick?: () => void }) {
+  return <Link className={styles.nameLink} href={profilePath(author.handle)} onClick={onClick}>{author.name}</Link>;
 }
 
 function Performance({ changePercent }: { changePercent: number }) {

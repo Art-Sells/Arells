@@ -1,5 +1,7 @@
 .profile {
   --account-accent: var(--myinv-accent-color, #ff5aa0);
+  /* Amber and teal accents need darkening to stay readable as small text. */
+  --account-accent-text: color-mix(in srgb, var(--account-accent) 55%, #000);
   --account-ink: #232322;
   --account-muted: #54504f;
   --account-line: color-mix(in srgb, var(--account-accent) 32%, transparent);
@@ -108,7 +110,7 @@
   width: 88px;
   height: 88px;
   box-sizing: border-box;
-  border: 1px solid var(--account-line);
+  border: 3px solid #000;
   border-radius: 50%;
   background: #fff;
   object-fit: cover;
@@ -154,17 +156,17 @@
   text-align: center;
 }
 
-.summary h2,
 .investments h2 {
   margin: 0;
   font-size: 15px;
 }
 
 .amount {
-  margin: 6px 0 9px;
-  font-size: 22px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  margin: 12px 0 0;
+  padding: 20px 12px;
+  border: 1px solid var(--account-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--account-accent) 20%, #fff);
   overflow-wrap: anywhere;
 }
 
@@ -173,8 +175,27 @@
   font-size: 15px;
 }
 
+.amountSymbol {
+  margin-right: 1px;
+  font-size: 19px;
+  font-weight: 800;
+  opacity: 0.4;
+  vertical-align: 2.7px;
+}
+
+.amountValue {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -2px;
+}
+
+@media (max-width: 750px) {
+  .amountSymbol { font-size: 14px; }
+  .amountValue { font-size: 25px; }
+}
+
 .updated {
-  margin: -4px 0 9px;
+  margin: 8px 0 0;
   color: var(--account-muted);
   font-size: 12px;
 }
@@ -184,46 +205,46 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 5px;
-}
-
-.range,
-.activityButton,
-.more {
-  min-height: 34px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--account-muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+  gap: 8px;
 }
 
 .range {
-  padding: 4px 8px;
-  border-radius: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--account-accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--account-accent);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.1;
+  cursor: pointer;
+  transition: transform 0.5s ease;
 }
 
-.range:hover,
+.range:active {
+  transform: translateY(-2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .range:hover {
+    transform: translateY(-2px);
+  }
+}
+
 .range[aria-pressed='true'] {
-  border-color: var(--account-line);
-  background: color-mix(in srgb, var(--account-accent) 9%, #fff);
-  color: var(--account-ink);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--account-accent) 25%, #fff);
+  color: var(--account-accent-text);
+  cursor: default;
+  transform: none;
 }
-
-.range[aria-pressed='true'],
-.activityButton[aria-pressed='true'] { font-weight: 700; }
 
 .investments .note {
   margin-top: 8px;
 }
 
 .more {
-  margin-top: 5px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  margin-top: 10px;
 }
 
 .badges {
@@ -239,20 +260,14 @@
 .badge {
   max-width: 100%;
   padding: 4px 8px;
-  border: 1px solid currentColor;
   border-radius: 999px;
-  background: #f3f1ef;
-  color: #575251;
+  background: color-mix(in srgb, var(--account-accent) 14%, #fff);
+  color: var(--account-accent-text);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
-
-.badge[data-tone='crypto'] { background: #fff5de; color: #825306; }
-.badge[data-tone='stock'] { background: #eef4ff; color: #234b8c; }
-.badge[data-tone='fund'] { background: #e9f8ef; color: #246145; }
-.badge[data-tone='derivative'] { background: #f3edfe; color: #594181; }
 
 .feed {
   width: 100%;
@@ -275,14 +290,25 @@
 }
 
 .activityButton {
+  min-height: 34px;
   padding: 6px 10px;
-  border-width: 0 0 2px;
+  border: 0 solid transparent;
+  border-bottom-width: 2px;
+  background: transparent;
+  color: var(--account-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-.activityButton:hover,
+.activityButton:hover {
+  color: var(--account-ink);
+}
+
 .activityButton[aria-pressed='true'] {
   border-color: var(--account-accent);
   color: var(--account-ink);
+  font-weight: 700;
 }
 
 .button,
@@ -328,7 +354,6 @@
 .linkButton:focus-visible,
 .close:focus-visible,
 .range:focus-visible,
-.more:focus-visible,
 .activityButton:focus-visible,
 .dialog input:focus-visible {
   outline: 2px solid var(--account-accent);

@@ -67,10 +67,6 @@
   text-decoration: none;
 }
 
-.nameLink:hover {
-  text-decoration: underline;
-}
-
 .postLink {
   display: block;
 }

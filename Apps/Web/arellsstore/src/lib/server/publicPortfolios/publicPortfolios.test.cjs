@@ -105,7 +105,7 @@ test('completed days use actual near-midnight marks and long ranges use only ade
   }
 });
 
-test('weekly lifetime samples still give three months, and a younger vault reports its whole history', () => {
+test('weekly or fortnightly lifetime samples still give three months, and a younger vault reports its whole history', () => {
   const lifetime = (times) => ({
     accountValueHistory: times.map((time) => [time, 1000]),
     pnlHistory: times.map((time, i) => [time, i * 5]),
@@ -117,6 +117,14 @@ test('weekly lifetime samples still give three months, and a younger vault repor
   const start = weekly.find((time) => Math.abs(time - (now - 90 * DAY)) <= 3.5 * DAY);
   assert.equal(quarter.pnlPeriods['3mnth'].periodStart, new Date(start).toISOString());
   assert.equal(quarter.pnlUsd['3mnth'], (weekly.length - 1 - weekly.indexOf(start)) * 5);
+
+  const fortnightly = Array.from({ length: 60 }, (_, i) => now - (59 - i) * 14 * DAY - 13 * DAY + 2 * HOUR);
+  fortnightly.push(now);
+  const older = normalize.readPortfolio([day, ['allTime', lifetime(fortnightly)]], now);
+  const nearest = now - 97 * DAY + 2 * HOUR;
+  assert.equal(older.pnlPeriods['3mnth'].periodStart, new Date(nearest).toISOString());
+  assert.equal(older.pnlUsd['3mnth'], (fortnightly.length - 1 - fortnightly.indexOf(nearest)) * 5);
+  assert.notEqual(older.pnlUsd['1yr'], null);
 
   const young = Array.from({ length: 21 }, (_, i) => now - (20 - i) * 7 * DAY);
   const parsed = normalize.readPortfolio([day, ['allTime', lifetime(young)]], now);
@@ -196,6 +204,26 @@ test('ARK files give holdings and actual trades; other funds infer trades only b
   assert.deepEqual(fund.tradesFromPositions(before, file('2026-12-07', inflow.holdings.map((h) => [h.ticker, h.shares, h.weight])), 'CGDV', now), []);
 });
 
+test('StockFit files keep stocks, including foreign listings, and leave out every issuer’s cash rows', () => {
+  const row = (ticker, title, name, pctVal, balance = 100) => ({ ticker, title, name, pctVal, balance, units: 'NS' });
+  const parsed = fund.readStockFitHoldings({ page: 1, pageSize: 100, totalPages: 1, totalResults: 8, reportDate: '2026-12-09', data: [
+    row('MSFT', 'Equity', 'MICROSOFT CORP COMMON STOCK USD.00000625', 5.29, 4380384),
+    row('CMQXX', 'Cash & Equivalent', 'CAPITAL GROUP CENTRAL CASH FUN CAPITAL GROUP CNTRL CSH M', 3.31),
+    row('JIMXX', 'MONEY MARKET', 'JPMORGAN PRIME MONEY', 2.84),
+    row('XTSLA', undefined, 'BLK CSH FND TREASURY SL AGENCY', 3.08),
+    row('USD', undefined, 'USD CASH', 0.36),
+    row('IDXX', 'LT', 'IDEXX LABORATORIES INC COMMON STOCK USD.1', 0.2),
+    row('FCFS', 'Equity', 'FIRSTCASH HOLDINGS INC COMMON STOCK USD.01', 0.3),
+    row('A005930', 'FOREIGN COMMON STOCK', 'SAMSUNG ELECTRONICS CO LTD', 4.1),
+  ] });
+  assert.equal(parsed.reportDate, '2026-12-09');
+  assert.equal(parsed.complete, true);
+  assert.deepEqual(parsed.holdings.map(({ ticker }) => ticker), ['MSFT', 'A005930', 'FCFS', 'IDXX']);
+  assert.equal(parsed.holdings[0].shares, 4380384);
+  const firstPage = fund.readStockFitHoldings({ totalResults: 2544, reportDate: '2026-12-09', data: [row('AAPL', undefined, 'APPLE INC', 6)] });
+  assert.equal(firstPage.complete, false);
+});
+
 test('fills preserve spot and derivatives, direction flips, and no fabricated outcomes', () => {
   const spot = normalize.readSpotMeta(metadata);
   const f = (tid, coin, dir, side) => ({ tid, coin, dir, side, time: now - 1, sz: '1.2', closedPnl: '-2.1', hash: 'discard' });
@@ -262,7 +290,7 @@ function memoryS3() {
   return { entries, io, failLatestOnce: (handle) => { failLatestFor = handle; } };
 }
 
-test('S3 scheduler completes the hourly vault and fund roster, repairs a partial write and suppresses duplicate provider runs', async () => {
+test('S3 scheduler completes the hourly vault and fund roster, then retired agents, repairs a partial write and suppresses duplicate provider runs', async () => {
   const s3 = memoryS3();
   const load = loader({
     '../awsS3': { getServerS3: () => s3.io, isMissingS3Object: (err) => err?.statusCode === 404 },
@@ -336,16 +364,17 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.equal(results.filter((r) => r.status === 'busy' || r.status === 'cooled-down').length, 1);
     assert.equal(portfolioRequests, 4);
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       clock += 5 * 60_000;
       assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'synced');
+      if (i === 3) assert.deepEqual([portfolioRequests, priceRequests], [7, 13], 'the active roster refreshes before retired agents');
     }
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'complete');
-    assert.equal(portfolioRequests, 7);
+    assert.equal(portfolioRequests, 20);
     assert.equal(priceRequests, 13);
-    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 20);
+    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 33);
     assert.ok([...s3.entries.keys()].some((key) => key.endsWith(`/${ark}/etf-arkk/latest.json`)));
-    assert.equal(await api.readPublicPortfolioSnapshot(retired.handle), null);
+    assert.equal((await api.readPublicPortfolioSnapshot(retired.handle)).pnlUsd['24hr'], 1);
     const snapshot = await api.readPublicPortfolioSnapshot(stable);
     assert.equal(snapshot.pnlUsd['24hr'], 1);
     assert.equal(snapshot.trades.length, 1);

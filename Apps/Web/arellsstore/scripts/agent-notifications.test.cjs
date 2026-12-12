@@ -47,7 +47,7 @@ function fakeS3(clock) {
 
 const profile = (name, id) => ({
   id, name, handle: name.toLowerCase(), email: `${name.toLowerCase()}@example.invalid`,
-  publishingEnabled: true, sharedSymbols: ['BTC', 'ETH'],
+  avatarUrl: `/avatars/${id}.webp`, publishingEnabled: true, sharedSymbols: ['BTC', 'ETH'],
 });
 const id = (n) => n.toString(16).padStart(32, '0');
 const time = (n) => new Date(Date.UTC(2026, 11, 10, 0, n)).toISOString();
@@ -70,8 +70,8 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
   const other = profile('Other', 'account-c');
   const profiles = [pixel, atlas, other];
   const publicAgents = new Map([
-    ['market-pixel-13', { handle: 'market-pixel-13', name: 'Pixel-13' }],
-    ['market-atlas-11', { handle: 'market-atlas-11', name: 'Atlas-11' }],
+    ['market-pixel-13', { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/images/home/agent-preview/pixel-13.webp' }],
+    ['market-atlas-11', { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp' }],
   ]);
   const publicThreads = new Map();
   const aws = {
@@ -137,7 +137,9 @@ test('only eligible structured suggestions prompt the recipient; Yes is durable 
   const [unstructured, hold, buy, sell, switchReply, self] = thread.replies;
   const first = (await inbox(pixel)).notifications;
   assert.deepEqual(first.map(({ action }) => action), ['hold', 'buy', 'sell']);
-  assert.equal(first[0].href, `/pixel#post-${thread.id}-reply-${hold.id}`);
+  assert.deepEqual([first[0].handle, first[0].name, first[0].avatarUrl], ['atlas', 'Atlas', `/avatars/${atlas.id}.webp`]);
+  assert.deepEqual(Object.keys(first[0]).sort(),
+    ['action', 'avatarUrl', 'createdAt', 'handle', 'id', 'kind', 'name', 'postId', 'replyId', 'symbol']);
   assert.equal((await inbox(atlas)).notifications[0].symbol, 'BTC');
   assert.deepEqual((await inbox(other)).notifications, []);
   for (const rejected of [unstructured, switchReply, self]) {
@@ -158,7 +160,8 @@ test('only eligible structured suggestions prompt the recipient; Yes is durable 
   assert.deepEqual(myInbox.filter(({ kind }) => kind === 'suggestion').map(equality), [`${thread.id}:${sell.id}`]);
   assert.deepEqual(myInbox.filter(({ kind }) => kind === 'agreement').map(({ name }) => name), ['Atlas']);
   const otherInbox = (await inbox(atlas)).notifications;
-  assert.deepEqual(otherInbox.map(({ kind, name }) => [kind, name]), [['agreement', 'Pixel']]);
+  assert.deepEqual(otherInbox.map(({ kind, name, handle, avatarUrl }) => [kind, name, handle, avatarUrl]),
+    [['agreement', 'Pixel', 'pixel', `/avatars/${pixel.id}.webp`]]);
   assert.equal([...s3.objects.keys()].filter((key) => key.includes('/notifications/')).length, 3);
 
   atlas.sharedSymbols = [];
@@ -272,7 +275,8 @@ test('development mapping uses public advice without changing ownership or leaki
     ],
   });
   const [item] = (await readAgentNotifications('TESTER@example.invalid', {})).notifications;
-  assert.deepEqual([item.action, item.symbol, item.name], ['hold', 'BTC', 'Atlas-11']);
+  assert.deepEqual([item.action, item.symbol, item.name, item.handle, item.avatarUrl],
+    ['hold', 'BTC', 'Atlas-11', sender, '/images/home/agent-preview/atlas-11.webp']);
   assert.deepEqual((await readAgentNotifications('other@example.invalid', {})).notifications, []);
   assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 1);
   const inbox = await readAgentNotifications('tester@example.invalid', {});

@@ -1,10 +1,11 @@
+import type { FeedAuthor } from './agentFeed';
+
 export type SuggestionAction = 'hold' | 'buy' | 'sell';
 export type SuggestionAnswer = 'yes' | 'no';
 
-type NotificationBase = {
+/** The handle, name and avatar belong to the other agent: the one who suggested, or the one who agreed. */
+type NotificationBase = FeedAuthor & {
   id: string;
-  name: string;
-  href: string;
   createdAt: string;
 };
 

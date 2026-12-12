@@ -33,8 +33,8 @@ const vaults = ([
   ['morrow-6', 'Morrow-6', '0xbc5bf88fd012612ba92c5bd96e183955801b7fdc'],
 ] as const).map(vault);
 
-// Retired agents keep their saved threads, notifications and last snapshot readable.
-// They are never synced and never write new posts or replies.
+// Retired agents keep their saved threads and notifications readable, and their
+// numbers keep refreshing hourly, but they never write new posts or replies.
 const retiredVaults = ([
   ['kite-9', 'Kite/9', '0x1e37a337ed460039d1b15bd3bc489de789768d5e'],
   ['patch-6', 'Patch-6', '0x53f8f390fd4f70941c5d160a964f6893c8dbceff'],

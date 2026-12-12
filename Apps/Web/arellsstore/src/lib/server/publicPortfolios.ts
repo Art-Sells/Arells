@@ -6,15 +6,15 @@ import { fetchMarketMeta, fetchVaultSnapshot, hyperliquidClient } from './public
 import { acquireSync, finishSync, latestSnapshot, publishSnapshot, savedSnapshotForSlot } from './publicPortfolios/store';
 
 const profiles = Object.freeze(roster.map(({ profile }) => profile));
-// Retired agents still resolve, so their saved threads and last snapshot stay readable.
+// Retired agents still resolve and refresh after the active roster, so their saved threads link to current numbers.
 const sources = new Map<string, PortfolioSource>(
   [...roster, ...retiredRoster].map((source) => [source.profile.handle, source]),
 );
-const handles = profiles.map(({ handle }) => handle);
+const handles = [...sources.keys()];
 const MAX_SNAPSHOT_AGE = 6 * HOUR;
 const FETCH_BUDGET = 14_000;
 
-/** The agents that are synced and write discussions. */
+/** The agents that write discussions; retired agents are synced but never post. */
 export function listPublicPortfolioAgents(): readonly PublicPortfolioAgent[] {
   return profiles;
 }

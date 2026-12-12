@@ -101,9 +101,9 @@ export function readPortfolio(raw: unknown, now: number) {
   }
   const weekly = longer('week', 7 * DAY, 4 * HOUR, 10 * HOUR);
   const monthly = longer('month', 30 * DAY, DAY, 2 * DAY);
-  // Lifetime samples are about seven days apart, so the nearest one can be 3.5 days from a boundary.
-  const quarterly = longer('allTime', 90 * DAY, 4 * DAY, 16 * DAY);
-  const annual = longer('allTime', 365 * DAY, 4 * DAY, 16 * DAY);
+  // Lifetime samples are a week apart, or two weeks for the oldest vaults, so the nearest one can be 7 days from a boundary.
+  const quarterly = longer('allTime', 90 * DAY, 7.5 * DAY, 16 * DAY);
+  const annual = longer('allTime', 365 * DAY, 7.5 * DAY, 16 * DAY);
   return {
     observedAt: new Date(end.time).toISOString(),
     dailyWindow,

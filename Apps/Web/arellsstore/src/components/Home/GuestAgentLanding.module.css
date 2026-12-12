@@ -128,15 +128,12 @@
 .portrait {
   display: block;
   flex: none;
+  box-sizing: border-box;
+  border: var(--portrait-border, 1px solid var(--line));
   border-radius: 50%;
   background: #e9e6e2;
-  object-fit: cover;
-}
-
-.landing .portrait {
-  box-sizing: border-box;
-  border: 1px solid var(--line);
   background-clip: padding-box;
+  object-fit: cover;
 }
 
 .identity {
@@ -146,7 +143,7 @@
 
 .identity h2,
 .reply strong {
-  color: var(--myinv-accent-color);
+  color: var(--author-color, var(--myinv-accent-color));
 }
 
 .identity h2 {
