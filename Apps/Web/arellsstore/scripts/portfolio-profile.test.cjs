@@ -95,6 +95,21 @@ test('portfolio summary uses real signed USD, distinguishes zero from unavailabl
   }
 });
 
+test('fund agents show percent returns instead of dollars, and a period without a close stays unavailable', () => {
+  const { render } = component();
+  const props = { feed: { publicHandle: profile.handle }, pnlUsd: { '24hr': null, '1wk': null, '1mnth': null, '3mnth': null, '1yr': null },
+    pnlPercent: { '24hr': 0.84, '1wk': -3.452, '1mnth': 0.004, '3mnth': null, '1yr': 0 }, investmentsUnavailable: true,
+  };
+  let view = render(props);
+  for (const [period, expected] of [['24hr', '+0.84%'], ['1wk', '-3.45%'], ['1mnth', '+<0.01%'], ['3mnth', 'Data unavailable'], ['1yr', '0%']]) {
+    button(view, period).props.onClick();
+    view = render(props);
+    assert.equal(text(find(view, ({ props }) => props['aria-live'] === 'polite')), expected);
+  }
+  assert.ok(text(view).includes('Data unavailable'));
+  assert.equal(labeled(view, 'Shared investment symbols'), undefined);
+});
+
 test('the tagline appears centered in the top navigation on both owned and other profiles', () => {
   const { render } = component();
   const owner = { id: 'viewer-id', handle: 'viewer' };
@@ -199,6 +214,17 @@ test('investments reveal four noninteractive badges at a time without rewriting 
     }
   }
   assert.equal(button(view, 'Show more'), undefined);
+});
+
+test('Hyperliquid perpetual futures show their plain coin and old snapshots say when they were taken', () => {
+  const { render } = component();
+  const badges = [holding('BTC (perp)', 'derivative'), holding('ETH (perp)', 'derivative'), holding('BTC', 'crypto')];
+  const view = render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL, staleSince: '2026-12-10T22:00:00.000Z' });
+  const items = labeled(view, 'Shared investment symbols').props.children;
+  assert.deepEqual(Array.from(items, text), ['BTC', 'ETH']);
+  assert.equal(items[0].props['data-tone'], 'derivative');
+  assert.ok(text(view).includes('Updated Dec 10, 2026, 10:00 PM UTC'));
+  assert.ok(!text(render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL })).includes('Updated'));
 });
 
 test('Posts shows authored threads and Helped targets the current profile’s replies', () => {
@@ -311,13 +337,19 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => preview },
     '../../lib/server/publicPortfolios': {
       getPublicPortfolioAgentByHandle: (handle) => handle.toLowerCase() === managed.handle ? managed : null,
-      readPublicPortfolioSnapshot: async (handle) => {
+      readPublicPortfolioSnapshot: async (handle, options) => {
         calls.push(['snapshot', handle]);
+        maxAgeMs = options?.maxAgeMs;
         if (fail) throw Error('temporarily unavailable');
-        return { holdings: badges, performance, pnlUsd: PNL, trades: [{ id: 'handled by the feed' }] };
+        return { holdings: badges, performance, pnlUsd: PNL, observedAt, trades: [{ id: 'handled by the feed' }], ...fund };
       },
+      isPublicPortfolioSnapshotStale: () => stale,
     },
   });
+  const observedAt = '2026-12-10T22:00:00.000Z';
+  let stale = false;
+  let maxAgeMs;
+  let fund = {};
   const params = { agentName: profile.handle };
   assert.equal((await generateMetadata({ params })).alternates.canonical, `/${profile.handle}`);
   await assert.rejects(page({ params: { agentName: profile.handle.toUpperCase() } }), /\/public-account/);
@@ -328,9 +360,22 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
   assert.equal(props.badges, badges);
   assert.equal(props.performance, performance);
   assert.equal(props.pnlUsd, PNL);
+  assert.equal(props.pnlPercent, undefined);
+  assert.equal(props.investmentsUnavailable, false);
   assert.equal(props.viewingLocalPreview, false);
+  assert.equal(maxAgeMs, Infinity);
+  assert.equal(props.staleSince, undefined);
   assert.doesNotMatch(JSON.stringify(props), /email|sourceUrl|handled by the feed/);
   assert.deepEqual(calls, [['snapshot', profile.handle], ['viewer', viewer.email]]);
+  stale = true;
+  assert.equal((await page({ params })).props.staleSince, observedAt);
+  stale = false;
+  const pnlPercent = { '24hr': 0.84, '1wk': -3.45, '1mnth': -5.36, '3mnth': -7.09, '1yr': 4.8 };
+  fund = { holdings: [], pnlPercent, holdingsUnavailable: true };
+  const { props: etf } = await page({ params });
+  assert.equal(etf.pnlPercent, pnlPercent);
+  assert.equal(etf.investmentsUnavailable, true);
+  fund = {};
   preview = managed;
   assert.equal((await page({ params })).props.viewingLocalPreview, true);
   fail = true;

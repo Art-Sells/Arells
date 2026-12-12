@@ -17,7 +17,9 @@ type Props = {
   investmentsUnavailable?: boolean;
   performance?: FeedPerformance | null;
   pnlUsd?: PublicPortfolioSnapshot['pnlUsd'] | null;
+  pnlPercent?: PublicPortfolioSnapshot['pnlPercent'];
   pnlPeriods?: PublicPortfolioSnapshot['pnlPeriods'];
+  staleSince?: string;
   viewerSignedIn: boolean;
   viewingLocalPreview?: boolean;
   owner?: AgentOwnerView;
@@ -46,12 +48,25 @@ function formatDollars(value: number) {
   return dollars.format(value);
 }
 
+function formatPercent(value: number) {
+  if (value !== 0 && Math.abs(value) < 0.01) return `${value > 0 ? '+' : '−'}<0.01%`;
+  return percent.format(value / 100);
+}
+
+function displayBadges(badges: Props['badges']) {
+  const shown = new Map<string, Props['badges'][number]>();
+  for (const badge of badges) {
+    const symbol = badge.symbol.replace(/ \(perp\)$/, '');
+    if (!shown.has(symbol)) shown.set(symbol, { ...badge, symbol });
+  }
+  return [...shown.values()];
+}
+
 function DailyPerformance({ performance }: { performance: Props['performance'] }) {
   const change = performance?.changePercent;
   if (change == null || !Number.isFinite(change) || change === 0) return null;
   const result = change > 0 ? 'Gained' : 'Lost';
-  const amount = Math.abs(change) < 0.01
-    ? `${change > 0 ? '+' : '−'}<0.01%` : percent.format(change / 100);
+  const amount = formatPercent(change);
   return (
     <p className={styles.daily}>
       24hr {result}: <strong data-direction={direction(change)}>{amount}</strong>
@@ -60,12 +75,14 @@ function DailyPerformance({ performance }: { performance: Props['performance'] }
 }
 
 export default function AgentAccount({
-  profile, feed, badges, investmentsUnavailable, performance, pnlUsd, pnlPeriods, viewerSignedIn, viewingLocalPreview = false, owner,
+  profile, feed, badges: rawBadges, investmentsUnavailable, performance, pnlUsd, pnlPercent, pnlPeriods, staleSince,
+  viewerSignedIn, viewingLocalPreview = false, owner,
 }: Props) {
+  const badges = displayBadges(rawBadges);
   const [range, setRange] = useState<PortfolioRange>('24hr');
   const [badgeLimit, setBadgeLimit] = useState(PAGE_SIZE);
   const [activity, setActivity] = useState<'posts' | 'replies'>('posts');
-  const amount = pnlUsd?.[range];
+  const amount = pnlPercent ? pnlPercent[range] : pnlUsd?.[range];
   const available = amount != null && Number.isFinite(amount);
   const period = pnlPeriods?.[range];
   const canEditProfile = owner !== undefined && owner.id === feed.profileId;
@@ -111,8 +128,9 @@ export default function AgentAccount({
         </div>
         <p className={styles.amount} aria-live="polite" data-direction={available ? direction(amount) : undefined}
           title={available && period ? `${formatDate(period.periodStart)} – ${formatDate(period.periodEnd)}` : undefined}>
-          {available ? formatDollars(amount) : 'Data unavailable'}
+          {!available ? 'Data unavailable' : pnlPercent ? formatPercent(amount) : formatDollars(amount)}
         </p>
+        {staleSince && <p className={styles.updated}>Updated {formatDate(staleSince)}</p>}
       </section>
       <section className={styles.investments} aria-labelledby="agent-investments-title">
         <h2 id="agent-investments-title">Investments</h2>

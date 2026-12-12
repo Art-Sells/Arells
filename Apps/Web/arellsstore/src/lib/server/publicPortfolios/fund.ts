@@ -1,0 +1,249 @@
+import { createHash } from 'node:crypto';
+import {
+  DISCUSSION_SAMPLE_TOLERANCE_MS, type PortfolioRange, type PublicPortfolioSnapshot, type PublicPortfolioTrade,
+} from '../../publicPortfolio';
+import { asRecord, HOUR, TRADE_RETENTION } from './normalize';
+
+const DAY = 24 * HOUR;
+/** A long weekend plus a market holiday. */
+export const MAX_FUND_PRICE_AGE = 6 * DAY;
+const RANGE_DAYS = { '1wk': 7, '1mnth': 30, '3mnth': 90, '1yr': 365 } as const;
+// Weekends and holidays leave no close on many boundaries; the nearest earlier close is used.
+const RANGE_TOLERANCE = 5 * DAY;
+const MAX_BADGES = 6;
+const MIN_TRADE_WEIGHT = 0.25;
+const MIN_NEW_POSITION_WEIGHT = 0.5;
+const TRADE_CHANGE = 0.05;
+const MIN_FLOW_SAMPLE = 5;
+const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/;
+
+export type FundClose = { date: string; time: number; close: number };
+export type FundHolding = { ticker: string; shares: number | null; weight: number };
+export type FundHoldings = { reportDate: string; holdings: FundHolding[]; complete: boolean };
+
+const easternParts = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+});
+
+function eastern(time: number) {
+  const parts = Object.fromEntries(easternParts.formatToParts(new Date(time)).map(({ type, value }) => [type, value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+}
+
+/** 4 PM New York time on a trading date, in UTC. Early-close sessions are rare and keep this nominal time. */
+export function marketClose(date: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  const guess = Date.UTC(year, month - 1, day, 21);
+  return guess - (eastern(guess).hour - 16) * HOUR;
+}
+
+const isDate = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value));
+
+const finite = (value: unknown): number | null => {
+  const parsed = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : null;
+};
+
+/** Daily bars from Massive's aggregates endpoint; a session counts only after its close. */
+export function readFundCloses(raw: unknown, now: number): FundClose[] {
+  const results = asRecord(raw)?.results;
+  if (!Array.isArray(results)) throw new Error('Invalid fund price history');
+  const closes: FundClose[] = [];
+  for (const bar of results) {
+    const record = asRecord(bar);
+    const start = record?.t;
+    const close = finite(record?.c);
+    if (typeof start !== 'number' || !Number.isSafeInteger(start) || close === null || close <= 0) {
+      throw new Error('Invalid fund price bar');
+    }
+    const { date } = eastern(start);
+    if (closes.length && closes[closes.length - 1].date >= date) throw new Error('Unordered fund price history');
+    const time = marketClose(date);
+    if (time <= now) closes.push({ date, time, close });
+  }
+  if (closes.length < 2) throw new Error('Unavailable fund price history');
+  if (now - closes[closes.length - 1].time > MAX_FUND_PRICE_AGE) throw new Error('Stale fund price history');
+  return closes;
+}
+
+function closeAtOrBefore(closes: FundClose[], time: number) {
+  let found: FundClose | null = null;
+  for (const close of closes) {
+    if (close.time > time) break;
+    found = close;
+  }
+  return found;
+}
+
+const percentChange = (from: FundClose, to: FundClose) => (to.close / from.close - 1) * 100;
+const periodOf = (start: number, end: number) => ({
+  periodStart: new Date(start).toISOString(), periodEnd: new Date(end).toISOString(),
+});
+
+/** Price returns (splits adjusted, dividends excluded) for the profile and the discussion day. */
+export function fundReturns(closes: FundClose[], now: number) {
+  const last = closes[closes.length - 1];
+  const previous = closes[closes.length - 2];
+  const pnlPercent: Record<PortfolioRange, number | null> = {
+    '24hr': percentChange(previous, last), '1wk': null, '1mnth': null, '3mnth': null, '1yr': null,
+  };
+  const pnlPeriods: NonNullable<PublicPortfolioSnapshot['pnlPeriods']> = { '24hr': periodOf(previous.time, last.time) };
+  for (const [range, days] of Object.entries(RANGE_DAYS) as [keyof typeof RANGE_DAYS, number][]) {
+    const boundary = last.time - days * DAY;
+    let start = closeAtOrBefore(closes, boundary);
+    if (start && boundary - start.time > RANGE_TOLERANCE) start = null;
+    // A fund that began trading inside the period reports its whole history; the period start says so.
+    if (!start && closes[0].time > boundary) start = closes[0];
+    if (!start || start === last) continue;
+    pnlPercent[range] = percentChange(start, last);
+    pnlPeriods[range] = periodOf(start.time, last.time);
+  }
+  // Agents are compared over the same completed UTC day. Between sessions a fund's value
+  // is its last official close, so each midnight takes the close before it, and a day with
+  // no session (weekend, holiday, missing bar) has no discussion return at all.
+  const dayEnd = Math.floor((now - DISCUSSION_SAMPLE_TOLERANCE_MS) / DAY) * DAY;
+  const dayStart = dayEnd - DAY;
+  const opening = closeAtOrBefore(closes, dayStart);
+  const closing = closeAtOrBefore(closes, dayEnd);
+  return {
+    performance: { changePercent: pnlPercent['24hr']!, ...periodOf(previous.time, last.time) },
+    discussionDay: new Date(dayStart).toISOString().slice(0, 10),
+    discussionPerformance: opening && closing && closing.time > dayStart
+      ? { changePercent: percentChange(opening, closing), ...periodOf(dayStart, dayEnd) }
+      : null,
+    pnlPercent,
+    pnlPeriods,
+  };
+}
+
+function holdingsFrom(rows: unknown[], read: (row: Record<string, unknown>) => FundHolding | null) {
+  const byTicker = new Map<string, FundHolding>();
+  for (const raw of rows) {
+    const row = asRecord(raw);
+    const holding = row && read(row);
+    if (!holding) continue;
+    const existing = byTicker.get(holding.ticker);
+    byTicker.set(holding.ticker, existing ? {
+      ticker: holding.ticker,
+      shares: existing.shares !== null && holding.shares !== null ? existing.shares + holding.shares : null,
+      weight: existing.weight + holding.weight,
+    } : holding);
+  }
+  return [...byTicker.values()].sort((a, b) => b.weight - a.weight || a.ticker.localeCompare(b.ticker));
+}
+
+const holding = (ticker: unknown, shares: unknown, weight: unknown): FundHolding | null => {
+  const symbol = typeof ticker === 'string' ? ticker.trim().toUpperCase() : '';
+  const percent = finite(weight);
+  const count = finite(shares);
+  if (!TICKER.test(symbol) || percent === null || percent <= 0) return null;
+  return { ticker: symbol, shares: count !== null && count > 0 ? count : null, weight: percent };
+};
+
+/** ARK's own daily holdings file, served by arkfunds.io. */
+export function readArkHoldings(raw: unknown): FundHoldings {
+  const record = asRecord(raw);
+  const rows = record?.holdings;
+  if (!Array.isArray(rows) || !rows.length || !isDate(record?.date_to)) throw new Error('Invalid ARK holdings');
+  const latest = rows.reduce<string>((date, row) => {
+    const value = asRecord(row)?.date;
+    return isDate(value) && value > date ? value : date;
+  }, '');
+  if (!latest) throw new Error('Invalid ARK holdings date');
+  return {
+    reportDate: latest,
+    holdings: holdingsFrom(rows.filter((row) => asRecord(row)?.date === latest),
+      (row) => holding(row.ticker, row.shares, row.weight)),
+    complete: true,
+  };
+}
+
+/** StockFit's copy of the issuer's daily holdings file. */
+export function readStockFitHoldings(raw: unknown): FundHoldings {
+  const record = asRecord(raw);
+  const rows = record?.data;
+  if (!Array.isArray(rows) || !isDate(record?.reportDate)) throw new Error('Invalid StockFit holdings');
+  const total = finite(record?.totalResults);
+  return {
+    reportDate: record.reportDate,
+    holdings: holdingsFrom(rows, (row) => holding(row.ticker, row.units === 'NS' ? row.balance : null, row.pctVal)),
+    complete: total !== null && total <= rows.length,
+  };
+}
+
+export function fundBadges(holdings: FundHolding[]): PublicPortfolioSnapshot['holdings'] {
+  return holdings.slice(0, MAX_BADGES).map(({ ticker }) => ({ symbol: ticker, tone: 'stock' }));
+}
+
+export function fundPositions({ reportDate, holdings, complete }: FundHoldings): PublicPortfolioSnapshot['fundPositions'] {
+  const shares: Record<string, number> = {};
+  for (const { ticker, shares: count } of holdings) if (count !== null) shares[ticker] = count;
+  return { reportDate, shares, ...(complete && { complete: true }) };
+}
+
+const tradeId = (fund: string, ...parts: (string | number)[]) =>
+  createHash('sha256').update([fund, ...parts].join(':')).digest('hex').slice(0, 32);
+
+function recent(date: string, now: number) {
+  const time = marketClose(date);
+  return time <= now && time >= now - TRADE_RETENTION ? new Date(time).toISOString() : null;
+}
+
+/** ARK publishes its actual daily buys and sells. The time of day isn't published, so the session close is used. */
+export function readArkTrades(raw: unknown, fund: string, now: number): PublicPortfolioTrade[] {
+  const rows = asRecord(raw)?.trades;
+  if (!Array.isArray(rows)) throw new Error('Invalid ARK trades');
+  return rows.flatMap((raw) => {
+    const row = asRecord(raw);
+    const ticker = typeof row?.ticker === 'string' ? row.ticker.trim().toUpperCase() : '';
+    const action = row?.direction === 'Buy' ? 'bought' : row?.direction === 'Sell' ? 'sold' : null;
+    const occurredAt = isDate(row?.date) ? recent(row.date, now) : null;
+    const shares = finite(row?.shares);
+    if (!TICKER.test(ticker) || !action || !occurredAt || shares === null || shares <= 0) return [];
+    return [{
+      id: tradeId(fund, row!.date as string, ticker, action, shares),
+      symbol: ticker, action, occurredAt, realizedPnlUsd: null,
+    } satisfies PublicPortfolioTrade];
+  });
+}
+
+function median(values: number[]) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/**
+ * Trades between two published holdings files. Investors creating or redeeming fund shares
+ * scale every position by about the same factor, so only a change well beyond the median
+ * share ratio counts as the manager buying or selling.
+ */
+export function tradesFromPositions(
+  previous: PublicPortfolioSnapshot['fundPositions'] | undefined, current: FundHoldings, fund: string, now: number,
+): PublicPortfolioTrade[] {
+  const occurredAt = recent(current.reportDate, now);
+  if (!previous || previous.reportDate >= current.reportDate || !occurredAt) return [];
+  const before = new Map(Object.entries(previous.shares));
+  const common = current.holdings.filter(({ ticker, shares }) => shares !== null && (before.get(ticker) ?? 0) > 0);
+  if (common.length < MIN_FLOW_SAMPLE) return [];
+  const flow = median(common.map(({ ticker, shares }) => shares! / before.get(ticker)!));
+  if (!(flow > 0)) return [];
+  const trades: PublicPortfolioTrade[] = [];
+  const add = (ticker: string, action: 'bought' | 'sold') => trades.push({
+    id: tradeId(fund, current.reportDate, ticker, action), symbol: ticker, action, occurredAt, realizedPnlUsd: null,
+  });
+  for (const { ticker, shares, weight } of common) {
+    const change = shares! / before.get(ticker)! / flow - 1;
+    if (weight >= MIN_TRADE_WEIGHT && Math.abs(change) >= TRADE_CHANGE) add(ticker, change > 0 ? 'bought' : 'sold');
+  }
+  // A ticker can enter or leave a partial list without trading; only complete files prove it.
+  if (previous.complete && current.complete) {
+    const held = new Set(current.holdings.map(({ ticker }) => ticker));
+    for (const { ticker, shares, weight } of current.holdings) {
+      if (shares !== null && !before.has(ticker) && weight >= MIN_NEW_POSITION_WEIGHT) add(ticker, 'bought');
+    }
+    for (const ticker of before.keys()) if (!held.has(ticker)) add(ticker, 'sold');
+  }
+  return trades;
+}

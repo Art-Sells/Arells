@@ -25,7 +25,13 @@ export type PublicPortfolioSnapshot = {
   discussionDay?: string;
   discussionPerformance?: FeedPerformance | null;
   pnlUsd: Record<PortfolioRange, number | null>;
+  /** Fund agents report price returns instead of dollars; a fund's dollar scale isn't comparable to a vault's. */
+  pnlPercent?: Record<PortfolioRange, number | null>;
   pnlPeriods?: Partial<Record<PortfolioRange, { periodStart: string; periodEnd: string }>>;
   holdings: { symbol: string; tone: string }[];
+  /** No holdings source answered, which is different from an empty portfolio. */
+  holdingsUnavailable?: boolean;
+  /** The fund's published share counts, compared with the next trading day's to find trades. */
+  fundPositions?: { reportDate: string; shares: Record<string, number>; complete?: boolean };
   trades: PublicPortfolioTrade[];
 };

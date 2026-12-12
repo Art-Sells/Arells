@@ -16,6 +16,29 @@ const weights = {
   spotClearinghouseState: 2,
 } as const;
 
+export async function readCappedJson(response: Response): Promise<unknown> {
+  if (!response.body) throw new Error('Empty public API response');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_BYTES) {
+        await reader.cancel();
+        throw new Error('Public API response exceeded size cap');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode()) as unknown;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export function hyperliquidClient(deadline: number) {
   let spent = 0;
   let throttled = false;
@@ -37,26 +60,7 @@ export function hyperliquidClient(deadline: number) {
       await response.body?.cancel();
       throw new Error(`Public API returned HTTP ${response.status}`);
     }
-    if (!response.body) throw new Error('Empty public API response');
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    let bytes = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > MAX_BYTES) {
-          await reader.cancel();
-          throw new Error('Public API response exceeded size cap');
-        }
-        text += decoder.decode(value, { stream: true });
-      }
-      return JSON.parse(text + decoder.decode()) as unknown;
-    } finally {
-      reader.releaseLock();
-    }
+    return readCappedJson(response);
   };
 }
 
@@ -104,17 +108,19 @@ export async function fetchVaultSnapshot(info: Info, address: string, markets: M
     });
     return dailyPerformance(window, ledger, address);
   };
-  const daily = await performanceFor(dailyWindow);
+  const daily = await performanceFor(dailyWindow).catch(() => null);
   const discussion = await performanceFor(parsed.discussionWindow).catch(() => null);
+  // Unreconciled ledgers still have Hyperliquid's flow-adjusted PnL curve, like the longer periods.
+  const dailyAmount = daily?.amount ?? (dailyWindow ? dailyWindow.end.pnl - dailyWindow.start.pnl : null);
   return {
     observedAt: parsed.observedAt,
     performance: daily?.performance ?? null,
     discussionDay: parsed.discussionDay,
     discussionPerformance: discussion?.performance ?? null,
-    pnlUsd: { ...parsed.pnlUsd, '24hr': daily?.amount ?? null },
+    pnlUsd: { ...parsed.pnlUsd, '24hr': dailyAmount != null && Number.isFinite(dailyAmount) ? dailyAmount : null },
     pnlPeriods: {
       ...parsed.pnlPeriods,
-      ...(daily && dailyWindow && { '24hr': {
+      ...(dailyWindow && { '24hr': {
         periodStart: new Date(dailyWindow.start.time).toISOString(),
         periodEnd: new Date(dailyWindow.end.time).toISOString(),
       } }),

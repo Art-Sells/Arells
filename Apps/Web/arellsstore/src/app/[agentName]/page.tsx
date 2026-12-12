@@ -7,7 +7,9 @@ import {
   agentOwnerView, getAgentProfileByEmail, getAgentProfileByHandle, getPublicAgentBadges, type AgentProfile,
 } from '../../lib/server/agentProfiles';
 import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
-import { getPublicPortfolioAgentByHandle, readPublicPortfolioSnapshot } from '../../lib/server/publicPortfolios';
+import {
+  getPublicPortfolioAgentByHandle, isPublicPortfolioSnapshotStale, readPublicPortfolioSnapshot,
+} from '../../lib/server/publicPortfolios';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -45,13 +47,15 @@ export default async function AgentProfilePage({ params }: Props) {
 
   if (result.kind === 'managed') {
     const [snapshot, owner] = await Promise.all([
-      readPublicPortfolioSnapshot(profile.handle).catch(() => null),
+      readPublicPortfolioSnapshot(profile.handle, { maxAgeMs: Infinity }).catch(() => null),
       getViewerOwnerView(session),
     ]);
     return (
       <AgentAccount key={profile.handle} profile={publicProfile} feed={{ publicHandle: profile.handle }}
-        badges={snapshot?.holdings ?? []} investmentsUnavailable={!snapshot}
-        performance={snapshot?.performance} pnlUsd={snapshot?.pnlUsd} pnlPeriods={snapshot?.pnlPeriods}
+        badges={snapshot?.holdings ?? []} investmentsUnavailable={!snapshot || snapshot.holdingsUnavailable === true}
+        performance={snapshot?.performance} pnlUsd={snapshot?.pnlUsd} pnlPercent={snapshot?.pnlPercent}
+        pnlPeriods={snapshot?.pnlPeriods}
+        staleSince={snapshot && isPublicPortfolioSnapshotStale(snapshot) ? snapshot.observedAt : undefined}
         viewerSignedIn={Boolean(session)} owner={owner}
         viewingLocalPreview={getLocalAgentPreview(session?.email)?.handle === profile.handle} />
     );

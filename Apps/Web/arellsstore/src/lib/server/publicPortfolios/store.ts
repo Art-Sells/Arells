@@ -22,9 +22,9 @@ type Control = {
   budget: Record<string, Budget>;
 };
 type Saved = { slot: number; snapshot: PublicPortfolioSnapshot };
-type Source = { address: string; profile: { handle: string } };
-const latestKey = ({ profile, address }: Source) => `${PREFIX}${profile.handle}/${address}/latest.json`;
-const slotKey = ({ profile, address }: Source, slot: number) => `${PREFIX}${profile.handle}/${address}/hourly/${slot}.json`;
+type Source = { storageId: string; profile: { handle: string } };
+const latestKey = ({ profile, storageId }: Source) => `${PREFIX}${profile.handle}/${storageId}/latest.json`;
+const slotKey = ({ profile, storageId }: Source, slot: number) => `${PREFIX}${profile.handle}/${storageId}/hourly/${slot}.json`;
 type Claim = { status: 'claimed'; token: string; slot: number; handles: string[] };
 type Skip = { status: 'busy' | 'cooled-down' | 'complete' | 'retry-exhausted' };
 

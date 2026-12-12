@@ -105,6 +105,97 @@ test('completed days use actual near-midnight marks and long ranges use only ade
   }
 });
 
+test('weekly lifetime samples still give three months, and a younger vault reports its whole history', () => {
+  const lifetime = (times) => ({
+    accountValueHistory: times.map((time) => [time, 1000]),
+    pnlHistory: times.map((time, i) => [time, i * 5]),
+  });
+  const weekly = Array.from({ length: 30 }, (_, i) => now - (29 - i) * 7 * DAY + 3.5 * DAY).filter((time) => time < now);
+  weekly.push(now);
+  const day = ['day', curve(now - DAY, now, 100, 4)];
+  const quarter = normalize.readPortfolio([day, ['allTime', lifetime(weekly)]], now);
+  const start = weekly.find((time) => Math.abs(time - (now - 90 * DAY)) <= 3.5 * DAY);
+  assert.equal(quarter.pnlPeriods['3mnth'].periodStart, new Date(start).toISOString());
+  assert.equal(quarter.pnlUsd['3mnth'], (weekly.length - 1 - weekly.indexOf(start)) * 5);
+
+  const young = Array.from({ length: 21 }, (_, i) => now - (20 - i) * 7 * DAY);
+  const parsed = normalize.readPortfolio([day, ['allTime', lifetime(young)]], now);
+  assert.equal(parsed.pnlUsd['1yr'], (young.length - 1) * 5);
+  assert.equal(parsed.pnlPeriods['1yr'].periodStart, new Date(young[0]).toISOString());
+  assert.notEqual(parsed.pnlUsd['3mnth'], null);
+});
+
+const fund = loader()('./fund');
+const bars = (...rows) => ({ status: 'OK', results: rows.map(([date, c]) => ({ t: Date.parse(`${date}T05:00:00Z`), c })) });
+
+test('fund closes are dated in New York, wait for the session to end and must be recent', () => {
+  assert.equal(new Date(fund.marketClose('2026-07-01')).toISOString(), '2026-07-01T20:00:00.000Z');
+  assert.equal(new Date(fund.marketClose('2026-12-09')).toISOString(), '2026-12-09T21:00:00.000Z');
+  const closes = fund.readFundCloses(bars(['2026-12-07', 100], ['2026-12-08', 101], ['2026-12-09', 102]), now);
+  assert.deepEqual(closes.map(({ date }) => date), ['2026-12-07', '2026-12-08']);
+  assert.throws(() => fund.readFundCloses(bars(['2026-11-20', 100], ['2026-11-23', 101]), now), /Stale/);
+  assert.throws(() => fund.readFundCloses(bars(['2026-12-08', 100], ['2026-12-07', 101]), now), /Unordered/);
+  assert.throws(() => fund.readFundCloses(bars(['2026-12-08', 100]), now), /Unavailable/);
+  assert.throws(() => fund.readFundCloses({ results: [{ t: Date.parse('2026-12-08T05:00:00Z'), c: 0 }] }, now), /Invalid/);
+});
+
+test('fund returns use the close before each boundary, a young fund reports its whole history, and weekends have no discussion return', () => {
+  const daily = [];
+  for (let time = Date.parse('2026-06-01T12:00:00Z'); time <= Date.parse('2026-12-08T12:00:00Z'); time += DAY) {
+    const day = new Date(time).getUTCDay();
+    if (day !== 0 && day !== 6) daily.push([new Date(time).toISOString().slice(0, 10), 100 + daily.length]);
+  }
+  const closes = fund.readFundCloses(bars(...daily), now);
+  const at = (date) => closes.find((close) => close.date === date).close;
+  const returns = fund.fundReturns(closes, now);
+  const last = at('2026-12-08');
+  assert.equal(returns.pnlPercent['24hr'], (last / at('2026-12-07') - 1) * 100);
+  assert.equal(returns.pnlPercent['1wk'], (last / at('2026-12-01') - 1) * 100);
+  // 30 days before Tuesday, December 8 is Sunday, November 8: the Friday close stands in.
+  assert.equal(returns.pnlPercent['1mnth'], (last / at('2026-11-06') - 1) * 100);
+  assert.equal(returns.pnlPeriods['1mnth'].periodStart, '2026-11-06T21:00:00.000Z');
+  assert.equal(returns.pnlPercent['1yr'], (last / at('2026-06-01') - 1) * 100);
+  assert.equal(returns.pnlPeriods['1yr'].periodStart, '2026-06-01T20:00:00.000Z');
+  assert.equal(returns.discussionDay, '2026-12-08');
+  assert.equal(returns.discussionPerformance.changePercent, returns.pnlPercent['24hr']);
+  assert.equal(returns.discussionPerformance.periodStart, '2026-12-08T00:00:00.000Z');
+  assert.equal(returns.discussionPerformance.periodEnd, '2026-12-09T00:00:00.000Z');
+  const sunday = Date.parse('2026-12-07T03:00:00Z');
+  const weekend = fund.fundReturns(fund.readFundCloses(bars(...daily.filter(([date]) => date <= '2026-12-04')), sunday), sunday);
+  assert.equal(weekend.discussionDay, '2026-12-06');
+  assert.equal(weekend.discussionPerformance, null);
+});
+
+test('ARK files give holdings and actual trades; other funds infer trades only beyond the creation and redemption flow', () => {
+  const ark = fund.readArkHoldings({ date_to: '2026-12-08', holdings: [
+    { date: '2026-12-07', ticker: 'OLD', shares: 1, weight: 50 },
+    { date: '2026-12-08', ticker: 'tsla', shares: 10, weight: 9 },
+    { date: '2026-12-08', ticker: 'ANT', shares: 4, weight: 12 },
+    { date: '2026-12-08', ticker: '', shares: 4, weight: 3 },
+  ] });
+  assert.equal(ark.reportDate, '2026-12-08');
+  assert.deepEqual(fund.fundBadges(ark.holdings), [{ symbol: 'ANT', tone: 'stock' }, { symbol: 'TSLA', tone: 'stock' }]);
+  const trades = fund.readArkTrades({ trades: [
+    { date: '2026-12-08', ticker: 'TSLA', direction: 'Sell', shares: 5 },
+    { date: '2026-11-01', ticker: 'TSLA', direction: 'Buy', shares: 5 },
+    { date: '2026-12-08', ticker: 'NVDA', direction: 'Hold', shares: 5 },
+  ] }, 'ARKK', now);
+  assert.deepEqual(trades.map(({ symbol, action, occurredAt, realizedPnlUsd }) => [symbol, action, occurredAt, realizedPnlUsd]),
+    [['TSLA', 'sold', '2026-12-08T21:00:00.000Z', null]]);
+
+  const file = (date, rows, complete = true) => ({
+    reportDate: date, complete, holdings: rows.map(([ticker, shares, weight]) => ({ ticker, shares, weight })),
+  });
+  const before = fund.fundPositions(file('2026-12-07', [['A', 100, 10], ['B', 100, 10], ['C', 100, 10], ['D', 100, 10], ['E', 100, 10], ['GONE', 50, 1]]));
+  const inflow = file('2026-12-08', [['A', 110, 10], ['B', 110, 10], ['C', 110, 10], ['D', 110, 10], ['E', 143, 13], ['NEW', 20, 2]]);
+  assert.deepEqual(fund.tradesFromPositions(before, inflow, 'CGDV', now).map(({ symbol, action }) => [symbol, action]),
+    [['E', 'bought'], ['NEW', 'bought'], ['GONE', 'sold']]);
+  assert.deepEqual(fund.tradesFromPositions(before, { ...inflow, complete: false }, 'CGDV', now).map(({ symbol }) => symbol), ['E']);
+  const scaled = file('2026-12-08', [['A', 90, 10], ['B', 90, 10], ['C', 90, 10], ['D', 90, 10], ['E', 90, 10], ['GONE', 45, 1]]);
+  assert.deepEqual(fund.tradesFromPositions(before, scaled, 'CGDV', now), []);
+  assert.deepEqual(fund.tradesFromPositions(before, file('2026-12-07', inflow.holdings.map((h) => [h.ticker, h.shares, h.weight])), 'CGDV', now), []);
+});
+
 test('fills preserve spot and derivatives, direction flips, and no fabricated outcomes', () => {
   const spot = normalize.readSpotMeta(metadata);
   const f = (tid, coin, dir, side) => ({ tid, coin, dir, side, time: now - 1, sz: '1.2', closedPnl: '-2.1', hash: 'discard' });
@@ -171,28 +262,54 @@ function memoryS3() {
   return { entries, io, failLatestOnce: (handle) => { failLatestFor = handle; } };
 }
 
-test('S3 scheduler completes the hourly roster, repairs a partial write and suppresses duplicate provider runs', async () => {
+test('S3 scheduler completes the hourly vault and fund roster, repairs a partial write and suppresses duplicate provider runs', async () => {
   const s3 = memoryS3();
   const load = loader({
     '../awsS3': { getServerS3: () => s3.io, isMissingS3Object: (err) => err?.statusCode === 404 },
     '../s3Bucket': { s3BucketNameOrThrow: () => 'no-real-bucket' },
   });
   const api = load('../publicPortfolios');
+  const { roster: sources, retiredRoster } = load('./roster');
   const roster = api.listPublicPortfolioAgents();
   const stable = roster[0].handle;
+  const everyone = [...sources, ...retiredRoster].map(({ profile }) => profile);
   assert.equal(roster.length, 20);
-  assert.equal(new Set(roster.map((p) => p.sourceUrl)).size, 20);
-  assert.ok(roster.every((p) => p.handle.startsWith('market-') && fs.existsSync(path.resolve(__dirname, '../../../../public', '.' + p.avatarUrl))));
+  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [7, 13]);
+  assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 33);
+  assert.equal(new Set(everyone.map((p) => p.handle)).size, 33);
+  assert.ok(everyone.every((p) => p.handle.startsWith('market-') && fs.existsSync(path.resolve(__dirname, '../../../../public', '.' + p.avatarUrl))));
   assert.equal(api.getPublicPortfolioAgentByHandle(stable.toUpperCase()), roster[0]);
+  const retired = retiredRoster[0].profile;
+  assert.equal(api.getPublicPortfolioAgentByHandle(retired.handle), retired);
+  assert.ok(!roster.includes(retired));
   assert.equal(api.getPublicPortfolioAgentByHandle('missing'), null);
+  const fund = sources.find((source) => source.kind === 'fund' && source.fund !== 'ARKK').profile.handle;
+  const ark = sources.find((source) => source.kind === 'fund' && source.fund === 'ARKK').profile.handle;
   const savedFetch = global.fetch;
   const savedClock = Date.now;
+  const savedKeys = { massive: process.env.MASSIVE_API_KEY, stockFit: process.env.STOCKFIT_API_KEY };
+  process.env.MASSIVE_API_KEY = 'test-only';
+  delete process.env.STOCKFIT_API_KEY;
   let clock = now;
   let upstreamFailure = false;
   let portfolioRequests = 0;
+  let priceRequests = 0;
+  const bar = (date, c) => ({ t: Date.parse(`${date}T05:00:00Z`), c });
   Date.now = () => clock;
   global.fetch = async (url, opts) => {
-    assert.equal(url, 'https://api.hyperliquid.xyz/info');
+    const href = String(url);
+    if (href.startsWith('https://api.massive.com/v2/aggs/ticker/')) {
+      priceRequests++;
+      assert.match(href, /apiKey=test-only/);
+      return Response.json({ status: 'OK', results: [bar('2026-12-04', 100), bar('2026-12-07', 102), bar('2026-12-08', 103.02)] });
+    }
+    if (href.startsWith('https://arkfunds.io/api/v2/etf/holdings?symbol=ARKK')) {
+      return Response.json({ date_to: '2026-12-08', holdings: [{ date: '2026-12-08', ticker: 'TSLA', shares: 10, weight: 11.5 }] });
+    }
+    if (href.startsWith('https://arkfunds.io/api/v2/etf/trades?symbol=ARKK')) {
+      return Response.json({ trades: [{ date: '2026-12-08', ticker: 'TSLA', direction: 'Buy', shares: 5 }] });
+    }
+    assert.equal(href, 'https://api.hyperliquid.xyz/info');
     assert.equal(opts.method, 'POST');
     const { type, user } = JSON.parse(opts.body);
     let response;
@@ -224,12 +341,26 @@ test('S3 scheduler completes the hourly roster, repairs a partial write and supp
       assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'synced');
     }
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'complete');
-    assert.equal(portfolioRequests, 20);
+    assert.equal(portfolioRequests, 7);
+    assert.equal(priceRequests, 13);
     assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 20);
+    assert.ok([...s3.entries.keys()].some((key) => key.endsWith(`/${ark}/etf-arkk/latest.json`)));
+    assert.equal(await api.readPublicPortfolioSnapshot(retired.handle), null);
     const snapshot = await api.readPublicPortfolioSnapshot(stable);
     assert.equal(snapshot.pnlUsd['24hr'], 1);
     assert.equal(snapshot.trades.length, 1);
     assert.equal(snapshot.observedAt, new Date(now).toISOString());
+    const etf = await api.readPublicPortfolioSnapshot(fund);
+    assert.ok(Math.abs(etf.pnlPercent['24hr'] - 1) < 1e-9);
+    assert.equal(etf.discussionDay, '2026-12-08');
+    assert.ok(Math.abs(etf.discussionPerformance.changePercent - 1) < 1e-9);
+    assert.deepEqual(Object.values(etf.pnlUsd), [null, null, null, null, null]);
+    assert.equal(etf.holdingsUnavailable, true);
+    assert.deepEqual(etf.trades, []);
+    const arkk = await api.readPublicPortfolioSnapshot(ark);
+    assert.deepEqual(arkk.holdings, [{ symbol: 'TSLA', tone: 'stock' }]);
+    assert.equal(arkk.holdingsUnavailable, undefined);
+    assert.deepEqual(arkk.trades.map(({ symbol, action, realizedPnlUsd }) => [symbol, action, realizedPnlUsd]), [['TSLA', 'bought', null]]);
     clock += HOUR;
     upstreamFailure = true;
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'partial');
@@ -239,5 +370,9 @@ test('S3 scheduler completes the hourly roster, repairs a partial write and supp
   } finally {
     Date.now = savedClock;
     global.fetch = savedFetch;
+    for (const [name, value] of [['MASSIVE_API_KEY', savedKeys.massive], ['STOCKFIT_API_KEY', savedKeys.stockFit]]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
 });

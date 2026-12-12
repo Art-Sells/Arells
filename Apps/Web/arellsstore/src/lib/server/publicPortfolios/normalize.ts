@@ -88,7 +88,12 @@ export function readPortfolio(raw: unknown, now: number) {
     nearest(week, dayEnd - DAY, tolerance, tolerance), nearest(week, dayEnd, tolerance, tolerance), 6 * HOUR);
   function longer(name: 'week' | 'month' | 'allTime', period: number, margin: number, maxGap: number) {
     const points = portfolioPoints(histories.get(name));
-    const whole = points && coveredWindow(points, period, margin, margin, maxGap);
+    // The lifetime curve begins at the vault's first deposit, so a younger vault's whole history is the period.
+    const inception = name === 'allTime' && points && points[0].time > points[points.length - 1].time - period
+      ? points.find(({ equity }) => equity > 0) ?? null : null;
+    const whole = points && (inception
+      ? between(points, inception, points[points.length - 1], maxGap)
+      : coveredWindow(points, period, margin, margin, maxGap));
     if (!whole || Math.abs(whole.end.time - end.time) > 60_000) return null;
     // Hyperliquid's cumulative, flow-adjusted PnL curve, not total account-value difference.
     const value = whole.end.pnl - whole.start.pnl;
@@ -96,7 +101,8 @@ export function readPortfolio(raw: unknown, now: number) {
   }
   const weekly = longer('week', 7 * DAY, 4 * HOUR, 10 * HOUR);
   const monthly = longer('month', 30 * DAY, DAY, 2 * DAY);
-  const quarterly = longer('allTime', 90 * DAY, 2 * DAY, 16 * DAY);
+  // Lifetime samples are about seven days apart, so the nearest one can be 3.5 days from a boundary.
+  const quarterly = longer('allTime', 90 * DAY, 4 * DAY, 16 * DAY);
   const annual = longer('allTime', 365 * DAY, 4 * DAY, 16 * DAY);
   return {
     observedAt: new Date(end.time).toISOString(),
