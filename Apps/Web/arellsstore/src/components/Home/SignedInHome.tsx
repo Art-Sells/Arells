@@ -278,6 +278,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const [connection, setConnection] = useState<{ status: ConnectionStatus; configured: boolean } | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [notice, setNotice] = useState('');
+  const [accountHref, setAccountHref] = useState('/');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
   const connectionReturn = useRef<string | null | undefined>(undefined);
@@ -306,7 +307,14 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
       signal: controller.signal,
-    }).catch(() => undefined);
+    })
+      .then(async (response) => {
+        if (!response.ok || controller.signal.aborted) return;
+        const data = await response.json().catch(() => null);
+        const handle = typeof data?.handle === 'string' ? data.handle.trim() : '';
+        if (handle && !controller.signal.aborted) setAccountHref(`/${encodeURIComponent(handle)}`);
+      })
+      .catch(() => undefined);
     void fetch('/api/investment-connections', {
       credentials: 'same-origin',
       cache: 'no-store',
@@ -357,7 +365,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
         <AboutButton />
       </div>
       <nav className={styles.bottomActions} aria-label="Account shortcuts">
-        <Link className={`${styles.iconButton} ${styles.accountButton}`} href="/my-account" aria-label="My account">
+        <Link className={`${styles.iconButton} ${styles.accountButton}`} href={accountHref} aria-label="My account">
           <span className={styles.profileIcon} aria-hidden="true" />
         </Link>
         <button

@@ -103,7 +103,11 @@ export default function AgentAccount({
     window.addEventListener('hashchange', showLinkedPost);
     return () => window.removeEventListener('hashchange', showLinkedPost);
   }, []);
-  const accountHref = viewingLocalPreview ? '/my-account?personal=1' : viewerSignedIn ? '/my-account' : '/signin';
+  const accountHref = viewingLocalPreview
+    ? (owner?.handle ? `/${owner.handle}` : '/')
+    : viewerSignedIn
+      ? (owner?.handle ? `/${owner.handle}` : '/')
+      : '/signin';
 
   return (
     <main className={styles.profile}>

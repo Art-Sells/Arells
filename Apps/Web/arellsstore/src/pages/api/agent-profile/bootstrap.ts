@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { getSessionFromRequest } from '../../../lib/auth/session';
 import { ensureAgentProfile } from '../../../lib/server/agentProfiles';
+import { getLocalAgentPreview } from '../../../lib/server/localAgentPreview';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -14,10 +15,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const session = await getSessionFromRequest(req);
   if (!session) return res.status(401).end();
   try {
-    await ensureAgentProfile(session.email);
-    return res.status(204).end();
+    const profile = await ensureAgentProfile(session.email);
+    const preview = getLocalAgentPreview(session.email);
+    return res.status(200).json({ handle: preview?.handle ?? profile.handle });
   } catch {
-    // Visiting My Account retries profile creation without blocking sign-in.
+    // Home retries profile creation without blocking sign-in.
     return res.status(503).end();
   }
 }

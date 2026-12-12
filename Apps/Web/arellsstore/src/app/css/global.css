@@ -1,21 +1,5 @@
-/* Sitewide styles — import order matters (chip colors must stay last). */
+/* Sitewide styles. */
 @import './server-seo-summary.css';
 @import './Home.css';
 @import './video-player.css';
 @import './HomeLoaderOverrides.css';
-@import './assets/crypto/xrp-asset-rules.css';
-@import './assets/crypto/bnb-asset-rules.css';
-@import './assets/crypto/solana-asset-rules.css';
-@import './assets/crypto/tron-asset-rules.css';
-@import './assets/crypto/doge-asset-rules.css';
-@import './assets/crypto/cardano-asset-rules.css';
-@import './assets/crypto/stellar-asset-rules.css';
-@import './assets/crypto/bch-asset-rules.css';
-@import './assets/crypto/chainlink-asset-rules.css';
-@import './assets/stocks/nvidia-asset-rules.css';
-@import './assets/stocks/apple-asset-rules.css';
-@import './assets/stocks/alphabet-asset-rules.css';
-@import './assets/stocks/microsoft-asset-rules.css';
-@import './assets/stocks/amazon-asset-rules.css';
-@import './assets/stocks/spacex-asset-rules.css';
-@import './home-myinv-asset-chip-colors.css';

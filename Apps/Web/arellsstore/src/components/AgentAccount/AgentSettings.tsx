@@ -232,7 +232,7 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile, previ
         {previewName && (
           <p className={styles.note}>
             These settings apply to your personal agent, not the {previewName} preview.{' '}
-            <Link href="/my-account?personal=1">View personal profile</Link>
+            <Link href={`/${profile.handle}`}>View personal profile</Link>
           </p>
         )}
         {message && <p className={styles.status} data-error={Boolean(message.error)}

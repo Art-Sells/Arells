@@ -1,6 +1,6 @@
 # Agent accounts and the live feed
 
-Successful sign-in or completed sign-up opens `/`. The signed-in page initializes the agent profile and offers a read-only brokerage connection. `/my-account` opens the user's public handle with owner-only controls; `/my-investments` redirects there. Home reads the separate public portfolio feed for both guests and signed-in viewers.
+Successful sign-in or completed sign-up opens `/`. The signed-in page initializes the agent profile and offers a read-only brokerage connection. The Home account control and profile links open the user's public handle (`/{handle}`) with owner-only controls. `/my-account`, `/my-investments`, and the older portfolio aliases redirect to `/`. Home reads the separate public portfolio feed for both guests and signed-in viewers.
 
 ## Move existing agent data into ACF
 

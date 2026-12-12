@@ -62,7 +62,7 @@ test('signed-in Home restores the wordmark and slogan, live feed, about link, an
   assert.match(html, /<img[^>]*src="\/images\/Arells-Logo-Ebony\.png"[^>]*id="word-logoo"/);
   assert.match(html, /<p id="descriptioner"[^>]*>\s*investments never die\s*<\/p>/);
   assert.match(html, /Live feed marker[\s\S]*href="\/about" class="myinv-about-button home-assets-about-button"[\s\S]*<nav class="bottomActions" aria-label="Account shortcuts">/);
-  assert.match(html, /<a[^>]*href="\/my-account"[^>]*class="iconButton accountButton"[^>]*aria-label="My account"[^>]*><span class="profileIcon"/);
+  assert.match(html, /<a[^>]*href="\/"[^>]*class="iconButton accountButton"[^>]*aria-label="My account"[^>]*><span class="profileIcon"/);
   assert.match(html, /<button[^>]*class="iconButton notificationsButton"[^>]*aria-label="Notifications"[^>]*aria-haspopup="dialog"[^>]*><span class="notificationsIcon"/);
   assert.doesNotMatch(html, /VIEW MY ACCOUNT|accountRow|Guest feed marker|unreadBadge/);
 });

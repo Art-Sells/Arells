@@ -155,7 +155,7 @@ test('the mapped profile has a tagline and personal Settings without treating th
   assert.equal(labeled(view, 'My account'), undefined);
   assert.equal(text(labeled(view, 'Profile navigation').props.children[1]), 'my investments never die');
   const noPersonalProfile = render({ feed: { publicHandle: profile.handle }, viewerSignedIn: true, viewingLocalPreview: true });
-  assert.equal(labeled(noPersonalProfile, 'Settings').props.href, '/my-account?personal=1');
+  assert.equal(labeled(noPersonalProfile, 'Settings').props.href, '/');
 });
 
 test('the profile header hides missing and unchanged 24hr returns', () => {
@@ -292,7 +292,7 @@ test('actual owners get Settings; other viewers get their account or sign-in lin
     const initial = render({ feed, owner, viewerSignedIn: true });
     assert.equal(labeled(initial, 'Home').props.href, '/');
     assert.equal(find(initial, ({ type }) => type === Settings), undefined);
-    assert.equal(labeled(initial, 'My account').props.href, '/my-account');
+    assert.equal(labeled(initial, 'My account').props.href, `/${owner.handle}`);
     const guest = render({ feed, viewerSignedIn: false });
     assert.equal(labeled(guest, 'Sign in').props.href, '/signin');
   }
@@ -337,7 +337,7 @@ test('opening Settings on the local preview reads and changes only the viewer’
   const render = () => { cursor = 0; return Settings({ initialProfile: viewer, viewingOwnProfile: false, previewName: 'Pixel-13' }); };
   const initial = render();
   assert.match(text(initial), /These settings apply to your personal agent, not the Pixel-13 preview/);
-  assert.ok(find(initial, ({ props }) => props.href === '/my-account?personal=1'));
+  assert.ok(find(initial, ({ props }) => props.href === `/${viewer.handle}`));
   slots[0].current = { showModal: () => { actions.push('open'); } };
   labeled(initial, 'Settings').props.onClick();
   await new Promise(setImmediate);

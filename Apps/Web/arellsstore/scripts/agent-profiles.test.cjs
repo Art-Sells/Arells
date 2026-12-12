@@ -264,17 +264,12 @@ test('public profile view only passes settings for the signed-in viewer; aliases
   await profiles.updateAgentProfile(alice, { name: 'Latest Alias' });
   await assert.rejects(renderProfile({ params: { agentName: profile.handle } }), /\/latest-alias/);
   const { default: myAccount } = load('app/my-account/page.tsx', {
-    'next/navigation': redirects,
-    '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
-    '../../lib/server/agentProfiles': profiles,
-    '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
+    'next/navigation': { permanentRedirect: (href) => { throw Error(href); } },
   });
-  await assert.rejects(myAccount({}), /\/latest-alias/);
-  email = undefined;
-  await assert.rejects(myAccount({}), /\/signin/);
+  assert.throws(() => myAccount(), (error) => error instanceof Error && error.message === '/');
 });
 
-test('My Account opens the mapped agent only for the signed-in development tester', async () => {
+test('profile bootstrap returns the mapped preview handle for the development tester', async () => {
   const env = {
     NODE_ENV: 'development',
     AGENT_NOTIFICATIONS_DEV_EMAIL: 'tester@example.invalid',
@@ -286,29 +281,37 @@ test('My Account opens the mapped agent only for the signed-in development teste
   }, { process: { env } });
   let email = 'Tester@example.invalid';
   const ownerLookups = [];
-  const { default: page } = load('app/my-account/page.tsx', {
-    'next/navigation': { redirect: (href) => { throw Error(href); } },
-    '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
-    '../../lib/server/agentProfiles': {
+  const { default: bootstrap } = load('pages/api/agent-profile/bootstrap.ts', {
+    '../../../lib/auth/session': { getSessionFromRequest: async () => email ? { email } : null },
+    '../../../lib/server/agentProfiles': {
       ensureAgentProfile: async (value) => { ownerLookups.push(value); return { handle: 'personal-account' }; },
     },
-    '../../lib/server/localAgentPreview': localPreview,
+    '../../../lib/server/localAgentPreview': localPreview,
   });
-  await assert.rejects(page({}), /\/market-pixel-13/);
-  assert.deepEqual(ownerLookups, []);
-  await assert.rejects(page({ searchParams: { personal: '1' } }), /\/personal-account/);
+  const call = async (status) => {
+    let body;
+    const res = {
+      setHeader() {},
+      status(code) { status.code = code; return this; },
+      end() { return this; },
+      json(payload) { body = payload; return this; },
+    };
+    await bootstrap({ method: 'POST', headers: { 'content-type': 'application/json' } }, res);
+    return body;
+  };
+  const status = {};
+  const previewBody = await call(status);
+  assert.equal(status.code, 200);
+  assert.equal(previewBody?.handle, 'market-pixel-13');
+  assert.deepEqual(ownerLookups, [email]);
   email = 'other@example.invalid';
-  await assert.rejects(page({}), /\/personal-account/);
+  const personal = await call({});
+  assert.equal(personal?.handle, 'personal-account');
   email = undefined;
-  await assert.rejects(page({}), /\/signin/);
-  email = env.AGENT_NOTIFICATIONS_DEV_EMAIL;
-  env.AGENT_NOTIFICATIONS_DEV_HANDLE = 'market-missing';
-  await assert.rejects(page({}), /\/personal-account/);
-  env.AGENT_NOTIFICATIONS_DEV_HANDLE = preview.handle;
-  env.NODE_ENV = 'production';
-  await assert.rejects(page({}), /\/personal-account/);
+  const unauthorized = {};
+  await call(unauthorized);
+  assert.equal(unauthorized.code, 401);
 });
-
 test('logout clears only local auth and investment state, and only after the logout endpoint succeeds', async () => {
   const React = require('react');
   const calls = [];
