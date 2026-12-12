@@ -1,13 +1,15 @@
 /**
- * Email verified success screen — copy above the Bitcoin CTA.
+ * Email verified success screen.
  * Edit this file to change wording (styling is in Home.css: `.auth-verified-welcome*`).
  */
 export const emailVerifiedWelcomeCopy = {
   headline: 'Welcome',
-  paragraphs: ['You are now part of a mission to ensure your investments never die.'],
+  message: 'You are now part of a mission to ensure your investments never die.',
+  ctaLine: 'view Agents to continue',
+  ctaLabel: 'view agents',
 } as const;
 
-/** Shared Phase One mission copy (verified, My Investments). */
+/** Shared Phase One mission copy (My Investments). */
 export const emailVerifiedWelcomePhaseCopy = {
   missionPhaseIntroLines: {
     line1: 'We are currently in',
@@ -57,7 +59,4 @@ export const emailVerifiedWelcomePhaseCopy = {
     ] as const,
     accentLines: ['Episodic Content'] as const,
   },
-  portfolioBenefitLine: 'view Bitcoin to continue',
-  portfolioCtaLabel: 'view Bitcoin',
-  portfolioCtaLoadingLabel: 'Loading Bitcoin',
 } as const;
