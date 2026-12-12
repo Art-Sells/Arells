@@ -235,6 +235,9 @@ const SignUpPageClient: React.FC = () => {
                   <p className="auth-verified-welcome-paragraph">{emailVerifiedWelcomeCopy.message}</p>
                   <div className="auth-verified-welcome-phases auth-verified-welcome-phases--stacked myinv-accent-border">
                     <div className="auth-verified-phase-section myinv-accent-border">
+                      <p className="auth-verified-welcome-phase-line auth-verified-welcome-phase-line--portfolio-cta">
+                        {emailVerifiedWelcomeCopy.ctaLine}
+                      </p>
                       <Link
                         href="/"
                         className="auth-secondary-link auth-submit--accent asset-range-button myinv-range-button auth-verify-success-cta"

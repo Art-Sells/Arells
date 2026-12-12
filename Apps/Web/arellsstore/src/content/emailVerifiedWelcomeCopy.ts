@@ -4,6 +4,7 @@
  */
 export const emailVerifiedWelcomeCopy = {
   headline: 'Welcome',
-  message: 'Your email is verified and your account is ready.',
-  ctaLabel: 'Continue to Home',
+  message: 'You are now part of a mission to ensure your investments never die.',
+  ctaLine: 'view Agents to continue',
+  ctaLabel: 'view agents',
 } as const;
