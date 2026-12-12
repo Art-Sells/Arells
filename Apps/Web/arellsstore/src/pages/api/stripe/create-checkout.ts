@@ -1,60 +1,24 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { getSessionFromRequest } from '../../../lib/auth/session';
 import { resolveAppOrigin } from '../../../lib/auth/origin';
-import { ensureReferralCodeForUser } from '../../../lib/auth/referral';
-import {
-  alienPortraitKey,
-  normalizeAlienPhotoAsset,
-} from '../../../lib/server/alienPhoto';
-import { getServerS3 } from '../../../lib/server/awsS3';
+import { normalizeAlienPhotoAsset } from '../../../lib/server/alienPhoto';
 import {
   attachCheckoutSession,
   createPendingCredit,
   findPaidUnusedCredit,
 } from '../../../lib/server/characterGenerationCredit';
-import { s3BucketNameOrThrow } from '../../../lib/server/s3Bucket';
 import { getStripe, stripePriceCharacterGenerationOrThrow } from '../../../lib/server/stripe';
 
 function sanitizeReturnPath(raw: unknown): string {
-  if (typeof raw !== 'string') return '/bitcoin';
+  if (typeof raw !== 'string') return '/';
   const path = raw.trim();
-  if (!path.startsWith('/') || path.startsWith('//') || path.includes('://')) return '/bitcoin';
-  if (path.length > 200) return '/bitcoin';
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('://')) return '/';
+  if (path.length > 200) return '/';
   return path;
 }
 
-async function userHasPortrait(email: string, assetId: string): Promise<boolean> {
-  const s3 = getServerS3();
-  try {
-    await s3
-      .headObject({
-        Bucket: s3BucketNameOrThrow(),
-        Key: alienPortraitKey(email, assetId),
-      })
-      .promise();
-    return true;
-  } catch (err) {
-    const e = err as { code?: string; statusCode?: number };
-    if (e?.code === 'NotFound' || e?.code === 'NoSuchKey' || e?.statusCode === 404) {
-      return false;
-    }
-    console.error('create-checkout portrait check', err);
-    return false;
-  }
-}
-
-/** After pay: no character → /bitcoin; has character → /bitcoin/my-character/{shareId}. */
-async function resolvePostPaymentPath(email: string, assetId: string): Promise<string> {
-  const hasPortrait = await userHasPortrait(email, assetId);
-  if (!hasPortrait) return '/bitcoin';
-  try {
-    const shareId = await ensureReferralCodeForUser(email);
-    if (shareId) return `/bitcoin/my-character/${shareId}`;
-  } catch (err) {
-    console.error('create-checkout shareId', err);
-  }
-  return '/bitcoin/my-character';
-}
+/** Asset pages sunsettled — post-pay success returns Home. */
+const POST_PAYMENT_PATH = '/';
 
 const handler = async (req: NextApiRequest, res: NextApiResponse) => {
   if (req.method !== 'POST') {
@@ -94,7 +58,7 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
       assetId,
     });
 
-    const successPath = await resolvePostPaymentPath(session.email, assetId);
+    const successPath = POST_PAYMENT_PATH;
     const stripe = getStripe();
     const price = stripePriceCharacterGenerationOrThrow();
     const successJoin = successPath.includes('?') ? '&' : '?';

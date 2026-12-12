@@ -9,12 +9,36 @@ const nextConfig = {
     },
   },
   async redirects() {
+    const assetPaths = [
+      'bitcoin',
+      'ethereum',
+      'xrp',
+      'bnb',
+      'solana',
+      'tron',
+      'dogecoin',
+      'cardano',
+      'stellar',
+      'bitcoin-cash',
+      'chainlink',
+      'nvidia',
+      'apple',
+      'alphabet',
+      'microsoft',
+      'amazon',
+      'spacex',
+      'thebitcoinalienreport',
+    ];
     return [
       { source: '/analytics-internal', destination: '/metrics', permanent: true },
-      { source: '/my-portfolio', destination: '/my-investments', permanent: true },
-      { source: '/earn-money-weekly', destination: '/my-investments', permanent: true },
-      { source: '/thebitcoinalienrace', destination: '/bitcoin', permanent: true },
-      { source: '/thebitcoinalienrace/:date', destination: '/bitcoin', permanent: true },
+      { source: '/my-portfolio', destination: '/', permanent: true },
+      { source: '/earn-money-weekly', destination: '/', permanent: true },
+      { source: '/thebitcoinalienrace', destination: '/', permanent: true },
+      { source: '/thebitcoinalienrace/:date', destination: '/', permanent: true },
+      ...assetPaths.flatMap((path) => [
+        { source: `/${path}`, destination: '/', permanent: true },
+        { source: `/${path}/:path*`, destination: '/', permanent: true },
+      ]),
     ];
   },
   async headers() {

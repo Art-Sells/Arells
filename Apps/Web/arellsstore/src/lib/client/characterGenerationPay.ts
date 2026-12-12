@@ -44,8 +44,8 @@ export function peekPaidCreditPending(assetId: string): boolean {
 export type EnsureCharacterPayResult = 'ready' | 'redirecting';
 
 function currentReturnPath(): string {
-  if (typeof window === 'undefined') return '/bitcoin';
-  return `${window.location.pathname}${window.location.search}` || '/bitcoin';
+  if (typeof window === 'undefined') return '/';
+  return `${window.location.pathname}${window.location.search}` || '/';
 }
 
 export async function hasPaidCharacterCredit(assetId: string): Promise<boolean> {

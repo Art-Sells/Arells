@@ -4,12 +4,12 @@ import { resolveAppOrigin } from '../../../lib/auth/origin';
 import { getStripe } from '../../../lib/server/stripe';
 
 function sanitizeReturnPath(raw: unknown): string {
-  if (typeof raw !== 'string') return '/bitcoin/my-character';
+  if (typeof raw !== 'string') return '/';
   const path = raw.trim();
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('://')) {
-    return '/bitcoin/my-character';
+    return '/';
   }
-  if (path.length > 200) return '/bitcoin/my-character';
+  if (path.length > 200) return '/';
   return path;
 }
 
