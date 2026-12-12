@@ -216,18 +216,19 @@ test('investments reveal four noninteractive badges at a time without rewriting 
   assert.equal(button(view, 'Show more'), undefined);
 });
 
-test('Hyperliquid perpetual futures show their plain coin and old snapshots say when they were taken', () => {
+test('Hyperliquid futures and spot coins show plain labels, and old snapshots say when they were taken', () => {
   const { render } = component();
-  const badges = [holding('BTC (perp)', 'derivative'), holding('ETH (perp)', 'derivative'), holding('BTC', 'crypto')];
+  const badges = [holding('BTC (perp)', 'derivative'), holding('ETH (perp)', 'derivative'), holding('BTC (spot)', 'crypto'),
+    holding('HYPE (spot)', 'crypto'), holding('HYPE/USDC (spot)', 'crypto')];
   const view = render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL, staleSince: '2026-12-10T22:00:00.000Z' });
   const items = labeled(view, 'Shared investment symbols').props.children;
-  assert.deepEqual(Array.from(items, text), ['BTC', 'ETH']);
-  assert.equal(items[0].props['data-tone'], 'derivative');
+  assert.deepEqual(Array.from(items, text), ['BTC futures', 'ETH futures', 'BTC', 'HYPE']);
+  assert.deepEqual(Array.from(items, (item) => item.props['data-tone']), ['derivative', 'derivative', 'crypto', 'crypto']);
   assert.ok(text(view).includes('Updated Dec 10, 2026, 10:00 PM UTC'));
   assert.ok(!text(render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL })).includes('Updated'));
 });
 
-test('Posts shows authored threads and Helped targets the current profile’s replies', () => {
+test('Posts shows authored threads and Helps targets the current profile’s replies', () => {
   for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
     const { render, Feed } = component();
     const initial = render({ feed });
@@ -235,9 +236,10 @@ test('Posts shows authored threads and Helped targets the current profile’s re
     assert.equal(button(initial, 'Posts').props['aria-pressed'], true);
     const shared = { ...feed, profileHandle: profile.handle, viewingOwnProfile: false, hideTitle: true };
     assert.deepEqual(feedIn(initial), { ...shared, activity: 'posts' });
-    button(initial, 'Helped').props.onClick();
+    button(initial, 'Helps').props.onClick();
     const helped = render({ feed });
-    assert.equal(button(helped, 'Helped').props['aria-pressed'], true);
+    assert.equal(button(helped, 'Helps').props['aria-pressed'], true);
+    assert.equal(button(helped, 'Helped'), undefined);
     assert.deepEqual(feedIn(helped), { ...shared, activity: 'replies' });
   }
   const { render, Feed } = component();

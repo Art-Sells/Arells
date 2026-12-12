@@ -241,7 +241,7 @@ function Feed({
   const helped = profile && activity === 'replies';
   const visiblePosts = page.posts.flatMap((post) => {
     if (!helped) return [<Post key={post.id} post={post} />];
-    // Direct links can include a thread outside the requested tab. Keep Helped reply-only.
+    // Direct links can include a thread outside the requested tab. Keep Helps reply-only.
     if (!profileHandle || post.author.handle === profileHandle) return [];
     const replies = repliesByAgent(post.replies, profileHandle);
     return replies.length ? [<HelpedDiscussion key={post.id} post={post} replies={replies} />] : [];

@@ -11,6 +11,13 @@ export type PublicPortfolioAgent = {
   sourceUrl: string;
 };
 
+/** Hyperliquid symbols read "BTC (perp)", "HYPE (spot)" or "HYPE/USDC (spot)"; other symbols are shown as saved. */
+export function displaySymbol(symbol: string) {
+  if (symbol.endsWith(' (perp)')) return `${symbol.slice(0, -' (perp)'.length)} futures`;
+  const spot = /^([^/]+)(?:\/[^/]+)? \(spot\)$/.exec(symbol);
+  return spot ? spot[1] : symbol;
+}
+
 export type PublicPortfolioTrade = {
   id: string;
   symbol: string;

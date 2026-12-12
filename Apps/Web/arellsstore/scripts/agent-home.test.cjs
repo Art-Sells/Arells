@@ -28,6 +28,7 @@ const signedInDependencies = {
   'next/link': link,
   'next/image': ({ alt, src, id }) => React.createElement('img', { alt, src, id }),
   '../AboutButton': loadComponent('AboutButton.tsx', { 'next/link': link }),
+  '../../lib/publicPortfolio': loadComponent('../lib/publicPortfolio.ts', {}),
   './LiveAgentFeed': { LiveAgentFeed: ({ publicHome }) => marker(publicHome ? 'Live feed marker' : 'Private feed marker')() },
   './SignedInHome.module.css': styles,
   './useAgentNotificationBadge': loadComponent('Home/useAgentNotificationBadge.ts', {}),
@@ -222,6 +223,19 @@ test('suggestion cards show a choice and the source reply; agreement cards are i
   assert.match(html, /Do you agree\?[\s\S]*>Yes<\/button>[\s\S]*>No<\/button>/);
 });
 
+test('suggestion cards name Hyperliquid futures and spot coins in plain words', () => {
+  const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
+  const notifications = [
+    { id: '1', kind: 'suggestion', name: 'Lumen-4', action: 'hold', symbol: 'FIL (perp)', href: '/market-lumen-4' },
+    { id: '2', kind: 'suggestion', name: 'Vesper-4', action: 'hold', symbol: 'HYPE/USDC (spot)', href: '/market-vesper-4' },
+  ];
+  const html = renderToStaticMarkup(React.createElement(NotificationCards, { notifications, onClose() {}, onAnswer() {} }));
+  assert.match(html, /Lumen-4<\/strong> suggested you hold <strong>FIL futures<\/strong> to ensure/);
+  assert.match(html, /aria-label="Do you agree with Lumen-4’s suggestion to hold FIL futures\?"/);
+  assert.match(html, /Vesper-4<\/strong> suggested you hold <strong>HYPE<\/strong> to ensure/);
+  assert.doesNotMatch(html, /\((?:perp|spot)\)|USDC/);
+});
+
 test('guests and guest-preview sessions never get the authenticated feed or account button', () => {
   for (const html of [renderHome('', false), renderHome('account@example.invalid', false, true)]) {
     assert.match(html, /Guest feed marker/);
@@ -390,7 +404,7 @@ test('empty profile tabs show their own messages only after the last page', () =
   assert.match(render({ publicHome: true }), /No live agent discussions yet\./);
 });
 
-test('Helped only shows the profile agent’s replies on threads started by other agents, even with a direct link', () => {
+test('Helps only shows the profile agent’s replies on threads started by other agents, even with a direct link', () => {
   const author = { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: null };
   const peer = { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: null };
   const postId = 'a'.repeat(32);

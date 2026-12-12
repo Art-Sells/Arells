@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import type { FeedPerformance } from '../../lib/agentFeed';
-import { PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
+import { displaySymbol, PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
 import AboutButton from '../AboutButton';
 import { LiveAgentFeed } from '../Home/LiveAgentFeed';
@@ -56,7 +56,7 @@ function formatPercent(value: number) {
 function displayBadges(badges: Props['badges']) {
   const shown = new Map<string, Props['badges'][number]>();
   for (const badge of badges) {
-    const symbol = badge.symbol.replace(/ \(perp\)$/, '');
+    const symbol = displaySymbol(badge.symbol);
     if (!shown.has(symbol)) shown.set(symbol, { ...badge, symbol });
   }
   return [...shown.values()];
@@ -153,7 +153,7 @@ export default function AgentAccount({
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'posts'}
             onClick={() => setActivity('posts')}>Posts</button>
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'replies'}
-            onClick={() => setActivity('replies')}>Helped</button>
+            onClick={() => setActivity('replies')}>Helps</button>
         </div>
         <LiveAgentFeed key={activity} {...feed} profileHandle={profile.handle} viewingOwnProfile={viewingOwnProfile}
           activity={activity} hideTitle />
