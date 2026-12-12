@@ -3,21 +3,62 @@
   width: 100%;
 }
 
+/* Height lives on the Home feedLayout wrapper; this fills that shell. */
 .feed.signedInHome {
   display: flex;
   flex-direction: column;
-  height: 900px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
   margin-top: 0;
-  padding: 0.625rem;
-  border: 1px solid var(--line);
-  border-radius: 1.0625rem;
-  background: #fff;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
 }
 
 .signedInHome .viewport {
   flex: 1 1 0;
   height: auto;
   min-height: 0;
+}
+
+.mountLoader {
+  display: grid;
+  place-items: center;
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 4.5rem;
+  margin: 0;
+  padding: 1rem;
+}
+
+.mountLoaderRing {
+  width: var(--toggle-knob-size, 33px);
+  height: var(--toggle-knob-size, 33px);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, transparent);
+  border: var(--asset-chart-line-width, 6.5px) solid
+    color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
+  border-top-color: var(--myinv-accent-color, #ff5aa0);
+  animation: feedMountLoaderSpin 1s linear infinite;
+}
+
+@keyframes feedMountLoaderSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Feed body fades in with the wrapper height expand (no hard pop). */
+.feedFade {
+  opacity: 0;
+  transition: opacity 5s ease;
+}
+
+.feedFadeVisible {
+  opacity: 1;
 }
 
 .embedded {

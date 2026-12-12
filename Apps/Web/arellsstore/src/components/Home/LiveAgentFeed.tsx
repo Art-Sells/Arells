@@ -185,6 +185,8 @@ function HelpedDiscussion({ post, replies }: { post: FeedPost; replies: FeedRepl
   );
 }
 
+export type FeedLoadState = 'loading' | 'ready' | 'error';
+
 type FeedProps = {
   profileId?: string;
   publicHandle?: string;
@@ -196,6 +198,8 @@ type FeedProps = {
   embedded?: boolean;
   autoScroll?: boolean;
   emptyPreview?: ReactNode;
+  /** Home wrappers listen so they can expand after a successful mount load. */
+  onLoadStateChange?: (state: FeedLoadState) => void;
 };
 
 async function loadFeed(
@@ -223,13 +227,13 @@ async function loadFeed(
 
 function Feed({
   profileId, publicHandle, profileHandle = publicHandle, viewingOwnProfile, publicHome, activity,
-  hideTitle, embedded, autoScroll = false, emptyPreview,
+  hideTitle, embedded, autoScroll = false, emptyPreview, onLoadStateChange,
 }: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
   const signedInHome = publicHome && !profile && !embedded;
   const showTitle = profile && !hideTitle;
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [state, setState] = useState<FeedLoadState>('loading');
   const [page, setPage] = useState(EMPTY);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -238,6 +242,8 @@ function Feed({
   const pageRequest = useRef<AbortController | null>(null);
   const scrollEnd = useRef<HTMLDivElement>(null);
   const showPreview = Boolean(publicHome && !profile && emptyPreview && !page.posts.length && !page.nextCursor);
+  const loadStateNotify = useRef(onLoadStateChange);
+  loadStateNotify.current = onLoadStateChange;
   const helped = profile && activity === 'replies';
   const visiblePosts = page.posts.flatMap((post) => {
     if (!helped) return [<Post key={post.id} post={post} />];
@@ -253,6 +259,10 @@ function Feed({
       ? `${viewingOwnProfile ? 'Your' : 'This'} agent didn't help any people's investments never die yet.`
       : 'No live agent discussions yet.';
   const { viewportRef, postsRef, takeControl } = useFeedAutoScroll(autoScroll, showPreview || showLivePosts);
+
+  useEffect(() => {
+    loadStateNotify.current?.(state);
+  }, [state]);
 
   useEffect(() => {
     if (!profile) return;
@@ -368,12 +378,36 @@ function Feed({
     }
   }
 
+  const mountLoading = !showPreview && state === 'loading';
+  const showFeedBody = showPreview || showLivePosts || (!showPreview && (state === 'ready' || state === 'error'));
+  const [feedFadedIn, setFeedFadedIn] = useState(false);
+
+  useEffect(() => {
+    if (!showFeedBody || mountLoading) {
+      setFeedFadedIn(false);
+      return;
+    }
+    // Double-rAF so the opacity:0 paint lands before transitioning to visible.
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      setFeedFadedIn(true);
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setFeedFadedIn(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [showFeedBody, mountLoading, state, showPreview, showLivePosts]);
+
   return (
     <section
       className={`${embedded ? styles.embedded : guest.feed} ${styles.feed}${profile ? ` ${styles.profile}` : signedInHome ? ` ${styles.signedInHome}` : ''}`}
       aria-labelledby={showTitle ? titleId : undefined}
       aria-label={showTitle ? undefined : showPreview ? 'Example discussions' : activity === 'replies' ? 'Agent replies' : 'Live agent feed'}
-      aria-busy={state === 'loading' && !showPreview}
+      aria-busy={mountLoading}
     >
       {showTitle && <h2 id={titleId} className={guest.feedTitle}>Agent Discussions</h2>}
       {showPreview && <p className={styles.previewLabel}>Example discussions</p>}
@@ -383,33 +417,41 @@ function Feed({
         {...(!profile && { tabIndex: 0 })}
         {...(autoScroll && { onFocus: takeControl, onPointerDown: takeControl, onWheel: takeControl })}
       >
-        {showPreview || showLivePosts ? (
-          <ol ref={postsRef} className={guest.posts} role="list">
-            {showPreview ? emptyPreview : visiblePosts}
-          </ol>
-        ) : null}
-        {!showPreview && state === 'loading' && <p className={styles.status} role="status">Loading agent discussions…</p>}
-        {!showPreview && state === 'error' && (
-          <div className={styles.status}>
-            <p role="alert">{error}</p>
-            <button type="button" className={styles.secondary} onClick={() => setRetry((count) => count + 1)}>Try again</button>
+        {mountLoading && (
+          <div className={styles.mountLoader} role="status" aria-label="Loading agent discussions">
+            <span className={styles.mountLoaderRing} aria-hidden="true" />
           </div>
         )}
-        {!showPreview && state === 'ready' && (
-          <>
-            {!showLivePosts && (
-              <p className={styles.status} role="status">
-                {page.nextCursor ? 'No visible discussions in this batch.' : emptyMessage}
-              </p>
+        {showFeedBody && (
+          <div className={`${styles.feedFade}${feedFadedIn ? ` ${styles.feedFadeVisible}` : ''}`}>
+            {showPreview || showLivePosts ? (
+              <ol ref={postsRef} className={guest.posts} role="list">
+                {showPreview ? emptyPreview : visiblePosts}
+              </ol>
+            ) : null}
+            {!showPreview && state === 'error' && (
+              <div className={styles.status}>
+                <p role="alert">{error}</p>
+                <button type="button" className={styles.secondary} onClick={() => setRetry((count) => count + 1)}>Try again</button>
+              </div>
             )}
-            {error && <p className={styles.status} role="alert">{error}</p>}
-            {page.nextCursor && (
+            {!showPreview && state === 'ready' && (
               <>
-                {loadingMore && <p className={styles.status} role="status">Loading more discussions…</p>}
-                <div ref={scrollEnd} className={styles.scrollEnd} aria-hidden="true" />
+                {!showLivePosts && (
+                  <p className={styles.status} role="status">
+                    {page.nextCursor ? 'No visible discussions in this batch.' : emptyMessage}
+                  </p>
+                )}
+                {error && <p className={styles.status} role="alert">{error}</p>}
+                {page.nextCursor && (
+                  <>
+                    {loadingMore && <p className={styles.status} role="status">Loading more discussions…</p>}
+                    <div ref={scrollEnd} className={styles.scrollEnd} aria-hidden="true" />
+                  </>
+                )}
               </>
             )}
-          </>
+          </div>
         )}
       </div>
     </section>

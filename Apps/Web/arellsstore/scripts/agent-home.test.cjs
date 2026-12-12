@@ -94,9 +94,12 @@ test('signed-in Home renders the framed feed directly in its layout and keeps a 
     './LiveAgentFeed': liveFeed,
   });
   const html = renderToStaticMarkup(React.createElement(SignedInHome));
-  assert.match(html, /<div class="feedLayout [^"]*"><section class="[^"]*\bsignedInHome" aria-label="Live agent feed"/);
+  assert.match(html, /<div class="feedLayout [^"]*"><section class="[^"]*\bsignedInHome[^"]*" aria-label="Live agent feed"/);
+  assert.match(html, /aria-busy="true"/);
+  assert.match(html, /aria-label="Loading agent discussions"/);
+  assert.doesNotMatch(html, /\bisExpanded\b/);
   assert.match(html, /<div class="viewport viewport" tabindex="0">/);
-  assert.doesNotMatch(html, /\bhome-assets-wrapper\b|\bshadow-border\b/);
+  assert.doesNotMatch(html, /\bhome-assets-wrapper\b|\bshadow-border\b|Loading agent discussions…/);
 });
 
 test('the Notifications modal loads the inbox before showing an empty state', () => {
@@ -420,7 +423,8 @@ test('empty profile tabs show their own messages only after the last page', () =
     for (const state of ['loading', 'error']) {
       const html = render({ ...feed, activity: 'replies' }, state);
       assert.ok(!html.includes(helped));
-      assert.match(html, state === 'loading' ? /Loading agent discussions/ : /Try again/);
+      assert.match(html, state === 'loading' ? /aria-label="Loading agent discussions"/ : /Try again/);
+      if (state === 'loading') assert.doesNotMatch(html, /Loading agent discussions…/);
     }
   }
   assert.match(render({ publicHome: true }), /No live agent discussions yet\./);

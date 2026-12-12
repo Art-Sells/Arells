@@ -279,6 +279,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const [dismissed, setDismissed] = useState(false);
   const [notice, setNotice] = useState('');
   const [accountHref, setAccountHref] = useState('/');
+  const [feedExpanded, setFeedExpanded] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
   const connectionReturn = useRef<string | null | undefined>(undefined);
@@ -357,8 +358,15 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       </div>
       {notice && <p className={styles.notice} role="status">{notice}</p>}
 
-      <div className={`${styles.feedLayout} home-section-width page-slide-down page-slide-down--no-opacity`}>
-        <LiveAgentFeed publicHome />
+      <div
+        className={`${styles.feedLayout}${feedExpanded ? ` ${styles.isExpanded}` : ''} home-section-width page-slide-down page-slide-down--no-opacity`}
+      >
+        <LiveAgentFeed
+          publicHome
+          onLoadStateChange={(loadState) => {
+            if (loadState === 'ready') setFeedExpanded(true);
+          }}
+        />
       </div>
 
       <div className={`home-assets-about-wrap${slideIn ? ' page-slide-in' : ''}`}>

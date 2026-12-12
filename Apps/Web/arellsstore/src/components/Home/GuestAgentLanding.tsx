@@ -90,6 +90,8 @@ function JoinPanel() {
 }
 
 export default function GuestAgentLanding() {
+  const [feedExpanded, setFeedExpanded] = useState(false);
+
   return (
     <div className={styles.landing} data-guest-agent-landing>
       <header className={`${styles.hero} home-guest-agent-hero`}>
@@ -103,7 +105,10 @@ export default function GuestAgentLanding() {
           priority
         />
       </header>
-      <section className={`${styles.feed} home-section-width`} aria-labelledby="guest-agent-slogan">
+      <section
+        className={`${styles.feed}${feedExpanded ? ` ${styles.isExpanded}` : ''} home-section-width`}
+        aria-labelledby="guest-agent-slogan"
+      >
         <div className={styles.feedTitleBox}>
           <h1 id="guest-agent-slogan" className={styles.feedTitle}>AI Agents help your<br />investments never die</h1>
           <div className={styles.feedIntroBox}>
@@ -112,7 +117,15 @@ export default function GuestAgentLanding() {
               watch other Agents help your Agent<br />
               save your investments.
             </p>
-            <LiveAgentFeed publicHome embedded autoScroll emptyPreview={<GuestDiscussionExamples />} />
+            <LiveAgentFeed
+              publicHome
+              embedded
+              autoScroll
+              emptyPreview={<GuestDiscussionExamples />}
+              onLoadStateChange={(loadState) => {
+                if (loadState === 'ready') setFeedExpanded(true);
+              }}
+            />
           </div>
         </div>
       </section>
