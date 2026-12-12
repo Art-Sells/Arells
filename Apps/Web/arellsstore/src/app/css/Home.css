@@ -5219,7 +5219,8 @@ a.asset-action-button--myinv-asset-link {
 	animation-fill-mode: both;
 }
 
-.home-assets-wrapper.page-slide-down {
+.home-assets-wrapper.page-slide-down,
+.page-slide-down.page-slide-down--no-opacity {
 	animation-name: pageSlideUpNoOpacity;
 }
 

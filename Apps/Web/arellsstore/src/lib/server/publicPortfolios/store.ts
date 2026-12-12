@@ -1,0 +1,139 @@
+import { randomUUID } from 'node:crypto';
+import type { PublicPortfolioSnapshot } from '../../publicPortfolio';
+import { getServerS3, isMissingS3Object } from '../awsS3';
+import { publicPortfolioStoragePrefix } from '../publicPortfolioStorage';
+import { s3BucketNameOrThrow } from '../s3Bucket';
+import { HOUR } from './normalize';
+
+const PREFIX = publicPortfolioStoragePrefix('public-portfolios');
+const CONTROL = `${PREFIX}control.json`;
+const CHUNK = 4;
+const COOLDOWN = 65_000;
+const LEASE_DURATION = 45_000;
+const ATTEMPTS_PER_HOUR = 3;
+const S3_TIMEOUT = 3_000;
+
+type Versioned<T> = { value: T; etag: string };
+type Budget = { attempts: number; done: boolean };
+type Control = {
+  slot: number;
+  lastStartedAt: number;
+  lease?: { token: string; expiresAt: number };
+  budget: Record<string, Budget>;
+};
+type Saved = { slot: number; snapshot: PublicPortfolioSnapshot };
+type Source = { address: string; profile: { handle: string } };
+const latestKey = ({ profile, address }: Source) => `${PREFIX}${profile.handle}/${address}/latest.json`;
+const slotKey = ({ profile, address }: Source, slot: number) => `${PREFIX}${profile.handle}/${address}/hourly/${slot}.json`;
+type Claim = { status: 'claimed'; token: string; slot: number; handles: string[] };
+type Skip = { status: 'busy' | 'cooled-down' | 'complete' | 'retry-exhausted' };
+
+async function bounded<T>(request: { promise(): Promise<T>; abort(): unknown }): Promise<T> {
+  const timer = setTimeout(() => request.abort(), S3_TIMEOUT);
+  try {
+    return await request.promise();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function get<T>(key: string): Promise<Versioned<T> | null> {
+  try {
+    const data = await bounded(getServerS3().getObject({ Bucket: s3BucketNameOrThrow(), Key: key }));
+    if (!data.Body || !data.ETag) throw new Error('Public portfolios object missing body or version');
+    return { value: JSON.parse(data.Body.toString()) as T, etag: data.ETag };
+  } catch (error) {
+    if (isMissingS3Object(error)) return null;
+    throw error;
+  }
+}
+
+async function put(key: string, value: unknown, etag?: string): Promise<boolean> {
+  try {
+    const request = getServerS3().putObject({
+      Bucket: s3BucketNameOrThrow(),
+      Key: key,
+      ContentType: 'application/json',
+      Body: JSON.stringify(value),
+      ...(!etag ? { IfNoneMatch: '*' } : {}),
+    });
+    // The checked-in AWS SDK v2 model does not expose PUT If-Match.
+    if (etag) request.on('build', () => { request.httpRequest.headers['If-Match'] = etag; });
+    await bounded(request);
+    return true;
+  } catch (error) {
+    const { statusCode, code } = (error ?? {}) as { statusCode?: number; code?: string };
+    if (statusCode === 412 || statusCode === 409 || code === 'PreconditionFailed' || code === 'ConditionalRequestConflict') return false;
+    throw error;
+  }
+}
+
+export async function acquireSync(handles: readonly string[]): Promise<Claim | Skip> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const current = await get<Control>(CONTROL);
+    const now = Date.now();
+    const slot = now - (now % HOUR);
+    const state = current?.value;
+    if (state && (state.slot > slot || (state.lease && state.lease.expiresAt > now))) return { status: 'busy' };
+    const budget = state?.slot === slot ? state.budget : {};
+    const pending = handles.filter((handle) => !budget[handle]?.done);
+    if (!pending.length) return { status: 'complete' };
+    const eligible = pending.filter((handle) => (budget[handle]?.attempts ?? 0) < ATTEMPTS_PER_HOUR);
+    if (!eligible.length) return { status: 'retry-exhausted' };
+    // Covers requests made late in the prior invocation, even after cold starts
+    // or an hourly boundary; reserve across all handles before any provider I/O.
+    if (state && now - state.lastStartedAt < COOLDOWN + LEASE_DURATION) return { status: 'cooled-down' };
+    const selection = eligible.sort((a, b) => (budget[a]?.attempts ?? 0) - (budget[b]?.attempts ?? 0)).slice(0, CHUNK);
+    const token = randomUUID();
+    const next = {
+      slot,
+      lastStartedAt: now,
+      lease: { token, expiresAt: now + LEASE_DURATION },
+      budget: { ...budget },
+    };
+    for (const handle of selection) next.budget[handle] = { attempts: (budget[handle]?.attempts ?? 0) + 1, done: false };
+    if (await put(CONTROL, next, current?.etag)) return { status: 'claimed', token, slot, handles: selection };
+  }
+  return { status: 'busy' };
+}
+
+export async function finishSync(claim: Claim, succeeded: readonly string[]) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await get<Control>(CONTROL);
+    if (!current || current.value.lease?.token !== claim.token) return;
+    const { lease: _lease, ...state } = current.value;
+    const budget = { ...state.budget };
+    for (const handle of succeeded) budget[handle] = { ...budget[handle], done: true };
+    if (await put(CONTROL, { ...state, budget }, current.etag)) return;
+  }
+  throw new Error('Public portfolio sync lease contention');
+}
+
+export async function latestSnapshot(source: Source): Promise<PublicPortfolioSnapshot | null> {
+  return (await get<Saved>(latestKey(source)))?.value.snapshot ?? null;
+}
+
+export async function savedSnapshotForSlot(source: Source, slot: number): Promise<PublicPortfolioSnapshot | null> {
+  return (await get<Saved>(slotKey(source, slot)))?.value.snapshot ?? null;
+}
+
+export async function publishSnapshot(source: Source, slot: number, snapshot: PublicPortfolioSnapshot) {
+  let canonical: Saved | undefined;
+  const hourly = slotKey(source, slot);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (await put(hourly, { slot, snapshot } satisfies Saved)) {
+      canonical = { slot, snapshot };
+      break;
+    }
+    canonical = (await get<Saved>(hourly))?.value;
+    if (canonical) break;
+  }
+  if (!canonical) throw new Error('Hourly public portfolio snapshot contention');
+  const pointer = latestKey(source);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const latest = await get<Saved>(pointer);
+    if (latest && latest.value.slot >= slot) return;
+    if (await put(pointer, canonical, latest?.etag)) return;
+  }
+  throw new Error('Latest public portfolio snapshot contention');
+}
