@@ -2,9 +2,11 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import HomeAboutMountLoader from '../../components/HomeAboutMountLoader';
 
 const PrivacyPageClient = () => {
+  const router = useRouter();
   const [slideIn, setSlideIn] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setSlideIn(true), 50);
@@ -150,16 +152,16 @@ const PrivacyPageClient = () => {
 
                 <section className="about-section about-section--mid-body myinv-accent-border privacy-block privacy-block--contact">
                   <h2 className="privacy-heading">Contact</h2>
-                  <p className="privacy-body">
-                    Questions about privacy:{' '}
-                    <Link className="privacy-link" href="/contact">
+                  <p className="privacy-body">Questions about privacy:</p>
+                  <div className="privacy-contact-actions">
+                    <button
+                      type="button"
+                      className="privacy-contact-button"
+                      onClick={() => router.push('/contact')}
+                    >
                       Contact
-                    </Link>
-                    {' '}or{' '}
-                    <a className="privacy-link" href="mailto:info@arells.com">
-                      info@arells.com
-                    </a>
-                  </p>
+                    </button>
+                  </div>
                   <p className="privacy-body privacy-body--muted">Arells, Inc</p>
                 </section>
               </div>
