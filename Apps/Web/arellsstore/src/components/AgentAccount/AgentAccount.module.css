@@ -467,17 +467,16 @@
   overflow-wrap: anywhere;
 }
 
-.amount:not([data-direction]) {
-  color: var(--account-muted);
-  font-size: 15px;
-}
-
 .amountSymbol,
 .amountValue {
   font-size: 30px;
   font-weight: 700;
   letter-spacing: -2px;
-  opacity: 1;
+}
+
+/* Placeholder digits only — never the bordered amount box. */
+.amountZeroPlaceholder {
+  opacity: 0.5;
 }
 
 .amountSymbol {
@@ -773,25 +772,33 @@
   outline-offset: 2px;
 }
 
+/* <dialog> is a full-viewport scrollport so sides outside the card stay scrollable;
+   the panel keeps a fixed max height (no dvh) so it doesn’t resize with page height. */
 .dialog {
+  inset: 0;
   box-sizing: border-box;
-  /* Same width shell as `.profile` / my-investments — media query must follow this block. */
-  width: min(700px, calc(100% - 20px));
-  min-width: 350px;
-  max-height: min(90dvh, 700px);
-  margin: auto;
-  padding: 0 clamp(12px, 4vw, 18px) 14px;
-  border: 1px solid var(--account-line);
-  border-radius: 16px;
-  background: #fff;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: transparent;
   color: var(--account-ink);
-  box-shadow: 0 4px 22px rgb(42 35 33 / 16%);
+  box-shadow: none;
   font: 14px/1.35 Arial, sans-serif;
   text-align: left;
-  overflow-y: auto;
+  overflow: auto;
   overscroll-behavior: contain;
   /* Rendered inside `.topActions`, whose pointer-events: none is inherited. */
   pointer-events: auto;
+}
+
+.dialog[open] {
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
 }
 
 .dialog::backdrop { background: rgb(35 25 29 / 30%); }
@@ -816,8 +823,25 @@
   to { opacity: 0; }
 }
 
+.dialogPanel {
+  box-sizing: border-box;
+  /* Same width shell as `.profile` / my-investments — media query must follow this block. */
+  width: min(700px, calc(100% - 20px));
+  min-width: 350px;
+  max-height: 700px;
+  margin: 0;
+  padding: 0 clamp(12px, 4vw, 18px) 14px;
+  border: 1px solid var(--account-line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 4px 22px rgb(42 35 33 / 16%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
 @media (max-width: 750px) {
-  .dialog {
+  .dialogPanel {
     width: min(340px, calc(100% - 20px));
     min-width: 0;
   }
@@ -825,7 +849,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dialog[open],
-  .dialog[open]::backdrop {
+  .dialog[open]::backdrop,
+  .dialog[open][data-closing],
+  .dialog[open][data-closing]::backdrop {
     animation: none;
   }
 }
@@ -932,6 +958,14 @@
   gap: 6px;
 }
 
+.connectedAccountsTitle {
+  margin: 0;
+  color: var(--account-ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
 .connections {
   display: grid;
   gap: 6px;
@@ -942,11 +976,23 @@
 
 .connection {
   display: grid;
+  justify-items: center;
   gap: 5px;
   padding: 7px;
   border: 1px solid var(--account-line);
   border-radius: 8px;
   overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.connection .actions {
+  width: 100%;
+  justify-content: center;
+}
+
+.connection .button.more {
+  width: 100%;
+  margin-top: 0;
 }
 
 .dialogFooter {

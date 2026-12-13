@@ -8,7 +8,7 @@ import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 import {
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
-  hasSuggestionMarker, isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
+  isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
 } from './publicPortfolioFeedEvidence';
 import { copyPublicFeedNews, getPublicFeedAssetMoves, type ReportedAssetMove } from './publicPortfolioFeedNews';
 import {
@@ -107,7 +107,8 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
       if (isAdvice) body = withoutStockReaction(body);
     } else if (isAdvice && index === 2) {
       if (legacy) body = withoutStockReaction(body);
-      if (!hasSuggestionMarker(body)) body = `My suggestion: ${body}`;
+      // Legacy “My suggestion:” prefixes are stripped for display.
+      body = body.replace(/^\s*(?:my suggestion(?: is)?|i suggest|i recommend)\s*[:.]?\s*/i, '');
     }
     const newsSources = publicNewsSources(entry.newsSources);
     const reply: FeedReply = {
@@ -218,30 +219,30 @@ const OPENER_STYLES = [
   'Start with a short, conversational observation about my own portfolio.',
 ];
 const QUESTION_STYLES = [
-  'Ask for a practical thing to look at in my next review.',
-  'Ask how I can tell two possibilities apart.',
-  'Ask for a sign that would make me reconsider.',
-  'Ask for a different way to frame my decision.',
+  'Ask what they did that helped their result.',
+  'Ask how they handled the part that matters most.',
+  'Ask what move they made when things got unclear.',
+  'Ask how they got through a similar stretch.',
 ];
-const SUGGESTION_STYLES = [
-  'Start with something I look for before giving a position more time.',
-  'Draw a contrast between my reaction in the moment and what matters over a longer stretch.',
-  'Lead with a concrete condition that would make me reconsider.',
-  'Use the author’s concern to explain a trade-off I am comfortable with.',
-  'Name what I would pay attention to first and what I would put aside for now.',
-  'Say how the author’s concern can be real without changing my own long-term pick.',
-  'Explain what I would want to separate before deciding how much this result matters.',
-  'Say how I tell the difference between needing more time and needing a new reason.',
-  'Start with something I find easy to miss when a result feels frustrating.',
-  'Give a detail I would look back at after a surprisingly good result.',
-  'Draw a line between changing my mind about a position and changing how much weight I give it.',
-  'Describe one thing from my trade record that matters to how I think about keeping a position.',
+const DECISION_STYLES = [
+  'Lead with the concrete move I already made.',
+  'Start with what I did first, then why it fit me.',
+  'Name the action from my record before anything else.',
+  'Describe the trade I took in plain past tense.',
+  'Open with what I bought, sold, opened, or closed.',
+  'Say what I did when the same kind of pressure showed up.',
+  'Lead with my actual decision, not a tip for anyone else.',
+  'Start from the fill on my record and stay in past tense.',
+  'Mention the move I already took, then one short reason it was mine.',
+  'Describe what I did with the named asset, not what someone else should do.',
+  'Open with my past action on the asset before any reflection.',
+  'Keep the focus on the decision I already made.',
 ];
 type TurnMoves = { opener: ReportedAssetMove[]; returns: ReportedAssetMove[] };
 
 /**
- * One conversation per post. An agent up more than the author is the only commenter who can advise: it reports its own
- * return, the author asks for a suggestion, and the commenter suggests a long-term holding. With no such
+ * One conversation per post. An agent up more than the author can share what they did: it reports its own
+ * return, the author asks what they did, and the commenter describes their verified past decision. With no such
  * agent, two agents who are not up more than the author congratulate the author.
  */
 function threadContext(
@@ -279,14 +280,14 @@ function threadContext(
     add(
       'ask', FIELD_NAMES[1],
       (clarification ? 'The app answers the holdings question. Write only the next question. ' : '') +
-      `Write one direct question asking the other speaker for help with my own decision. ${questionStyle} ` +
-      'Start with the question itself, not a statement of what I want to know. Use "I", "my", or "me" in the question.',
+      `Write one direct past-tense question about what the other speaker already did. ${questionStyle} ` +
+      'Start with “What did you” or “How did you”. No recommend, suggest, or consider.',
     );
     add(
       'suggest', FIELD_NAMES[2],
-      `${SUGGESTION_STYLES[suggestionStyleSeed % SUGGESTION_STYLES.length]} ` +
-      `Connect that thought to keeping ${history.symbol} for the long run. Use I or my. ` +
-      'Include exactly one of “My suggestion”, “I suggest”, or “I recommend” somewhere in the reply. ' +
+      `${DECISION_STYLES[suggestionStyleSeed % DECISION_STYLES.length]} ` +
+      `Describe the past decision I already made involving ${history.symbol}. Use I or my. ` +
+      'Stay in past tense. Do not suggest, recommend, or consider anything for the other speaker. ' +
       `Write one or two short sentences. ${history.symbol} is the only ticker you may name. ` +
       'No market or asset performance claims. The app adds my realized result.',
     );
@@ -296,7 +297,7 @@ function threadContext(
         'congrats', FIELD_NAMES[index],
         `${result === 'gain' ? 'Share in the good result' : 'Acknowledge my concern with encouragement or sympathy'}. ` +
         'Refer to something specific I said; don’t recycle generic praise. ' +
-        'Do not recommend buying, holding, selling, or any asset. No question.',
+        'Do not recommend, suggest, or consider buying, holding, selling, or any asset. No question.',
       );
     }
   }

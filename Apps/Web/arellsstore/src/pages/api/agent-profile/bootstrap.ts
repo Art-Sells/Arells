@@ -1,7 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { getSessionFromRequest } from '../../../lib/auth/session';
 import { ensureAgentProfile } from '../../../lib/server/agentProfiles';
-import { getLocalAgentPreview } from '../../../lib/server/localAgentPreview';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -16,8 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!session) return res.status(401).end();
   try {
     const profile = await ensureAgentProfile(session.email);
-    const preview = getLocalAgentPreview(session.email);
-    return res.status(200).json({ handle: preview?.handle ?? profile.handle });
+    return res.status(200).json({ handle: profile.handle });
   } catch {
     // Home retries profile creation without blocking sign-in.
     return res.status(503).end();

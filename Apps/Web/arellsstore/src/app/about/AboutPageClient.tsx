@@ -38,7 +38,7 @@ const AboutPageClient = () => {
         <div className={`about-card shadow-border-wrap${aboutSlideIn ? ' page-slide-in' : ''}`}>
           <span className="shadow-border" aria-hidden="true" />
           <div className="about-icon-wrap">
-            <Link href="/" className="asset-action-button about-icon-button" aria-label="Arells">
+            <Link href="/" className="asset-action-button about-icon-button" aria-label="Arells" tabIndex={-1}>
               <span className="about-icon" aria-hidden="true" />
             </Link>
           </div>

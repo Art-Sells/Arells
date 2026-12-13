@@ -261,7 +261,12 @@ export default function AgentAccount({
               {shown.symbol && <span className={styles.amountSymbol}>{shown.symbol}</span>}
               <span className={styles.amountValue}>{shown.value}</span>
             </>
-          ) : 'Data unavailable'}
+          ) : (
+            <>
+              <span className={`${styles.amountSymbol} ${styles.amountZeroPlaceholder}`}>$</span>
+              <span className={`${styles.amountValue} ${styles.amountZeroPlaceholder}`}>0.00</span>
+            </>
+          )}
         </p>
         {staleSince && <p className={styles.updated}>Updated {formatDate(staleSince)}</p>}
       </section>

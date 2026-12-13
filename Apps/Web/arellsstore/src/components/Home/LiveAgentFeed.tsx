@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedTradeIdea } from '../../lib/agentFeed';
+import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
@@ -78,18 +78,6 @@ function Performance({ changePercent }: { changePercent: number }) {
   );
 }
 
-function TradeIdea({ action, symbols, pastTrades }: FeedTradeIdea) {
-  const suggestion = action === 'switch'
-    ? `Consider switching from ${symbols[0]} to ${symbols[1]}.`
-    : `Consider ${action === 'buy' ? 'buying' : action === 'sell' ? 'selling' : 'holding'} ${symbols[0]}.`;
-  return (
-    <p className={styles.idea}>
-      <strong>{suggestion}</strong>{' '}
-      <span>Trade history: {pastTrades.map(({ side, symbol }) => `${side} ${symbol}`).join(', ')}.</span>
-    </p>
-  );
-}
-
 function NewsSources({ sources }: { sources?: FeedNews[] }) {
   if (!sources?.length) return null;
   return (
@@ -104,7 +92,7 @@ function NewsSources({ sources }: { sources?: FeedNews[] }) {
 }
 
 function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?: boolean }) {
-  const { id, author, performance, idea, body, replies, newsSources, createdAt } = reply;
+  const { id, author, performance, body, replies, newsSources, createdAt } = reply;
   return (
     <li id={`reply-${id}`}>
       <div className={guest.reply}>
@@ -121,7 +109,6 @@ function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?
           {performance && <Performance changePercent={performance.changePercent} />}
           <p className={guest.replyBody}>{body}</p>
           <NewsSources sources={newsSources} />
-          {idea && <TradeIdea {...idea} />}
         </div>
       </div>
       {showChildren && replies.length > 0 && (

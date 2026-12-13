@@ -302,10 +302,10 @@ test('S3 scheduler completes the hourly vault and fund roster, then retired agen
   const roster = api.listPublicPortfolioAgents();
   const stable = roster[0].handle;
   const everyone = [...sources, ...retiredRoster].map(({ profile }) => profile);
-  assert.equal(roster.length, 20);
-  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [7, 13]);
-  assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 33);
-  assert.equal(new Set(everyone.map((p) => p.handle)).size, 33);
+  assert.equal(roster.length, 50);
+  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [7, 43]);
+  assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 63);
+  assert.equal(new Set(everyone.map((p) => p.handle)).size, 63);
   assert.ok(everyone.every((p) => p.handle.startsWith('market-') && fs.existsSync(path.resolve(__dirname, '../../../../public', '.' + p.avatarUrl))));
   assert.equal(api.getPublicPortfolioAgentByHandle(stable.toUpperCase()), roster[0]);
   const retired = retiredRoster[0].profile;
@@ -332,10 +332,10 @@ test('S3 scheduler completes the hourly vault and fund roster, then retired agen
       assert.match(href, /apiKey=test-only/);
       return Response.json({ status: 'OK', results: [bar('2026-12-04', 100), bar('2026-12-07', 102), bar('2026-12-08', 103.02)] });
     }
-    if (href.startsWith('https://arkfunds.io/api/v2/etf/holdings?symbol=ARKK')) {
+    if (href.startsWith('https://arkfunds.io/api/v2/etf/holdings?symbol=')) {
       return Response.json({ date_to: '2026-12-08', holdings: [{ date: '2026-12-08', ticker: 'TSLA', shares: 10, weight: 11.5 }] });
     }
-    if (href.startsWith('https://arkfunds.io/api/v2/etf/trades?symbol=ARKK')) {
+    if (href.startsWith('https://arkfunds.io/api/v2/etf/trades?symbol=')) {
       return Response.json({ trades: [{ date: '2026-12-08', ticker: 'TSLA', direction: 'Buy', shares: 5 }] });
     }
     assert.equal(href, 'https://api.hyperliquid.xyz/info');
@@ -365,15 +365,27 @@ test('S3 scheduler completes the hourly vault and fund roster, then retired agen
     assert.equal(results.filter((r) => r.status === 'busy' || r.status === 'cooled-down').length, 1);
     assert.equal(portfolioRequests, 4);
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
-    for (let i = 0; i < 8; i++) {
-      clock += 5 * 60_000;
-      assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'synced');
-      if (i === 3) assert.deepEqual([portfolioRequests, priceRequests], [7, 13], 'the active roster refreshes before retired agents');
+    let sawActiveFundsDone = false;
+    // Stay inside the same UTC hour: cooldown is ~110s, and 63 agents need ~16 ticks.
+    for (let i = 0; i < 20; i++) {
+      clock += 2 * 60_000;
+      const status = (await api.syncPublicPortfolioSnapshots()).status;
+      // Active list is 7 vaults then 43 funds (50 total). The last chunk can spill 2 retired
+      // vaults into the same tick, so portfolioRequests may already be 7–9 here.
+      if (!sawActiveFundsDone && priceRequests === 43) {
+        sawActiveFundsDone = true;
+        assert.ok(portfolioRequests >= 7 && portfolioRequests < 20,
+          'active funds finish before the retired vault pass completes');
+      }
+      if (status === 'complete') break;
+      assert.equal(status, 'synced');
     }
+    clock += 2 * 60_000;
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'complete');
+    assert.ok(sawActiveFundsDone, 'all active funds refresh before the hour completes');
     assert.equal(portfolioRequests, 20);
-    assert.equal(priceRequests, 13);
-    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 33);
+    assert.equal(priceRequests, 43);
+    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 63);
     assert.ok([...s3.entries.keys()].some((key) => key.endsWith(`/${ark}/etf-arkk/latest.json`)));
     assert.equal((await api.readPublicPortfolioSnapshot(retired.handle)).pnlUsd['24hr'], 1);
     const snapshot = await api.readPublicPortfolioSnapshot(stable);

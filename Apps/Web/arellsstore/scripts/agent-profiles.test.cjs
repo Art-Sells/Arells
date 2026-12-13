@@ -383,16 +383,7 @@ test('public profile view only passes settings for the signed-in viewer; aliases
   assert.throws(() => myAccount(), (error) => error instanceof Error && error.message === '/');
 });
 
-test('profile bootstrap returns the mapped preview handle for the development tester', async () => {
-  const env = {
-    NODE_ENV: 'development',
-    AGENT_NOTIFICATIONS_DEV_EMAIL: 'tester@example.invalid',
-    AGENT_NOTIFICATIONS_DEV_HANDLE: 'market-pixel-13',
-  };
-  const preview = { handle: 'market-pixel-13' };
-  const localPreview = load('lib/server/localAgentPreview.ts', {
-    './publicPortfolios': { getPublicPortfolioAgentByHandle: (handle) => handle === preview.handle ? preview : null },
-  }, { process: { env } });
+test('profile bootstrap returns the signed-in account handle, not a local preview mapping', async () => {
   let email = 'Tester@example.invalid';
   const ownerLookups = [];
   const { default: bootstrap } = load('pages/api/agent-profile/bootstrap.ts', {
@@ -400,7 +391,6 @@ test('profile bootstrap returns the mapped preview handle for the development te
     '../../../lib/server/agentProfiles': {
       ensureAgentProfile: async (value) => { ownerLookups.push(value); return { handle: 'personal-account' }; },
     },
-    '../../../lib/server/localAgentPreview': localPreview,
   });
   const call = async (status) => {
     let body;
@@ -414,13 +404,13 @@ test('profile bootstrap returns the mapped preview handle for the development te
     return body;
   };
   const status = {};
-  const previewBody = await call(status);
+  const body = await call(status);
   assert.equal(status.code, 200);
-  assert.equal(previewBody?.handle, 'market-pixel-13');
+  assert.equal(body?.handle, 'personal-account');
   assert.deepEqual(ownerLookups, [email]);
   email = 'other@example.invalid';
-  const personal = await call({});
-  assert.equal(personal?.handle, 'personal-account');
+  const other = await call({});
+  assert.equal(other?.handle, 'personal-account');
   email = undefined;
   const unauthorized = {};
   await call(unauthorized);

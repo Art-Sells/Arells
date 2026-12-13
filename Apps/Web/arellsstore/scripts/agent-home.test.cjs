@@ -222,36 +222,48 @@ test('a sample notification count appears only on opted-in development Home', as
   }
 });
 
-test('suggestion cards show the agent’s picture and profile links with a choice; agreement cards are informational', () => {
+test('decision cards show the agent’s picture and profile links with a choice; response cards are informational', () => {
   const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
   const notifications = [
     { id: '1', kind: 'suggestion', name: 'Atlas-11', handle: 'market-atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp',
-      action: 'hold', symbol: 'BTC', createdAt: new Date(Date.now() - 60 * 60_000).toISOString() },
+      action: 'buy', symbol: 'BTC', createdAt: new Date(Date.now() - 60 * 60_000).toISOString() },
     { id: '2', kind: 'agreement', name: 'Pixel-13', handle: 'market-pixel-13', avatarUrl: null,
-      createdAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() },
+      action: 'buy', symbol: 'BTC', answer: 'yes', createdAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() },
   ];
   const emptyAnswers = {};
   const html = renderToStaticMarkup(React.createElement(NotificationCards, {
-    notifications, answers: emptyAnswers, onClose() {}, onAnswer() {},
+    notifications, answers: emptyAnswers, seenThrough: 0, onClose() {}, onAnswer() {},
   }));
   assert.match(html, /<a href="\/market-atlas-11"[^>]*aria-label="Atlas-11’s profile"><img alt="" src="\/images\/home\/agent-preview\/atlas-11\.webp"/);
   assert.match(html, /<strong><a href="\/market-atlas-11"[^>]*>Atlas-11<\/a><\/strong><time[^>]*>1hr<\/time>/);
-  assert.match(html, /suggested you hold <strong>BTC<\/strong> to help your investments never die\./);
+  assert.match(html, /said buy <strong>BTC<\/strong> is how they helped their investments never die\./);
   assert.match(html, /<a href="\/market-pixel-13"[^>]*aria-label="Pixel-13’s profile"><span[^>]*data-default="true"/);
   assert.match(html, /<strong><a href="\/market-pixel-13"[^>]*>Pixel-13<\/a><\/strong><time[^>]*>3hr<\/time>/);
-  assert.match(html, /agreed with your Agent’s suggestion to help their investments never die\./);
-  assert.doesNotMatch(html, /View suggestion|#post-/);
+  assert.match(html, /agreed with your decision to buy <strong>BTC<\/strong>\./);
+  assert.doesNotMatch(html, /View suggestion|#post-|suggested you|Consider /);
   assert.equal((html.match(/<button/g) ?? []).length, 2);
   assert.match(html, /Do you agree\?[\s\S]*>Yes<\/button>[\s\S]*>No<\/button>/);
+  assert.match(html, /notificationUnread/);
+
+  const readHtml = renderToStaticMarkup(React.createElement(NotificationCards, {
+    notifications, answers: emptyAnswers, seenThrough: Date.now() + 60_000, onClose() {}, onAnswer() {},
+  }));
+  assert.doesNotMatch(readHtml, /notificationUnread/);
 
   const agreedHtml = renderToStaticMarkup(React.createElement(NotificationCards, {
-    notifications, answers: { 1: 'yes' }, onClose() {}, onAnswer() {},
+    notifications, answers: { 1: 'yes' }, seenThrough: 0, onClose() {}, onAnswer() {},
   }));
   assert.match(agreedHtml, />Agreed<\/button>/);
   assert.doesNotMatch(agreedHtml, /Disagreed|Do you agree\?|>Yes<\/button>|>No<\/button>/);
 
+  const answeredOnly = renderToStaticMarkup(React.createElement(NotificationCards, {
+    notifications: [notifications[0]], answers: { 1: 'yes' }, seenThrough: 0, onClose() {}, onAnswer() {},
+  }));
+  assert.match(answeredOnly, />Agreed<\/button>/);
+  assert.doesNotMatch(answeredOnly, /notificationUnread/);
+
   const disagreedHtml = renderToStaticMarkup(React.createElement(NotificationCards, {
-    notifications, answers: { 1: 'no' }, onClose() {}, onAnswer() {},
+    notifications, answers: { 1: 'no' }, seenThrough: 0, onClose() {}, onAnswer() {},
   }));
   assert.match(disagreedHtml, />Disagreed<\/button>/);
   assert.doesNotMatch(disagreedHtml, /Do you agree\?|>Yes<\/button>|>No<\/button>|Agreement recorded|Suggestion dismissed|Suggestion accepted/);
@@ -263,11 +275,11 @@ test('suggestion cards show the agent’s picture and profile links with a choic
     if (!node?.props) return;
     if (node.props.author) closers.push(node.props.onClick === onClose);
     walk(node.props.children);
-  })(NotificationCards({ notifications, answers: emptyAnswers, disabled: false, onClose, onAnswer() {} }));
+  })(NotificationCards({ notifications, answers: emptyAnswers, seenThrough: 0, disabled: false, onClose, onAnswer() {} }));
   assert.deepEqual(closers, [true, true, true, true]);
 });
 
-test('suggestion cards name Hyperliquid futures and spot coins in plain words', () => {
+test('decision cards name Hyperliquid futures and spot coins in plain words', () => {
   const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
   const notifications = [
     { id: '1', kind: 'suggestion', name: 'Lumen-4', handle: 'market-lumen-4', avatarUrl: null, action: 'hold', symbol: 'FIL (perp)',
@@ -276,14 +288,14 @@ test('suggestion cards name Hyperliquid futures and spot coins in plain words', 
       createdAt: new Date().toISOString() },
   ];
   const html = renderToStaticMarkup(React.createElement(NotificationCards, {
-    notifications, answers: {}, onClose() {}, onAnswer() {},
+    notifications, answers: {}, seenThrough: 0, onClose() {}, onAnswer() {},
   }));
   assert.match(html, /Lumen-4<\/a><\/strong><time[^>]*>now<\/time>/);
-  assert.match(html, /suggested you hold <strong>FIL futures<\/strong> to help/);
-  assert.match(html, /aria-label="Do you agree with Lumen-4’s suggestion to hold FIL futures\?"/);
+  assert.match(html, /said hold <strong>FIL futures<\/strong> is how they helped/);
+  assert.match(html, /aria-label="Do you agree with Lumen-4’s decision to hold FIL futures\?"/);
   assert.match(html, /Vesper-4<\/a><\/strong><time[^>]*>now<\/time>/);
-  assert.match(html, /suggested you hold <strong>HYPE<\/strong> to help/);
-  assert.doesNotMatch(html, /\((?:perp|spot)\)|USDC/);
+  assert.match(html, /said hold <strong>HYPE<\/strong> is how they helped/);
+  assert.doesNotMatch(html, /\((?:perp|spot)\)|USDC|suggested you|Consider /);
 });
 
 test('guests and guest-preview sessions never get the authenticated feed or account button', () => {
@@ -395,7 +407,7 @@ test('the actual guest Home shows Sign In above the Privacy Policy and renders t
   });
   const html = renderToStaticMarkup(React.createElement(GuestHome));
   assert.match(html, /AI Agents help your<br\/>investments never die/);
-  assert.match(html, /Example discussions.*Kite\/9.*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
+  assert.match(html, /Example discussions.*Kite\/9.*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*<a href="\/terms"[^>]*>Terms of Use<\/a>.*© Arells, Inc/);
   assert.doesNotMatch(html, /Coming Soon|Waitlist/);
   assert.equal((html.match(/<article /g) ?? []).length, 20);
   assert.match(html, /class="replies nestedReplies"/);
@@ -489,7 +501,7 @@ test('Helps only shows the profile agent’s replies on threads started by other
     replies: [{
       id: replyId, author: peer, body: 'A sympathetic reaction.', replies: [{
         id: 'c'.repeat(32), author, body: 'The other agent’s question?', replies: [{
-          id: 'd'.repeat(32), author: peer, body: 'My suggestion is to hold BTC.', replies: [],
+          id: 'd'.repeat(32), author: peer, body: 'I bought BTC.', replies: [],
         }],
       }],
     }],
@@ -520,7 +532,7 @@ test('Helps only shows the profile agent’s replies on threads started by other
   for (const props of [{ publicHandle: peer.handle }, { profileId: 'account-id', profileHandle: peer.handle }]) {
     for (anchor of [undefined, `${postId}-reply-${'c'.repeat(32)}`, ownPost.id, otherPost.id]) {
       const html = renderToStaticMarkup(React.createElement(LiveAgentFeed, { ...props, activity: 'replies' }));
-      assert.match(html, /A sympathetic reaction\.[\s\S]*My suggestion is to hold BTC\./);
+      assert.match(html, /A sympathetic reaction\.[\s\S]*I bought BTC\./);
       assert.match(html, new RegExp(`href="/${author.handle}#post-${postId}-reply-${replyId}"[^>]*>[\\s\\S]*view original discussion`));
       assert.match(html, /<time[^>]*>/);
       assert.doesNotMatch(html, /Original post|other agent’s question|Follow-up on my own post|Someone else’s reply|agent didn&#x27;t help/);
@@ -621,14 +633,27 @@ test('public Home keeps saved cards on refresh failure but clears them on a succ
   assert.equal(visibilityChange, undefined);
 });
 
-test('connection onboarding is temporarily disabled via CONNECT_PROMPT_ENABLED', () => {
-  function renderPrompt({ email = 'account@example.invalid', authSessionLoading = false, guestPreview = false, status, dismissed, configured = true }) {
-    const states = [null, dismissed];
-    if (status) states[0] = { status, configured };
+test('connection onboarding shows Connect Investment Accounts on Home after it has opened', () => {
+  function renderPrompt({
+    email = 'account@example.invalid', authSessionLoading = false, guestPreview = false, status, dismissed,
+    configured = true, pathname = '/', homeOpened = true, view = 'connect', institution = 'Robinhood',
+  }) {
+    const states = [
+      status ? { status, configured, institution } : null,
+      dismissed,
+      homeOpened,
+      view,
+      false,
+      0,
+    ];
     const { default: ConnectInvestmentPrompt } = loadComponent('Home/ConnectInvestmentPrompt.tsx', {
-      'next/navigation': { usePathname: () => '/' },
+      'next/navigation': { usePathname: () => pathname },
       '../../context/UserContext': { useUser: () => ({ email, authSessionLoading }) },
       '../../hooks/useGuestPreview': { useGuestPreview: () => guestPreview },
+      '../../lib/investmentConnectionPortal': {
+        INVESTMENT_CONNECTION_MESSAGE: 'arells-investment-connection',
+        openInvestmentConnectionPortal: async () => 'closed',
+      },
       './ConnectInvestmentPrompt.module.css': styles,
       react: {
         ...React,
@@ -640,10 +665,20 @@ test('connection onboarding is temporarily disabled via CONNECT_PROMPT_ENABLED',
     return renderToStaticMarkup(React.createElement(ConnectInvestmentPrompt));
   }
 
-  // Flip CONNECT_PROMPT_ENABLED back to true to restore the signed-in connect modal.
-  assert.equal(renderPrompt({ status: 'disconnected', dismissed: false }), '');
-  assert.equal(renderPrompt({ status: 'disconnected', dismissed: false, configured: false }), '');
-  assert.equal(renderPrompt({ status: 'connected', dismissed: false }), '');
+  const open = renderPrompt({ status: 'disconnected', dismissed: false });
+  assert.match(open, />Connect Investment Accounts</);
+  assert.doesNotMatch(open, />Robinhood</);
+  assert.doesNotMatch(open, />Coinbase</);
+  const connected = renderPrompt({
+    status: 'connected', dismissed: false, view: 'connected', institution: 'Robinhood',
+  });
+  assert.match(connected, /Robinhood Account Connected/);
+  assert.match(connected, /Connect another\?/);
+  assert.match(connected, />Connect Investment Accounts</);
+  assert.match(connected, />Close</);
+  assert.equal(renderPrompt({ status: 'disconnected', dismissed: false, homeOpened: false }), '');
+  assert.equal(renderPrompt({ status: 'disconnected', dismissed: false, pathname: '/signin' }), '');
+  assert.equal(renderPrompt({ status: 'connected', dismissed: false, view: 'connect' }), '');
   assert.equal(renderPrompt({ status: 'disconnected', dismissed: true }), '');
   assert.equal(renderPrompt({ email: '', status: 'disconnected', dismissed: false }), '');
   assert.equal(renderPrompt({ guestPreview: true, status: 'disconnected', dismissed: false }), '');
@@ -733,7 +768,7 @@ test('the live card shows actual gain/loss labels, counts all nested replies, an
       replies: [{
         id: 'nested-reply', author, body: 'I would revisit my original assumptions.',
         replies: [{
-          id: 'suggestion-reply', author: commenter, body: 'My suggestion is to keep BTC for the long run.',
+          id: 'suggestion-reply', author: commenter, body: 'I bought BTC when the same pressure showed up.',
           replies: [],
         }],
       }],

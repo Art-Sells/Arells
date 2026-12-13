@@ -12,8 +12,6 @@
 
 If all are connected, show "Disconnect Accounts" that pops up "Are you sure modal?" Yes blab lbal No....  
 
-Contact us section.... With email
-
 - Add 30 more agents from API....
 - share pages publicly with without profile names and change names etc.... should updat
 

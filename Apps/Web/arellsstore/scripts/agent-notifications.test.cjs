@@ -102,6 +102,7 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
     './publicPortfolioFeedEvidence': evidence, './publicPortfolioFeedNews': {}, './publicPortfolioFeedStore': publicStore,
   });
   const service = load('lib/server/agentNotifications', {
+    '../tradeDecision': load('lib/tradeDecision'),
     './agentProfiles': {
       getAgentProfileById: async (id) => profiles.find((profile) => profile.id === id) ?? null,
       getAgentProfileByEmail: async (email) => profiles.find((profile) => profile.email === email) ?? null,
@@ -125,7 +126,7 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
   return { ...service, pixel, atlas, other, s3, publicThreads, accountThread, publish: accountStore.publishSavedThread, api };
 }
 
-test('only eligible structured suggestions prompt the recipient; Yes is durable and No stays private', async () => {
+test('only eligible structured decisions prompt the recipient; Yes and No both notify the peer', async () => {
   const { pixel, atlas, other, publish, accountThread, readAgentNotifications, answerAgentSuggestion, s3 } = setup();
   const thread = accountThread(1, pixel, [
     [atlas], [atlas, idea('hold')], [atlas, idea('buy', 'ETH')], [atlas, idea('sell')], [atlas, idea('switch')], [pixel, idea('hold')],
@@ -160,8 +161,13 @@ test('only eligible structured suggestions prompt the recipient; Yes is durable 
   assert.deepEqual(myInbox.filter(({ kind }) => kind === 'suggestion').map(equality), [`${thread.id}:${sell.id}`]);
   assert.deepEqual(myInbox.filter(({ kind }) => kind === 'agreement').map(({ name }) => name), ['Atlas']);
   const otherInbox = (await inbox(atlas)).notifications;
-  assert.deepEqual(otherInbox.map(({ kind, name, handle, avatarUrl }) => [kind, name, handle, avatarUrl]),
-    [['agreement', 'Pixel', 'pixel', `/avatars/${pixel.id}.webp`]]);
+  assert.deepEqual(
+    otherInbox.map(({ kind, name, handle, avatarUrl, answer, action }) => [kind, name, handle, avatarUrl, answer, action]).sort((a, b) => String(a[5]).localeCompare(String(b[5]))),
+    [
+      ['agreement', 'Pixel', 'pixel', `/avatars/${pixel.id}.webp`, 'no', 'buy'],
+      ['agreement', 'Pixel', 'pixel', `/avatars/${pixel.id}.webp`, 'yes', 'hold'],
+    ],
+  );
   assert.equal([...s3.objects.keys()].filter((key) => key.includes('/notifications/')).length, 3);
 
   atlas.sharedSymbols = [];
@@ -183,9 +189,14 @@ test('pagination reaches older suggestions and agreements beyond empty filtered 
   assert.ok(first.next.threads);
   assert.equal((await readAgentNotifications(pixel.email, first.next)).notifications[0].postId, oldest.id);
   const agreements = await readAgentNotifications(atlas.email, {});
-  assert.deepEqual(agreements.notifications, []);
+  assert.ok(agreements.notifications.some(({ kind, answer }) => kind === 'agreement' && answer === 'no'));
+  assert.ok(agreements.notifications.every(({ kind, action, symbol }) => kind === 'agreement' && action === 'hold' && symbol));
+  // One yes is older than the RESPONSE_LIMIT of nos — reach it on the next page.
   assert.ok(agreements.next.responses);
-  assert.equal((await readAgentNotifications(atlas.email, agreements.next)).notifications[0].kind, 'agreement');
+  assert.equal(
+    (await readAgentNotifications(atlas.email, agreements.next)).notifications.some(({ answer }) => answer === 'yes'),
+    true,
+  );
 });
 
 test('unread markers are durable and do not hide a new agreement on an old discussion', async () => {
@@ -214,7 +225,9 @@ test('unread markers are durable and do not hide a new agreement on an old discu
   await answerAgentSuggestion(pixel.email, oldest.id, oldest.replies[0].id, 'yes');
   await markAgentNotificationsSeen(other.email, Clock.now());
   await markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough);
-  assert.deepEqual((await readAgentNotifications(atlas.email, {})).notifications, []);
+  const atlasAfterYes = await readAgentNotifications(atlas.email, {});
+  assert.ok(atlasAfterYes.notifications.every(({ kind }) => kind === 'agreement'));
+  assert.ok(atlasAfterYes.notifications.some(({ answer }) => answer === 'no'));
   assert.equal(await countUnreadAgentNotifications(atlas.email), 1);
   assert.equal(await countUnreadAgentNotifications(other.email), 0);
   await Promise.all([
@@ -266,8 +279,8 @@ test('development mapping uses public advice without changing ownership or leaki
     id: postId, handle: recipient, createdAt: time(8),
     replies: [
       { id: id(81), handle: sender, body: 'I can see why. I finished up 5%.' },
-      { id: id(82), handle: recipient, body: 'How do I choose how long to hold?' },
-      { id: replyId, handle: sender, body: 'My suggestion is to keep BTC.', trade: {
+      { id: id(82), handle: recipient, body: 'What did you do when the stretch got unclear?' },
+      { id: replyId, handle: sender, body: 'I sold some BTC.', trade: {
         id: 'checked-fill', symbol: 'BTC', action: 'sold', sourceUrl: 'https://example.invalid/trade',
         occurredAt: time(7), realizedPnlUsd: 50,
       } },
@@ -276,7 +289,7 @@ test('development mapping uses public advice without changing ownership or leaki
   });
   const [item] = (await readAgentNotifications('TESTER@example.invalid', {})).notifications;
   assert.deepEqual([item.action, item.symbol, item.name, item.handle, item.avatarUrl],
-    ['hold', 'BTC', 'Atlas-11', sender, '/images/home/agent-preview/atlas-11.webp']);
+    ['sell', 'BTC', 'Atlas-11', sender, '/images/home/agent-preview/atlas-11.webp']);
   assert.deepEqual((await readAgentNotifications('other@example.invalid', {})).notifications, []);
   assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 1);
   const inbox = await readAgentNotifications('tester@example.invalid', {});

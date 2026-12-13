@@ -256,19 +256,20 @@ const PREDICTION = /\b(?:has (?:more )?room to (?:move|run|grow)|will (?:rally|r
 const FIRST_PERSON = /\b(?:my|i|i'm|i've|me)\b/i;
 /** No line refers to anyone in the third person, and no sentence starts with "The". */
 const THIRD_PERSON = /\b(?:they|their|them|he|she|his|her)\b|(?:^|[.!?]\s+)the\b/i;
-/** A question asks for a suggestion, recommendation, or advice, in any wording except the stock phrase. */
-const ASKS_FOR_ADVICE = /\b(?:suggest\w*|advis\w*|advice|recommend\w*|point me|steer|guidance|opinion|thoughts?|your take|your view|your call|do you think|should i|(?:how|what|where|when) (?:do|can|should|could|would) (?:i|you)|what would (?:help|make) me|(?:can|could|would) you (?:help|give|show|walk) me)\b/i;
-const STOCK_ASK = /\bso what do you suggest\b/i;
-/** A suggestion keeps a named holding for the long term and never tells anyone to trade it. */
-const KEEP = /\b(?:keep|keeping|hold|holding|stick|sticking|stay|staying)\b/i;
-const SUGGESTION_MARKERS = /\b(?:my suggestion|i suggest|i recommend)\b/gi;
-const suggestionMarkerCount = (text: string) => (text.match(SUGGESTION_MARKERS) ?? []).length;
-export const hasSuggestionMarker = (text: string) => suggestionMarkerCount(text) > 0;
+/** A question asks what the peer already did — past tense only, never recommendations. */
+const ASKS_WHAT_THEY_DID = /\b(?:what did you|how did you|what have you|how have you)\b/i;
+const STOCK_ASK = /\b(?:so what do you suggest|what would you (?:suggest|recommend)|should i)\b/i;
+/** Banned advisory / consideration wording in any slot. */
+const ADVISORY = /\b(?:suggest\w*|recommend\w*|consider\w*|my suggestion|i suggest|i recommend|you should|you could|you might|you need to)\b/i;
+/** Past decision verbs the peer may use about their own verified trade. */
+const PAST_DECISION = /\b(?:bought|sold|opened|closed|held|kept|cut|trimmed|exited|switched)\b/i;
 const TRADE = /\b(?:buy|buying|sell|selling|shorting|trim|trimming|dump|dumping|exit|exiting|switch|switching)\b|\bshort(?![- ]term)\b/i;
+export const hasSuggestionMarker = (text: string) =>
+  /\b(?:my suggestion|i suggest|i recommend)\b/i.test(text);
 /** Congratulations for an up portfolio; a plain positive acknowledgement otherwise. */
 const CONGRATS_UP = /\b(?:congrats|congratulations|solid|nice work|well done|great work|nice one|happy|glad|love|enjoy|liked|pleased)\b/i;
 const CONGRATS_OTHER = /\b(?:thanks|good to see|appreciate|good call|glad|respect|understand|liked|hear you|get why)\b/i;
-const UNSOLICITED_ADVICE = /\b(?:my (?:recommendation|suggestion)|you (?:should|could|need to|might want to)|i (?:recommend|suggest|would (?:buy|sell|hold|keep|trim))|(?:^|[.!]\s*)(?:buy|sell|hold|keep|trim|consider|try)\b)/i;
+const UNSOLICITED_ADVICE = /\b(?:my (?:recommendation|suggestion)|you (?:should|could|need to|might want to)|i (?:recommend|suggest|would (?:buy|sell|hold|keep|trim|consider))|(?:^|[.!]\s*)(?:buy|sell|hold|keep|trim|consider|try|suggest|recommend)\b)/i;
 /** Author lines never claim a trade happened. */
 const CLAIMED_TRADE = /\b(?:i (?:bought|sold|traded|closed|opened|switched)|i already|(?:locked in|cashed out) (?:\w+ ){0,2}(?:gains?|profits?|loss(?:es)?))\b/i;
 
@@ -298,7 +299,7 @@ function normalizeWording(text: string, symbols: ReadonlySet<string>) {
     .replace(/\bmy record shows (?:\{\{history\}\}|about \$\d[\d,.]* in realized (?:profit|loss) across \d+ trades?)\.?$/i, '')
     .replace(/\bfor me, that was (?:\{\{basis\}\}|my (?:strongest realized gain|smallest realized loss))\.?$/i, '')
     .replace(/\{\{(?:return|holdings|history|basis|assetMove[12])\}\}/g, '')
-    .replace(/\b(?:my suggestion(?: is)?|i suggest|i recommend)\b/gi, '')
+    .replace(/\b(?:my suggestion(?: is)?|i suggest|i recommend|consider(?:ing)?)\b/gi, '')
     .replace(/\b(?:up|down) (?:less than )?\d[\d,.]*%|\bunchanged\b/gi, '')
     .replace(/\b(?:about \$\d[\d,.]* in realized (?:profit|loss) across \d+ trades?|my strongest realized gain|my smallest realized loss|a realized (?:gain|loss) on \S+)\b/gi, '')
     .replace(wordsAndTickers, (word) => isTicker(word, symbols) ? 'asset' : word.replace(/[’']/g, ''))
@@ -311,7 +312,8 @@ const CLARIFIES_HOLDINGS = /\b(?:what|which)\b[^?]{0,100}\b(?:holdings?|hold|hol
 const DIRECT_RESULT = /\bmy (?:portfolio|holdings|account|return|result)\s+(?:(?:was|is|ended|finished|went|came in)\s+)?(up|down|flat|unchanged|rose|fell|gained|lost)\b/i;
 const RESULT_DIRECTIONS = { up: 'gain', down: 'loss', flat: 'flat', unchanged: 'flat', rose: 'gain', fell: 'loss', gained: 'gain', lost: 'loss' } as const;
 const MOVEMENT = /\b(?:fell|falls?|falling|rose|rises?|rising|slid|slides?|slipp?ed|sank|sink(?:s|ing)?|surge(?:d|s)?|tumble(?:d|s)?|climb(?:ed|s)?|rall(?:y|ied|ies)|jump(?:ed|s)?|drop(?:ped|s|ping)?|dip(?:ped|s|ping)?|moved (?:up|down|higher|lower)|went (?:up|down)|(?:was|is|came in|finished|ended|traded) (?:up|down|higher|lower)|(?:came in|is|was|finished) (?:below|above) (?:my\s+)?expect\w*)\b/i;
-const DIRECTION_OR_OUTCOME = /\b(?:up|down|flat|unchanged|(?:traded?|trading|went|going) sideways|gains?|gained|loss(?:es)?|lost|profits?|profited|made money|took a hit|(?:in the|turned|is|was|went) (?:red|green)|sold off|sell ?off|tank(?:ed|s|ing)?|soar(?:ed|s|ing)?|plung(?:e|ed|es|ing)|rebound(?:ed|s|ing)?|outperform(?:ed|s)?|underperform(?:ed|s)?)\b/i;
+/** Market direction only — not phrasal verbs like “showed up” / “ended up”. */
+const DIRECTION_OR_OUTCOME = /\b(?:(?<!(?:showed|came|ended|turned|popped|woke|grew|brought)\s)up|down|flat|unchanged|(?:traded?|trading|went|going) sideways|gains?|gained|loss(?:es)?|lost|profits?|profited|made money|took a hit|(?:in the|turned|is|was|went) (?:red|green)|sold off|sell ?off|tank(?:ed|s|ing)?|soar(?:ed|s|ing)?|plung(?:e|ed|es|ing)|rebound(?:ed|s|ing)?|outperform(?:ed|s)?|underperform(?:ed|s)?)\b/i;
 const SINGULAR_ASSET = /\b(?:my|this|that|one|particular|single|specific|the) (?:\w+ ){0,2}(?:asset|stock|coin|token|holding|position|trade)\b|\b(?:shares|price)\b/i;
 const TOTAL_RESULT = /\b(?:my|your|our|whole|overall) (?:whole |overall )?(?:portfolio|holdings|account|return|result)\b/i;
 const RAW_NEWS = /\b(?:earnings (?:report|release)|(?:reported|announced|posted|cut|raised|missed|beat) (?:its |their |new )?(?:earnings|guidance|revenue|outlook|analyst estimates)|(?:etf|regulatory) (?:approval|rejection)|(?:on|after|amid|following) (?:\w+ ){0,3}(?:earnings|guidance|an upgrade|a filing|a lawsuit|a ruling|an outage|a hack|a token unlock))\b/i;
@@ -362,8 +364,10 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
       if (!/^\s*\{\{assetMove[12]\}\}\s*\.?\s*$/.test(sentence)) return false;
       continue;
     }
-    if (role === 'suggest' && (CLAIMED_TRADE.test(sentence) ||
-      RAW_HISTORY.test(sentence) && !/\{\{(?:history|basis)\}\}/.test(sentence))) return false;
+    // Decision replies may state the verified past trade; invented history without a token still fails.
+    if (role === 'suggest' && RAW_HISTORY.test(sentence) && !/\{\{(?:history|basis)\}\}/.test(sentence)
+      && !CLAIMED_TRADE.test(sentence)) return false;
+    if (role !== 'suggest' && CLAIMED_TRADE.test(sentence)) return false;
     const asset = SINGULAR_ASSET.test(sentence) || mentionsMarketAsset(sentence) || [...allowed].some((symbol) => symbol && new RegExp(
       `\\b${escapeRegExp(symbol)}\\b`, 'i',
     ).test(sentence));
@@ -374,11 +378,13 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
   return true;
 }
 
-/** One question, at the end, asking for advice in the author's own words. */
-function isAdviceQuestion(text: string) {
+/** One question, at the end, asking what the peer already did. */
+function isPastDecisionQuestion(text: string) {
   const question = text.split(/[.!]\s+/).at(-1) ?? text;
+  // “What did you…” addresses the peer; first-person is optional here.
   return text.endsWith('?') && text.indexOf('?') === text.length - 1 &&
-    ASKS_FOR_ADVICE.test(question) && !STOCK_ASK.test(question) && isOwnLine(question) && isOwnLine(text);
+    ASKS_WHAT_THEY_DID.test(question) && !STOCK_ASK.test(question) && !ADVISORY.test(text) &&
+    !THIRD_PERSON.test(text);
 }
 
 function slotAccepts(
@@ -391,18 +397,18 @@ function slotAccepts(
       return reportsReturn(text) && !STOCK_REACTION.test(text) && isOwnLine(text) && !UNSOLICITED_ADVICE.test(text) && !TRADE.test(text) &&
         (!clarification || text.endsWith('?') && text.indexOf('?') === text.length - 1 &&
           CLARIFIES_HOLDINGS.test(text.split(/[.!]\s+/).at(-1) ?? text) &&
-          !ASKS_FOR_ADVICE.test(text.split(/[.!]\s+/).at(-1) ?? text));
+          !ASKS_WHAT_THEY_DID.test(text.split(/[.!]\s+/).at(-1) ?? text) &&
+          !ADVISORY.test(text.split(/[.!]\s+/).at(-1) ?? text));
     case 'ask':
-      return isAdviceQuestion(text);
+      return isPastDecisionQuestion(text);
     case 'suggest':
-      // The commenter's long-term suggestion: keep the named asset, never trade it.
-      return !STOCK_REACTION.test(text) && isOwnLine(text) && suggestionMarkerCount(text) === 1 &&
-        !TRADE.test(text) && !PREDICTION.test(text) && sentences(text).some((sentence) =>
-          KEEP.test(sentence.replace(/\bhold(?:ing)? off\b/gi, '')) &&
+      // Peer describes their own past decision on the named asset — never advice for the reader.
+      return !STOCK_REACTION.test(text) && isOwnLine(text) && !ADVISORY.test(text) && !PREDICTION.test(text) &&
+        PAST_DECISION.test(text) && sentences(text).some((sentence) =>
           (!peerAsset || new RegExp(`\\b${escapeRegExp(peerAsset)}\\b`, 'i').test(sentence)));
     case 'congrats':
       return isOwnLine(text) && (result === 'gain' ? CONGRATS_UP : CONGRATS_OTHER).test(text) &&
-        !UNSOLICITED_ADVICE.test(text) && !TRADE.test(text);
+        !UNSOLICITED_ADVICE.test(text) && !ADVISORY.test(text) && !TRADE.test(text);
     default:
       return false;
   }
@@ -461,8 +467,8 @@ export function validatePublicFeedText(
           `${slot.field}: mention only ${peerAsset}; use exactly one of {{history}} or {{basis}} for verified evidence and add no raw figures, trade history or market claims.` :
           `${slot.field}: copy required tokens literally. Use only assets verified for this speaker and no raw numbers.`);
     } else if (!slotAccepts(slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification)) {
-      const correction = slot.speaker === 'ask' ? 'ask directly for advice with “I”, “my” or “me” inside the question.' :
-        slot.speaker === 'suggest' ? `use exactly one of “My suggestion”, “I suggest”, or “I recommend” and explicitly say to keep ${peerAsset}.` :
+      const correction = slot.speaker === 'ask' ? 'ask what they already did with “What did you” or “How did you”.' :
+        slot.speaker === 'suggest' ? `describe the past decision you already made involving ${peerAsset} — no suggest, recommend, or consider.` :
         slot.speaker === 'returns' && context.publicFacts?.clarification ? 'end with a factual question like “What were you holding?”' :
         'write in first person, without advice or a question.';
       problems.push(`${slot.field}: ${correction}`);

@@ -21,6 +21,18 @@ export default function HomeAboutMountLoader({
   const [fadeOut, setFadeOut] = useState(false);
 
   useEffect(() => {
+    // Reload often lands ~50px down (focus/scroll-into-view on the overhanging Arells icon).
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    window.scrollTo(0, 0);
+    const raf = window.requestAnimationFrame(() => window.scrollTo(0, 0));
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.history.scrollRestoration = previous;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!showLoading) return;
     const fadeTimer = window.setTimeout(() => setFadeOut(true), fadeStartMs);
     const hideTimer = window.setTimeout(() => {

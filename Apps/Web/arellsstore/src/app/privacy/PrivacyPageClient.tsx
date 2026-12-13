@@ -35,7 +35,7 @@ const PrivacyPageClient = () => {
         <div className={`about-card privacy-card shadow-border-wrap${slideIn ? ' page-slide-in' : ''}`}>
           <span className="shadow-border" aria-hidden="true" />
           <div className="about-icon-wrap">
-            <Link href="/" className="asset-action-button about-icon-button" aria-label="Arells">
+            <Link href="/" className="asset-action-button about-icon-button" aria-label="Arells" tabIndex={-1}>
               <span className="about-icon" aria-hidden="true" />
             </Link>
           </div>
@@ -43,6 +43,7 @@ const PrivacyPageClient = () => {
             <div className="about-section about-section--outer myinv-accent-border">
               <div className="about-section about-section--lead myinv-accent-border">
                 <p className="about-text about-text--mid privacy-title">Privacy Policy</p>
+                <p className="privacy-updated">updated: December 12, 2026</p>
               </div>
 
               <div className="about-section about-section--mid myinv-accent-border">
@@ -68,11 +69,6 @@ const PrivacyPageClient = () => {
                     you create or upload.
                   </p>
                   <p className="privacy-body">
-                    <strong>Payments.</strong> If you buy character generation or similar paid
-                    features, payment is processed by Stripe. We receive payment status and related
-                    identifiers; we do not store your full card number.
-                  </p>
-                  <p className="privacy-body">
                     <strong>Usage.</strong> When analytics are enabled for signed-in users, we may
                     store page-visit signals with a hashed user id (not your raw email), plus technical
                     details needed to run the service (for example request timing and approximate
@@ -86,7 +82,6 @@ const PrivacyPageClient = () => {
                     <li>Create and secure your account, including email verification and password reset</li>
                     <li>Sign you in with email/password or Google and keep you signed in</li>
                     <li>Provide portfolio, character, news, and related product features</li>
-                    <li>Process payments and fulfill paid features through Stripe</li>
                     <li>Send transactional email (verification codes, password resets)</li>
                     <li>Improve reliability, security, and product experience</li>
                     <li>Comply with law and enforce our terms</li>
@@ -111,7 +106,6 @@ const PrivacyPageClient = () => {
                   <ul className="privacy-list">
                     <li>Amazon Web Services (hosting, storage, and email delivery)</li>
                     <li>Google (if you choose Sign in with Google)</li>
-                    <li>Stripe (payments)</li>
                   </ul>
                   <p className="privacy-body">
                     We may also disclose information if required by law or to protect Arells, our
@@ -148,7 +142,7 @@ const PrivacyPageClient = () => {
                 <section className="about-section about-section--mid-body myinv-accent-border privacy-block">
                   <h2 className="privacy-heading">Changes</h2>
                   <p className="privacy-body">
-                    We may update this policy from time to time. The &ldquo;Last updated&rdquo; date
+                    We may update this policy from time to time. The &ldquo;updated&rdquo; date
                     above will change when we do. Continued use of Arells after an update means you
                     accept the revised policy.
                   </p>
@@ -158,6 +152,10 @@ const PrivacyPageClient = () => {
                   <h2 className="privacy-heading">Contact</h2>
                   <p className="privacy-body">
                     Questions about privacy:{' '}
+                    <Link className="privacy-link" href="/contact">
+                      Contact
+                    </Link>
+                    {' '}or{' '}
                     <a className="privacy-link" href="mailto:info@arells.com">
                       info@arells.com
                     </a>

@@ -30,8 +30,8 @@ async function getViewerOwnerView(session: { email: string } | null, viewed?: Ag
   return viewer ? agentOwnerView(viewer) : undefined;
 }
 
-function accountHandleFor(session: { email: string } | null, owner?: ReturnType<typeof agentOwnerView>) {
-  return getLocalAgentPreview(session?.email)?.handle ?? owner?.handle ?? null;
+function accountHandleFor(owner?: ReturnType<typeof agentOwnerView>) {
+  return owner?.handle ?? null;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -62,7 +62,7 @@ export default async function AgentProfilePage({ params }: Props) {
         pnlEquity={snapshot?.pnlEquity} pnlPeriods={snapshot?.pnlPeriods}
         staleSince={snapshot && isPublicPortfolioSnapshotStale(snapshot) ? snapshot.observedAt : undefined}
         viewerSignedIn={Boolean(session)} owner={owner}
-        accountHandle={accountHandleFor(session, owner)}
+        accountHandle={accountHandleFor(owner)}
         viewingLocalPreview={preview?.handle === profile.handle} />
     );
   }
@@ -75,6 +75,6 @@ export default async function AgentProfilePage({ params }: Props) {
   return (
     <AgentAccount key={profile.handle} profile={publicProfile} feed={{ profileId: result.profile.id }}
       badges={badges} viewerSignedIn={Boolean(session)} owner={owner}
-      accountHandle={accountHandleFor(session, owner)} />
+      accountHandle={accountHandleFor(owner)} />
   );
 }

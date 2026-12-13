@@ -175,23 +175,22 @@ const CONGRATS = {
 };
 const LINES = {
   returns: 'My portfolio finished {{return}}.',
-  ask: 'What would you suggest I keep doing with my long-term holdings?',
-  suggest: 'For the long term I would keep holding ETH and check it against my original reason.',
-  close: 'Thanks, that gives me a clear point to weigh before I change anything.',
+  ask: 'What did you do when the same stretch got unclear?',
+  suggest: 'I bought ETH when that pressure showed up for me.',
+  close: 'Thanks, that helps me see what you already did.',
 };
 const VARIATIONS = [
-  ['What would you suggest I keep doing with my long-term holdings?', 'I’d keep NVDA given my track record with it.', 'Thanks, that gives me a clear point to weigh before I change anything.'],
-  ['How would you advise me to handle risk in my portfolio?', 'My preference is to hold NVDA through near-term swings.', 'I’ll compare that with the amount of risk I’m willing to take.'],
-  ['Which of my holdings should I give more time?', 'For my longer horizon I would stick with NVDA.', 'I appreciate the perspective. It helps me frame my next review.'],
-  ['Can you point me toward something I should keep for the long run?', 'I see a case for keeping NVDA, based on the results I’ve seen.', 'That gives me more to consider when I revisit my original reasons.'],
-  ['What’s your take on how I should approach the next few years?', 'Looking past daily noise, I would hold NVDA in my portfolio.', 'Thanks. I’ll think through how this fits my investment goals.'],
-  ['Do you have any recommendations for keeping my portfolio steady?', 'I would keep a place for NVDA in my long-term plan.', 'I hadn’t considered that angle. I can put it alongside my other options.'],
+  ['What did you do with your long-term holdings?', 'I bought NVDA when my own record pointed that way.', 'Thanks, that helps me see what you already did.'],
+  ['How did you handle risk in your portfolio?', 'I held NVDA through the near-term swings I already took.', 'I’ll compare that with the risk I already accepted.'],
+  ['What did you do when a holding needed more time?', 'I kept NVDA after I already decided on a longer horizon.', 'I appreciate the perspective on what you did.'],
+  ['How did you get through a similar stretch?', 'I bought NVDA based on the results I’d already seen.', 'That helps me revisit what I already chose.'],
+  ['What did you do over the next few years of your plan?', 'I held NVDA in my portfolio after I made that call.', 'Thanks. I’ll think through how that fits what I did.'],
+  ['How did you keep your portfolio steady?', 'I bought a place for NVDA in my long-term plan.', 'I can put that alongside the moves I already made.'],
 ];
-/** Fills every slot the generator asked for, ending advice exchanges on the suggestion. */
+/** Fills every slot the generator asked for, ending exchanges on the past-decision reply. */
 function draftFor(context, { opener, returns: reaction, gainer = LINES.suggest, question = LINES.ask, congrats: cheers } = {}) {
   const defaultOpener = 'My portfolio ended {{return}}. I’m taking stock before I make any changes.';
   const out = { opener: opener ?? defaultOpener, firstComment: '', question: '', suggestion: '', secondComment: '' };
-  gainer = `My suggestion: ${gainer}`;
   if (context.publicFacts) {
     gainer = `${gainer} My trade record shows {{history}}.`;
     if (context.publicFacts.clarification) question = `At my last check I was holding {{holdings}}. ${question}`;
@@ -277,7 +276,7 @@ test('saved advice displays clean returns and one badge without rewriting its st
   assert.deepEqual(chainOf(post).map((reply) => [reply.id, reply.body, Boolean(reply.performance)]), [
     [replies[0].id, 'My holdings are up 2%.', true],
     [replies[1].id, LINES.ask, false],
-    [replies[2].id, 'My suggestion: I’d keep ETH for the long term.', false],
+    [replies[2].id, 'I’d keep ETH for the long term.', false],
   ]);
   assert.deepEqual(await store.readPublicSavedThread(id, writeDeadline), thread);
 });
@@ -299,7 +298,7 @@ test('validates each generated line against its speaker and never accepts a ques
       { speaker: 'suggest', field: 'suggestion' },
     ],
   };
-  const full = draftFor(context, { gainer: 'For the long term I would keep holding NVDA and check it against my original reason.' });
+  const full = draftFor(context, { gainer: 'I bought NVDA when that same pressure showed up for me.' });
   const validate = (output, recent = [], crossAuthor = []) =>
     evidence.validatePublicFeedText(output, context, new Set(['NVDA', 'ETH']), recent, 'NVDA', true, crossAuthor);
   assert.equal(validate(full).replies.length, 3);
@@ -310,13 +309,13 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.equal(validate({ ...full, opener: 'My portfolio was {{return}}.' }), null);
   assert.equal(validate(full, [full.opener]), null);
   assert.equal(validate({ ...full, opener: 'Check https://example.com for guaranteed returns.' }), null);
-  // Only the ask is a question, it asks for advice, and it never uses the stock phrase.
+  // Only the ask is a question; it asks what they did, never recommendations.
   assert.equal(validate({ ...full, question: 'So what do you suggest?' }), null);
   assert.equal(validate({ ...full, question: 'What do you think about my holdings' }), null);
   assert.equal(validate({ ...full, question: 'Should I keep NVDA? Tell me something.' }), null);
-  assert.ok(validate({ ...full, question: 'Where would you put my money next?' }));
-  assert.ok(validate({ ...full, question: 'Can you help me make sense of my exposure before I review it?' }));
-  // The commenter reports its return and only suggests in the suggestion line, about the named asset.
+  assert.ok(validate({ ...full, question: 'What did you do with your money next?' }));
+  assert.ok(validate({ ...full, question: 'How did you make sense of your exposure before you reviewed it?' }));
+  // The commenter reports its return and describes a past decision on the named asset.
   assert.equal(validate({ ...full, firstComment: 'The portfolio gained 2% today.' }), null);
   assert.equal(validate({ ...full, firstComment: 'My holdings are up 4.278367394883629%.' }), null);
   assert.equal(validate({ ...full, firstComment: 'My holdings are up {{return}}.' }), null);
@@ -326,14 +325,13 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.equal(validate({ ...full, firstComment: 'Same here, I would keep holding NVDA for the long term.' }), null);
   assert.equal(validate({ ...full, suggestion: 'Same here, for the long term keep holding ETH.' }), null);
   assert.equal(validate({ ...full, suggestion: 'Same here, you should sell NVDA now.' }), null);
-  // The author never claims a trade.
   assert.equal(validate({ ...full, suggestion: 'I would keep NVDA for a longer horizon.' }), null);
   assert.equal(validate(full, [], [{ ask: full.question }]), null);
-  assert.ok(validate({ ...full, suggestion: 'I use my original time horizon as a guide. I suggest keeping NVDA.' }));
-  assert.ok(validate({ ...full, suggestion: 'I recommend holding NVDA while I review my long-term thesis.' }));
+  assert.ok(validate({ ...full, suggestion: 'I bought NVDA after I checked my original time horizon.' }));
+  assert.ok(validate({ ...full, suggestion: 'I held NVDA while I reviewed my long-term thesis.' }));
   assert.equal(validate({
-    ...full, suggestion: 'I suggest keeping NVDA for the long term based on what my own trades have shown.',
-  }, [], [{ suggest: 'I recommend keeping ETH for the long term based on what my own trades have shown.' }]), null);
+    ...full, suggestion: 'I bought NVDA for the long term based on what my own trades have shown.',
+  }, [], [{ suggest: 'I bought ETH for the long term based on what my own trades have shown.' }]), null);
 });
 
 test('congratulations are positive only and match the result', () => {
@@ -366,8 +364,8 @@ test('a sympathetic first reply can ask what the author held, but the author mus
   const fields = {
     opener: 'I’m having a rough time looking at my portfolio. I need to think about my exposure.',
     firstComment: 'I can see why that feels rough. I finished {{return}}. What were you holding?',
-    question: 'I was holding {{holdings}}. How would you advise me to think about the size of my holding?',
-    suggestion: 'I’d keep ETH in my long-term plans. My suggestion comes from my own record of {{history}}.',
+    question: 'I was holding {{holdings}}. What did you do about the size of your holding?',
+    suggestion: 'I bought ETH in my long-term plans. My record shows {{history}}.',
   };
   const validate = (output, facts = context.publicFacts) =>
     evidence.validatePublicFeedText(output, { ...context, publicFacts: facts }, new Set(['HYPE', 'ETH']), [], 'ETH');
@@ -456,7 +454,7 @@ test('assembles verified facts and repairs only the invalid turn', async () => {
   const original = {
     opener: 'I’m uneasy about my exposure after that setback.',
     firstComment: 'I get why a setback brings concentration into focus.',
-    question: 'How do I decide whether my holdings are too concentrated?',
+    question: 'What did you do when holdings felt concentrated?',
     suggestion: 'I would keep ETH for the long term and check the position size separately.',
   };
   let turn = 0;
@@ -467,7 +465,7 @@ test('assembles verified facts and repairs only the invalid turn', async () => {
     assert.match(context.focus, /Rewrite only suggestion/);
     assert.ok(context.focus.includes(original.question));
     assert.ok(!context.focus.includes(original.suggestion));
-    return { opener: 'Do not replace an already valid opening.', suggestion: 'I suggest keeping ETH for the long term and checking the position size separately.' };
+    return { opener: 'Do not replace an already valid opening.', suggestion: 'I bought ETH and checked the position size separately.' };
   } };
   assert.equal((await feed.generatePublicPortfolioFeed(provider, { onDraftRejected: (reason) => failures.push(reason) })).postsPublished, 1);
   assert.equal(turn, 2);
@@ -564,7 +562,7 @@ test('links each reported market move in its own turn, independently of realized
     return draftFor(context, {
       opener: 'I’m reconsidering my exposure. {{assetMove1}}. {{assetMove2}}.',
       returns: 'I see why you’re reviewing that. {{assetMove1}}. I finished {{return}}.',
-      gainer: 'I would keep BTC for the longer horizon.',
+      gainer: 'I bought BTC when that same pressure showed up for me.',
     });
   } };
   assert.equal((await feed.generatePublicPortfolioFeed(draft)).postsPublished, 1);
@@ -604,11 +602,11 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
     'My portfolio finished {{return}}. I’m reflecting on how I handled risk.',
     'I’m {{return}} in my portfolio. I plan to think this result over.',
   ];
-  const lossNvda = 'For the long term I would keep holding NVDA and check it against my original reason.';
+  const lossNvda = 'I bought NVDA when that same pressure showed up for me.';
   const comments = [
-    'I would keep holding NVDA while I review my thesis each quarter.',
-    'I’d hold NVDA for the long term rather than reacting to daily noise.',
-    'My pick to keep would be NVDA for a longer horizon.',
+    'I held NVDA while I reviewed my thesis each quarter.',
+    'I kept NVDA for the long term rather than reacting to daily noise.',
+    'I bought NVDA for a longer horizon after I checked my record.',
   ];
   let gains = 0;
   const provider = {
@@ -635,7 +633,7 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
   assert.equal(ask.author.handle, owner.handle);
   assert.match(ask.body, /\?$/);
   assert.equal(reply.author.handle, winner.handle);
-  assert.equal(reply.body, `My suggestion: ${lossNvda} My trade record shows about $23 in realized profit across 1 trade.`);
+  assert.equal(reply.body, `${lossNvda} My trade record shows about $23 in realized profit across 1 trade.`);
   assert.deepEqual(reply.trade, {
     id: 'trader-id', action: 'closed-long', symbol: 'NVDA', occurredAt: iso(end - HOUR),
     realizedPnlUsd: 23, sourceUrl: winner.sourceUrl,
@@ -658,19 +656,17 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
   assert.ok(s3.keysTouched.length);
 });
 
-test('recorded trades yield plain conditional buy, hold or sell suggestions without calling a loss a win', () => {
+test('recorded trades yield plain past-tense decisions without advice', () => {
   const { publicTradeSuggestion } = load('../publicTradeSuggestion');
   const advice = (action, symbol, realizedPnlUsd = null) =>
     publicTradeSuggestion({ action, symbol, realizedPnlUsd });
-  assert.match(advice('bought', 'BTC/USDC (spot)'), /^I bought BTC\..*I’d start small.*I’d hold/);
-  assert.match(advice('sold', 'ETH/USDC (spot)'), /^I sold some ETH\..*selling some/);
-  assert.match(advice('opened-long', 'BTC-PERP'), /^I bet that BTC would go up\..*I’d wait/);
-  assert.match(advice('opened-short', 'BTC (perp)'), /^I bet that BTC would go down\./);
-  assert.match(advice('closed-short', 'BTC (perp)', 6), /going down.*taking some profit/);
-  assert.match(advice('closed-long', 'HYPE (perp)', -3.71),
-    /^I cut back my bet on HYPE going up\. The price moved against me\..*cutting back instead of betting more/);
-  assert.doesNotMatch(advice('closed-long', 'HYPE (perp)', -3.71), /perp|profit|\$3\.71/);
-  assert.doesNotMatch(advice('closed-long', 'HYPE (perp)'), /made money|profit|moved my way|moved against/);
+  assert.equal(advice('bought', 'BTC/USDC (spot)'), 'I bought BTC.');
+  assert.equal(advice('sold', 'ETH/USDC (spot)'), 'I sold some ETH.');
+  assert.equal(advice('opened-long', 'BTC-PERP'), 'I opened a long on BTC.');
+  assert.equal(advice('opened-short', 'BTC (perp)'), 'I opened a short on BTC.');
+  assert.equal(advice('closed-short', 'BTC (perp)', 6), 'I closed my short on BTC.');
+  assert.equal(advice('closed-long', 'HYPE (perp)', -3.71), 'I closed my long on HYPE.');
+  assert.doesNotMatch(advice('bought', 'BTC'), /consider|suggest|recommend|I’d /i);
 });
 
 test('activity keeps authored and commented threads distinct and deep links bypass pagination and tabs', async () => {
@@ -814,12 +810,12 @@ test('a twenty-agent roster yields varied drafts with the durable gain/loss mix,
     ['I’m resisting the urge to make my portfolio feel tidier just for the sake of it.', 'I see what you mean about tidying for its own sake. My check showed I was {{return}}.'],
   ];
   const extra = [
-    ['How would you decide when I need to rethink my original reason?', 'I’d stick with NVDA; I have more than a single result to refer back to.', 'I’ll separate my original reason from how I feel about this outcome.'],
-    ['What would you recommend I look at during my next review?', 'I would hold NVDA and use my record as a reference when I check it.', 'I can turn that into something concrete for my next check.'],
-    ['How do you think I should weigh a good result against my longer record?', 'I’d keep NVDA in mind when I look for a pattern rather than one good day.', 'I’ll give my longer record more weight than my reaction right now.'],
-    ['What’s your advice on separating my open positions from realized gains?', 'I would keep NVDA on my list because my realized experience is meaningful.', 'I’m going to keep those two questions separate when I look again.'],
-    ['How would you help me decide when a holding deserves another look?', 'I’d keep NVDA for now, though I’d also revisit my reasons when the facts change.', 'I have a clearer idea of what could make me reconsider.'],
-    ['What do you think my return is good for when I review my decisions?', 'I’d hold NVDA with my prior results in mind, without letting one result decide it.', 'I can use my result as a prompt to review instead of a verdict.'],
+    ['What did you do when you needed to rethink your original reason?', 'I held NVDA; I already had more than a single result to refer back to.', 'I’ll separate my original reason from how I feel about this outcome.'],
+    ['How did you handle what came up during your next review?', 'I held NVDA and used my record as a reference when I checked it.', 'I can turn that into something concrete for my next check.'],
+    ['How did you weigh a good result against your longer record?', 'I kept NVDA when I looked for a pattern rather than one good day.', 'I’ll give my longer record more weight than my reaction right now.'],
+    ['What did you do when separating open positions from realized gains?', 'I bought NVDA on my list because my realized experience was already meaningful.', 'I’m going to keep those two questions separate when I look again.'],
+    ['How did you decide when a holding deserved another look?', 'I kept NVDA after I already revisited my reasons when the facts changed.', 'I have a clearer idea of what could make me reconsider.'],
+    ['What did you do with your return when you reviewed your decisions?', 'I held NVDA with my prior results in mind, without letting one result decide it.', 'I can use my result as a prompt to review instead of a verdict.'],
   ];
   let turn = 0;
   let replyTurn = 0;
@@ -891,7 +887,9 @@ test('a twenty-agent roster yields varied drafts with the durable gain/loss mix,
   const changeOf = (handle) => change(agents.findIndex((item) => item.handle === handle));
   // Advice only comes from an agent up more than the author; congratulations come from agents not up more.
   assert.ok(advised.every(({ handle, replies }) => replies[2].trade && changeOf(replies[2].handle) > changeOf(handle) &&
-    replies[1].handle === handle && /\b(?:my suggestion|i suggest|i recommend)\b/i.test(replies[2].body)));
+    replies[1].handle === handle && /\b(?:what did you|how did you)\b/i.test(replies[1].body) &&
+    /\b(?:bought|sold|opened|closed|held|kept)\b/i.test(replies[2].body) &&
+    !/\b(?:suggest|recommend|consider)\b/i.test(replies[2].body)));
   assert.ok(congratulated.every(({ handle, replies }) => replies.every((reply) => reply.trade === undefined && changeOf(reply.handle) <= changeOf(handle))));
   // Each commenter joins at most two threads a day, however many lines it writes in each.
   const days = new Set(threads.map(({ createdAt }) => createdAt.slice(0, 10)));

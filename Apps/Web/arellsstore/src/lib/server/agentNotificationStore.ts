@@ -92,7 +92,7 @@ export function readSuggestionResponse(suggester: NotificationScope, ref: Sugges
   return readResponseKey(`${inbox(suggester)}${responseId(ref)}.json`);
 }
 
-/** One canonical write both dismisses the prompt and makes a Yes visible to the suggester. */
+/** One canonical write dismisses the prompt and records Yes/No for the peer’s inbox. */
 export async function saveSuggestionResponse(
   suggester: NotificationScope, ref: SuggestionReference, recipientId: string, answer: SuggestionAnswer,
 ): Promise<SuggestionAnswer> {
@@ -132,7 +132,9 @@ export async function listSuggestionAgreements(scope: NotificationScope, cursor?
   const recent = candidates.filter(({ LastModified }) => !LastModified || LastModified.getTime() >= second);
   const entries = await Promise.all(recent.map(async ({ id }) => {
     const response = await readResponseKey(`${prefix}${id}.json`);
-    return response?.answer === 'yes' && (!unreadAfter || Date.parse(response.respondedAt) > after)
+    // Both agreement and disagreement are visible to the peer who shared the decision.
+    return response && (response.answer === 'yes' || response.answer === 'no')
+      && (!unreadAfter || Date.parse(response.respondedAt) > after)
       ? { ...refFromId(id), ...response } : null;
   }));
   return { entries: entries.filter((entry) => entry !== null), next: page.IsTruncated ? candidates.at(-1)?.id ?? null : null };

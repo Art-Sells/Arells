@@ -1,18 +1,28 @@
-/* Own shell — do not use `.blood-overlay-card` (that class forces height: 270px). */
+/* Own shell — do not use `.blood-overlay-card` (that class forces height: 270px).
+   <dialog> is a full-viewport scrollport so sides outside the card stay scrollable;
+   the card keeps a fixed size (no dvh) so it doesn’t resize with page height. */
 .dialog {
-  width: min(350px, calc(100vw - 32px));
-  height: fit-content;
-  max-height: calc(100dvh - 32px);
-  margin: auto;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
-  border-radius: 10px;
-  background: #fff;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: transparent;
   color: #222;
   overflow: auto;
+  overscroll-behavior: contain;
   /* <dialog> is top-layer and does not inherit the page font. */
   font-family: Arial, sans-serif;
   box-sizing: border-box;
+}
+
+.dialog[open] {
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
 }
 
 .dialog[open],
@@ -47,12 +57,13 @@
   display: grid;
   justify-items: center;
   gap: 0;
-  width: 100%;
+  width: min(350px, calc(100vw - 32px));
   margin: 0;
   padding: 14px;
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
   border-radius: 10px;
+  background: #fff;
 }
 
 .dialogContent p {
@@ -72,6 +83,42 @@
   font-weight: 700;
   line-height: 1.1;
   text-align: center;
+}
+
+.connectSection {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 15px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 30%, transparent);
+  border-radius: 8px;
+}
+
+.dialogContent .connectedTitle {
+  color: var(--myinv-accent-color, #ff5aa0);
+  -webkit-text-fill-color: var(--myinv-accent-color, #ff5aa0);
+}
+
+.dialogContent .subcopy {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 10px;
+  color: #000;
+  -webkit-text-fill-color: #000;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-align: center;
+  opacity: 0.6;
+}
+
+.connectSection .connect {
+  margin-bottom: 0;
+}
+
+/* Match Connect button width inside `.connectSection` (10px padding each side). */
+.dialogContent:has(.connectSection) .dismiss {
+  width: calc(100% - 20px);
 }
 
 /* Collapsed by default; opens only when a message is present (sign-up policy height-down). */
@@ -110,7 +157,7 @@
   pointer-events: auto;
 }
 
-/* Filled accent CTA — no extra ring (open-focus used to stack a second outline on this button). */
+/* Same accent CTA as Settings Connect Investment Accounts. */
 .connect {
   -webkit-appearance: none;
   appearance: none;
@@ -153,6 +200,7 @@
   isolation: isolate;
   z-index: 0;
   box-sizing: border-box;
+  width: 100%;
   min-height: 0;
   margin: 0;
   padding: 6px 10px;

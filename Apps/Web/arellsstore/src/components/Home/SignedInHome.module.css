@@ -291,6 +291,12 @@
   overflow-y: auto;
 }
 
+.notificationScroll.isEmpty {
+  align-content: center;
+  opacity: 0.5;
+  text-align: center;
+}
+
 /* Mount loader overlays the scroll shell so fade-out doesn’t collapse layout. */
 .mountLoader {
   position: absolute;
@@ -367,7 +373,16 @@
   padding: 10px;
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: 8px;
+  background: transparent;
   overflow-wrap: anywhere;
+  transition: background 0.45s ease, border-color 0.45s ease, border-radius 0.45s ease;
+}
+
+/* Same tinted shell as account `.amount` (dollar numbers). */
+.notificationUnread {
+  border-color: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 32%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, #fff);
 }
 
 .notificationMain {

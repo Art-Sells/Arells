@@ -14,6 +14,7 @@ import {
   readPublicReferencedThread, readPublicSavedThread, readPublicThreadRefs, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
 import { getPublicPortfolioAgentByHandle } from './publicPortfolios';
+import { decisionActionFromTrade } from '../tradeDecision';
 
 const PAGE_SIZE = 8;
 const READ_MS = 9_000;
@@ -68,7 +69,7 @@ async function accountSuggestions(thread: SavedThread, profile: ReturnType<typeo
   return suggestions;
 }
 
-/** The public feed uses historical trades as evidence for a hold suggestion, not as the recommended action. */
+/** Public feed: the peer’s verified trade is the decision (buy/sell/hold), not advice to the reader. */
 function localSuggestions(thread: SavedPublicThread): Suggestion[] {
   const seen = new Set<string>();
   const replies = thread.replies.filter(({ id }) => {
@@ -86,7 +87,7 @@ function localSuggestions(thread: SavedPublicThread): Suggestion[] {
   return [{
     postId: thread.id, replyId: suggestion.id, createdAt: thread.createdAt,
     recipient: publicParty(owner), suggester: publicParty(peer),
-    action: 'hold', symbol: trade.symbol,
+    action: decisionActionFromTrade(trade.action), symbol: trade.symbol,
   }];
 }
 
@@ -144,7 +145,13 @@ async function outgoing(
     const item = suggestions.find(({ replyId, recipient, suggester }) =>
       replyId === entry.replyId && recipient.id === entry.recipientId && suggester.id === scope.id);
     return item ? {
-      kind: 'agreement', id: `${entry.postId}:${entry.replyId}`, ...author(item.recipient), createdAt: entry.respondedAt,
+      kind: 'agreement',
+      id: `${entry.postId}:${entry.replyId}`,
+      ...author(item.recipient),
+      createdAt: entry.respondedAt,
+      action: item.action,
+      symbol: item.symbol,
+      answer: entry.answer,
     } : null;
   }));
   return { notifications: notifications.filter((item) => item !== null), next };
@@ -168,8 +175,9 @@ export async function readAgentNotifications(email: string, cursors: Cursors): P
   // Capture before reading so activity that arrives during this request remains unread.
   const viewedThrough = Date.now();
   const scope = await scopeFor(email);
-  if (!scope) return { notifications: [], next: { threads: null, responses: null }, viewedThrough };
-  return { ...await readInboxPage(scope, cursors, viewedThrough + READ_MS, profileReader()), viewedThrough };
+  if (!scope) return { notifications: [], next: { threads: null, responses: null }, viewedThrough, seenThrough: 0 };
+  const seenThrough = await readInboxSeenThrough(scope);
+  return { ...await readInboxPage(scope, cursors, viewedThrough + READ_MS, profileReader()), viewedThrough, seenThrough };
 }
 
 export async function countUnreadAgentNotifications(email: string): Promise<number> {

@@ -117,7 +117,7 @@ test('portfolio summary uses real signed USD, distinguishes zero from unavailabl
     ['24hr', '+$13.25', 'Lost: -1.25%'],
     ['1wk', '-$2,080.00', 'Lost: -5.2%'],
     ['1mnth', '$0.00', 'Gained: 0%'],
-    ['3mnth', 'Data unavailable', 'Gained: 0%'],
+    ['3mnth', '$0.00', 'Gained: 0%'],
     ['1yr', '+$1,000.00', 'Gained: +12.5%'],
   ]) {
     button(view, period).props.onClick();
@@ -213,7 +213,7 @@ test('fund agents show percent returns instead of dollars, and a period without 
     ['24hr', '+0.84%', 'Gained: +0.84%'],
     ['1wk', '-3.45%', 'Lost: -3.45%'],
     ['1mnth', '+<0.01%', 'Gained: +<0.01%'],
-    ['3mnth', 'Data unavailable', 'Gained: 0%'],
+    ['3mnth', '$0.00', 'Gained: 0%'],
     ['1yr', '0%', 'Gained: 0%'],
   ]) {
     button(view, period).props.onClick();
@@ -408,8 +408,6 @@ test('actual owners get Settings; other viewers get their account or sign-in lin
     assert.equal(labeled(initial, 'Home').props.href, '/');
     assert.equal(find(initial, ({ type }) => type === Settings), undefined);
     assert.equal(labeled(initial, 'My account').props.href, `/${owner.handle}`);
-    const preview = render({ feed, owner, accountHandle: 'market-pixel-13', viewerSignedIn: true });
-    assert.equal(labeled(preview, 'My account').props.href, '/market-pixel-13');
     const guest = render({ feed, viewerSignedIn: false });
     assert.equal(labeled(guest, 'Sign in').props.href, '/signin');
   }
@@ -657,6 +655,10 @@ function settings({ handleLockedUntil = null, ownProfile = true, configured = tr
     },
     'next/navigation': { useRouter: () => ({ replace: (href) => actions.push(href), refresh: () => actions.push('refresh') }) },
     '../../context/UserContext': { useUser: () => ({ signOut: () => {} }) },
+    '../../lib/investmentConnectionPortal': {
+      INVESTMENT_CONNECTION_MESSAGE: 'arells-investment-connection',
+      openInvestmentConnectionPortal: async () => 'closed',
+    },
     './AgentAccount.module.css': classNames,
   }, {
     window: {
@@ -730,6 +732,7 @@ test('Settings offers username, investment connections and Log Out, and opening 
   assert.deepEqual(harness.requests, [['/api/investment-connections', 'GET']]);
   assert.deepEqual(harness.actions, ['open']);
   assert.match(text(opened), /Connect your investment accounts so Agents can help your Agent save your investments/);
+  assert.match(text(opened), /Questions or concerns\?[\s\S]*Contact Us/);
   assert.doesNotMatch(text(opened), /Investment connections|can’t place trades|No connected investment accounts|currently unavailable/);
   assert.equal(usernameField(opened).props.value, 'zenith-vector-7667');
   assert.equal(usernameField(opened).props.disabled, false);
