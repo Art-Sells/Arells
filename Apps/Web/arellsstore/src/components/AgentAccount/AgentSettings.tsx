@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useUser } from '../../context/UserContext';
 import type { AgentOwnerView, HandleAvailability } from '../../lib/server/agentProfiles';
 import styles from './AgentAccount.module.css';
@@ -76,6 +76,9 @@ export default function AgentSettings({ owner, ownProfile }: {
   const [connectionError, setConnectionError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Note | null>(null);
+  const [connectNotice, setConnectNotice] = useState('');
+  const [connectNoticeText, setConnectNoticeText] = useState('');
+  const [connectNoticeOpen, setConnectNoticeOpen] = useState(false);
   const pressedBackdrop = useRef(false);
   const [handle, setHandle] = useState(owner.handle);
   const [lockedUntil, setLockedUntil] = useState(owner.handleLockedUntil);
@@ -111,9 +114,23 @@ export default function AgentSettings({ owner, ownProfile }: {
     setUsernameNote(lockNote(until));
   }
 
+  // Same expand + fade as the Home connect-investment modal.
+  useEffect(() => {
+    if (connectNotice) {
+      setConnectNoticeText(connectNotice);
+      setConnectNoticeOpen(false);
+      const show = window.setTimeout(() => setConnectNoticeOpen(true), 48);
+      return () => window.clearTimeout(show);
+    }
+    setConnectNoticeOpen(false);
+    const clear = window.setTimeout(() => setConnectNoticeText(''), 500);
+    return () => window.clearTimeout(clear);
+  }, [connectNotice]);
+
   function openSettings() {
     if (!dialog.current || dialog.current.open) return;
     setMessage(null);
+    setConnectNotice('');
     resetUsername(handle, lockedUntil);
     dialog.current.showModal();
     void loadConnections();
@@ -273,7 +290,7 @@ export default function AgentSettings({ owner, ownProfile }: {
               aria-describedby={usernameNote ? 'agent-settings-username-note' : undefined}
               onChange={(event) => changeUsername(event.target.value)} />
           </div>
-          {usernameNote && <p id="agent-settings-username-note" className={styles.note}
+          {usernameNote && <p id="agent-settings-username-note" className={`${styles.note} ${styles.usernameHint}`}
             data-error={Boolean(usernameNote.error)} role={usernameNote.error ? 'alert' : undefined}>{usernameNote.text}</p>}
           <div className={styles.actions}>
             <button type="submit" className={styles.button}
@@ -284,7 +301,7 @@ export default function AgentSettings({ owner, ownProfile }: {
         </form>
 
         <section className={styles.section} aria-label="Investment connections">
-          <p className={styles.note}>Connect your investment accounts to watch Agents help your Agent save your investments</p>
+          <p className={styles.note}>Connect your investment accounts so Agents can help your Agent save your investments</p>
           {loadingConnections && <p className={styles.note} role="status">Loading connections…</p>}
           {connectionError && <p className={styles.note} role="alert">{connectionError}{' '}
             <button type="button" className={styles.button} onClick={() => void loadConnections()} disabled={Boolean(busy)}>Retry</button>
@@ -307,9 +324,36 @@ export default function AgentSettings({ owner, ownProfile }: {
                   ))}
                 </ul>
               )}
+              <div
+                className={`${styles.connectNoticeSlot}${connectNoticeText ? ` ${styles.connectNoticeSlotOpen}` : ''}`}
+                aria-hidden={!connectNoticeOpen || !connectNoticeText}
+              >
+                {connectNoticeText ? (
+                  <p
+                    className={`${styles.connectNotice}${connectNoticeOpen ? ` ${styles.connectNoticeVisible}` : ''}`}
+                    role={connectNoticeOpen ? 'alert' : undefined}
+                  >
+                    {connectNoticeText}
+                  </p>
+                ) : null}
+              </div>
               <div className={styles.actions}>
-                <button type="button" className={styles.button} disabled={!connections.configured || Boolean(busy)}
-                  onClick={() => changeConnection('start')}>Connect investment accounts</button>
+                <button
+                  type="button"
+                  className={styles.connectAccounts}
+                  disabled={Boolean(busy)}
+                  aria-busy={busy === 'start'}
+                  onClick={() => {
+                    if (!connections.configured) {
+                      setConnectNotice('Coming soon');
+                      return;
+                    }
+                    setConnectNotice('');
+                    changeConnection('start');
+                  }}
+                >
+                  {busy === 'start' ? 'Opening connection…' : 'Connect Investment Accounts'}
+                </button>
                 {connections.status !== 'disconnected' && <button type="button" className={styles.button}
                   disabled={!connections.configured || Boolean(busy)} onClick={() => changeConnection('sync')}>Sync investments</button>}
               </div>

@@ -7154,6 +7154,12 @@ a.phase-one-bitcoin-alien-race-button:focus-visible {
 	justify-content: center;
 }
 
+/* Same flash guard as .auth-page-stack:not(.page-slide-in). */
+.home-assets-about-wrap:not(.page-slide-in) {
+	opacity: 0;
+	transform: translateY(40px);
+}
+
 .home-assets-about-wrap.page-slide-in {
 	animation-delay: 1.2s;
 }
@@ -14420,6 +14426,10 @@ a.asset-action-button--save-signin {
 
 .home-guest-mount-slide--slogan {
 	animation-delay: 0.24s;
+}
+
+.home-guest-mount-slide--feed {
+	animation-delay: 0.2s;
 }
 
 .home-guest-mount-slide--signin {

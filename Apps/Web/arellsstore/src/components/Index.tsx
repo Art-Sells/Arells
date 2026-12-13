@@ -3,9 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useUser } from '../context/UserContext';
 import { useGuestPreview } from '../hooks/useGuestPreview';
-import HomeAboutMountLoader from './HomeAboutMountLoader';
 import GuestAgentLanding from './Home/GuestAgentLanding';
-import SignedInHome, { resetConnectionPrompt } from './Home/SignedInHome';
+import SignedInHome from './Home/SignedInHome';
 import { useHomePullToRefresh } from './Home/useHomePullToRefresh';
 
 const Index = () => {
@@ -15,10 +14,6 @@ const Index = () => {
   const showGuestLanding =
     guestPreview || (!authSessionLoading && !email);
   const showSignedInHome = !guestPreview && !!email;
-
-  useEffect(() => {
-    if (!authSessionLoading && !email) resetConnectionPrompt();
-  }, [authSessionLoading, email]);
 
   // Home should always own/reset the global background so asset-page tint never bleeds into `/`.
   useEffect(() => {
@@ -42,8 +37,6 @@ const Index = () => {
 
   return (
     <>
-      {!guestPreview && (authSessionLoading || showSignedInHome) ? <HomeAboutMountLoader /> : null}
-
       {showSignedInHome ? <SignedInHome key={email} slideIn={homeSlideIn} /> : null}
 
       {showGuestLanding ? <GuestAgentLanding /> : null}

@@ -39,6 +39,7 @@ const PNL_PCT = { '24hr': -1.25, '1wk': -5.2, '1mnth': 0, '3mnth': null, '1yr': 
 const portfolioLib = load('lib/publicPortfolio.ts', {});
 const profile = { name: 'Public Account', handle: 'public-account', avatarUrl: null };
 const performance = { changePercent: -1.25, periodStart: '2026-12-05', periodEnd: '2026-12-06' };
+const classNames = new Proxy({}, { get: (_, key) => key === '__esModule' ? undefined : key });
 
 function component({ hash = '' } = {}) {
   const state = [];
@@ -49,9 +50,19 @@ function component({ hash = '' } = {}) {
   const Feed = () => null;
   const Link = () => null;
   const SignInPanel = () => null;
+  const ProfilePhoto = () => null;
+  const ProfileName = () => null;
   const about = load('components/AboutButton.tsx', { 'next/link': Link });
   const window = {
-    location: { hash },
+    location: { hash, pathname: '/market-pixel-13', search: '' },
+    history: {
+      state: null,
+      replaceState(_state, _title, url) {
+        const next = String(url);
+        const hashAt = next.indexOf('#');
+        window.location.hash = hashAt >= 0 ? next.slice(hashAt) : '';
+      },
+    },
     addEventListener: (type, listener) => listeners.set(type, listener),
     removeEventListener: (type) => listeners.delete(type),
   };
@@ -77,12 +88,13 @@ function component({ hash = '' } = {}) {
       useAgentNotificationBadge: () => ({ unreadCount: 0, onInboxViewed: () => {} }),
     },
     './AgentSettings': Settings,
-    './AgentAccount.module.css': new Proxy({}, { get: (_, key) => key === '__esModule' ? undefined : key }),
+    './ProfileIdentity': { ProfilePhoto, ProfileName },
+    './AgentAccount.module.css': classNames,
   }, { window });
   return {
     render(props) { cursor = 0; effects.length = 0; return Account({ profile, badges: [], ...props }); },
     runEffects() { for (const effect of effects.splice(0)) effect(); },
-    window, listeners, Feed, Settings, Link, SignInPanel, AboutButton: about.default,
+    window, listeners, Feed, Settings, Link, SignInPanel, ProfilePhoto, ProfileName, AboutButton: about.default,
   };
 }
 
@@ -228,11 +240,11 @@ test('the tagline appears centered in the top navigation on both owned and other
     const nav = labeled(view, 'Profile navigation');
     assert.equal(nav.props.children[0].props['aria-label'], 'Home');
     assert.equal(nav.props.children[1].props['aria-label'], props.viewerSignedIn ? 'My account' : 'Sign in');
-    assert.equal(text(find(view, ({ props: nodeProps }) => nodeProps?.className === 'tagline')), 'helps investments never die');
+    assert.equal(text(find(view, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'helps investments never die');
     assert.doesNotMatch(text(find(view, ({ type }) => type === 'header')), /helps investments never die/);
   }
   const ownProfile = render({ feed: { profileId: owner.id }, owner, viewerSignedIn: true });
-  assert.equal(text(find(ownProfile, ({ props: nodeProps }) => nodeProps?.className === 'tagline')), 'helps my investments never die');
+  assert.equal(text(find(ownProfile, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'helps my investments never die');
   assert.equal(labeled(ownProfile, 'Profile navigation').props.children[0].props['aria-label'], 'Home');
 });
 
@@ -246,7 +258,7 @@ test('the mapped profile has a tagline and personal Settings', () => {
   assert.equal(find(view, ({ type }) => type === Feed).props.viewingOwnProfile, true);
   assert.ok(find(view, ({ type }) => type === Settings));
   assert.equal(labeled(view, 'My account'), undefined);
-  assert.equal(text(find(view, ({ props: nodeProps }) => nodeProps?.className === 'tagline')), 'helps my investments never die');
+  assert.equal(text(find(view, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'helps my investments never die');
   const noPersonalProfile = render({ feed: { publicHandle: profile.handle }, viewerSignedIn: true, viewingLocalPreview: true });
   assert.equal(labeled(noPersonalProfile, 'Settings').props.href, '/');
 });
@@ -365,12 +377,13 @@ test('other agents open on Helped, my own profile opens on Help, and either tab 
   }
 });
 
-test('a link to a post opens Help on another agent’s profile, where Helped would leave the thread out', () => {
+test('reloading a post hash lands on the plain profile; in-page post links still open Help', () => {
   const feed = { publicHandle: profile.handle };
   const linked = component({ hash: `#post-${'a'.repeat(32)}` });
   assert.equal(button(linked.render({ feed }), 'Helped').props['aria-pressed'], true);
   linked.runEffects();
-  assert.equal(button(linked.render({ feed }), 'Help').props['aria-pressed'], true);
+  assert.equal(linked.window.location.hash, '');
+  assert.equal(button(linked.render({ feed }), 'Helped').props['aria-pressed'], true);
 
   const browsing = component();
   browsing.render({ feed });
@@ -408,7 +421,7 @@ test('signed-out visitors get Home’s Sign In panel on every profile; signed-in
   for (const feed of [{ profileId: 'viewed-id' }, { publicHandle: profile.handle }]) {
     const guest = render({ feed, viewerSignedIn: false });
     const panel = find(guest, ({ type }) => type === SignInPanel);
-    assert.equal(panel.props.className, 'signInPanel');
+    assert.match(panel.props.className, /\bsignInPanel\b/);
     assert.equal(labeled(guest, 'Account shortcuts'), undefined);
     for (const props of [{ feed, owner, viewerSignedIn: true }, { feed: { profileId: owner.id }, owner, viewerSignedIn: true }]) {
       const signedIn = render(props);
@@ -418,20 +431,30 @@ test('signed-out visitors get Home’s Sign In panel on every profile; signed-in
   }
 });
 
-const LOCKED_UNTIL = '2027-01-11T12:00:00.000Z';
-const usernameField = (tree) => find(tree, (node) => node.type === 'input' && node.props.id === 'agent-settings-username');
-const usernameNote = (tree) => find(tree, (node) => node.props.id === 'agent-settings-username-note');
-const saveUsername = (tree) => button(tree, 'Save username');
+test('only the owner’s own profile gets the name edit and photo buttons', () => {
+  const { render, ProfileName, ProfilePhoto } = component();
+  const owner = { id: 'viewer-id', handle: 'viewer' };
+  const editors = (view) => [ProfilePhoto, ProfileName].map((type) => find(view, (node) => node.type === type).props);
+  const own = editors(render({ feed: { profileId: owner.id }, owner, viewerSignedIn: true }));
+  assert.deepEqual(own.map(({ ownerId }) => ownerId), ['viewer-id', 'viewer-id']);
+  for (const props of [
+    { feed: { profileId: 'viewed-id' }, owner, viewerSignedIn: true },
+    { feed: { publicHandle: profile.handle }, owner, viewerSignedIn: true, viewingLocalPreview: true },
+    { feed: { profileId: 'viewed-id' }, viewerSignedIn: false },
+  ]) {
+    const [photo, name] = editors(render(props));
+    assert.equal(photo.ownerId, undefined);
+    assert.equal(name.ownerId, undefined);
+    assert.equal(photo.avatarUrl, null);
+    assert.equal(name.name, 'Public Account');
+  }
+});
 
-function settings({ handleLockedUntil = null, ownProfile = true } = {}) {
+function identity() {
   const slots = [];
   let cursor = 0;
-  const requests = [];
-  const actions = [];
-  const timers = [];
-  const taken = { 'taken-name': 'exists', 'market-lumen-4': 'unavailable' };
-  const harness = { requests, actions, profileResponse: null };
-  const Settings = load('components/AgentAccount/AgentSettings.tsx', {
+  const harness = { slots, actions: [], requests: [], response: null };
+  const components = load('components/AgentAccount/ProfileIdentity.tsx', {
     react: {
       useRef(initial) {
         const index = cursor++;
@@ -445,13 +468,204 @@ function settings({ handleLockedUntil = null, ownProfile = true } = {}) {
         }];
       },
     },
+    'next/navigation': { useRouter: () => ({ refresh: () => harness.actions.push('refresh') }) },
+    './avatarPhoto': {
+      AVATAR_ACCEPT: 'image/*,.heic,.heif',
+      makeAvatarUpload: async (file) => {
+        if (file.unreadable) throw new Error('Couldn’t read this photo. Try a JPEG or PNG.');
+        return `encoded-${file.name}`;
+      },
+    },
+    './AgentAccount.module.css': classNames,
+  }, {
+    // The photo helper mock throws this realm's Error; the component checks `instanceof Error`.
+    Error,
+    // Immediate rAF so the fade-in reveal runs inside the test.
+    requestAnimationFrame: (callback) => { callback(0); return 0; },
+    fetch: async (url, options) => {
+      harness.requests.push([url, options.method, JSON.parse(options.body)]);
+      return harness.response;
+    },
+  });
+  return Object.assign(harness, {
+    async settle() { await new Promise(setImmediate); await new Promise(setImmediate); },
+    render(name, props) { cursor = 0; return components[name](props); },
+  });
+}
+
+test('the owner edits their name in place with Save on the right; Esc cancels and mistakes show under the box', async () => {
+  const heading = (tree) => find(tree, ({ type }) => type === 'h1');
+  const visitor = identity().render('ProfileName', { name: 'Zenith Vector 7667' });
+  assert.equal(text(heading(visitor)), 'Zenith Vector 7667');
+  assert.equal(labeled(visitor, 'Edit name'), undefined);
+
+  const harness = identity();
+  const render = () => harness.render('ProfileName', { name: 'Zenith Vector 7667', ownerId: 'viewer-id' });
+  const field = (tree) => find(tree, ({ type }) => type === 'input');
+  const error = (tree) => find(tree, ({ props: nodeProps }) => nodeProps.id === 'agent-name-error');
+  const enter = (value) => { field(render()).props.onChange({ target: { value } }); return render(); };
+  const submit = async (tree) => {
+    find(tree, ({ type }) => type === 'form').props.onSubmit({ preventDefault() {} });
+    await harness.settle();
+    return render();
+  };
+
+  labeled(render(), 'Edit name').props.onClick();
+  let tree = render();
+  assert.equal(heading(tree), undefined, 'the box replaces the name');
+  const [box, save] = find(tree, ({ props: nodeProps }) => nodeProps.className === 'nameFields').props.children;
+  assert.equal(box.type, 'input');
+  assert.equal(box.props.value, 'Zenith Vector 7667');
+  assert.equal(box.props.autoFocus, true);
+  assert.equal(save.type, 'button');
+  assert.equal(text(save), 'Save', 'Save sits to the right of the box');
+  box.props.onKeyDown({ key: 'Escape' });
+  tree = render();
+  assert.equal(text(heading(tree)), 'Zenith Vector 7667');
+
+  labeled(tree, 'Edit name').props.onClick();
+  tree = await submit(enter('a'));
+  assert.equal(text(error(tree)), 'Use 2–40 characters: letters, numbers, spaces, periods, apostrophes or hyphens.');
+  assert.equal(error(tree).props.role, 'alert');
+  assert.equal(field(tree).props['aria-invalid'], true);
+  tree = await submit(enter('  Zenith   Vector 7667 '));
+  assert.equal(text(heading(tree)), 'Zenith Vector 7667', 'an unchanged name just closes the box');
+  assert.deepEqual(harness.requests, []);
+
+  labeled(tree, 'Edit name').props.onClick();
+  harness.response = { ok: false, status: 503, json: async () => ({ error: 'Couldn’t load or save your profile. Please try again.' }) };
+  tree = await submit(enter('Zoë O’Neil'));
+  assert.equal(text(error(tree)), 'Couldn’t load or save your profile. Please try again.');
+  harness.response = { ok: true, json: async () => ({ profile: { name: 'Zoë O’Neil' } }) };
+  tree = await submit(tree);
+  assert.equal(text(heading(tree)), 'Zoë O’Neil');
+  assert.deepEqual(harness.requests, [
+    ['/api/agent-profile', 'PATCH', { id: 'viewer-id', name: 'Zoë O’Neil' }],
+    ['/api/agent-profile', 'PATCH', { id: 'viewer-id', name: 'Zoë O’Neil' }],
+  ]);
+  assert.deepEqual(harness.actions, ['refresh']);
+});
+
+test('the camera button uploads a new photo with a ring while it saves; the default photo is accented for everyone', async () => {
+  const image = (tree) => find(tree, ({ type }) => type === 'img');
+  const placeholder = (tree) => find(tree, ({ props: nodeProps }) => nodeProps['data-default'] === 'true');
+  const alert = (tree) => find(tree, ({ props: nodeProps }) => nodeProps.role === 'alert');
+  const ring = (tree) => find(tree, ({ props: nodeProps }) => nodeProps.className === 'photoRing');
+  const visitor = identity().render('ProfilePhoto', { avatarUrl: null });
+  assert.equal(image(visitor), undefined);
+  assert.equal(placeholder(visitor).props.className, 'avatar avatarDefault');
+  assert.equal(labeled(visitor, 'Change photo'), undefined);
+  assert.equal(find(visitor, ({ type }) => type === 'input'), undefined);
+
+  const mount = identity();
+  let withPhoto = mount.render('ProfilePhoto', { avatarUrl: '/api/agent-profile/avatar?id=a&v=1' });
+  assert.equal(image(withPhoto).props.src, '/api/agent-profile/avatar?id=a&v=1', 'reload keeps the saved photo URL');
+  assert.equal(placeholder(withPhoto), undefined, 'a real photo never flashes the default on mount');
+  assert.equal(image(withPhoto).props.className, 'avatar avatarIncoming');
+  assert.equal(image(withPhoto).props['data-ready'], undefined);
+  image(withPhoto).props.onLoad();
+  withPhoto = mount.render('ProfilePhoto', { avatarUrl: '/api/agent-profile/avatar?id=a&v=1' });
+  assert.equal(image(withPhoto).props['data-ready'], 'true');
+  image(withPhoto).props.onTransitionEnd({ propertyName: 'opacity' });
+  withPhoto = mount.render('ProfilePhoto', { avatarUrl: '/api/agent-profile/avatar?id=a&v=1' });
+  assert.equal(image(withPhoto).props.src, '/api/agent-profile/avatar?id=a&v=1');
+  assert.equal(image(withPhoto).props.className, 'avatar');
+  assert.equal(placeholder(withPhoto), undefined);
+
+  const harness = identity();
+  const render = () => harness.render('ProfilePhoto', { avatarUrl: null, ownerId: 'viewer-id' });
+  let tree = render();
+  let opened = 0;
+  harness.slots[0].current = { click: () => { opened++; } };
+  labeled(tree, 'Change photo').props.onClick();
+  assert.equal(opened, 1, 'the camera button opens the photo picker');
+  const picker = find(tree, ({ type }) => type === 'input');
+  assert.equal(picker.props.type, 'file');
+  assert.equal(picker.props.accept, 'image/*,.heic,.heif');
+
+  const unreadable = { value: 'bad.gif', files: [{ name: 'bad.gif', unreadable: true }] };
+  picker.props.onChange({ currentTarget: unreadable });
+  await harness.settle();
+  tree = render();
+  assert.equal(text(alert(tree)), 'Couldn’t read this photo. Try a JPEG or PNG.');
+  assert.equal(unreadable.value, '');
+  assert.deepEqual(harness.requests, []);
+
+  let respond;
+  harness.response = new Promise((resolve) => { respond = resolve; });
+  const chosen = { value: 'me.jpg', files: [{ name: 'me.jpg' }] };
+  find(tree, ({ type }) => type === 'input').props.onChange({ currentTarget: chosen });
+  await harness.settle();
+  tree = render();
+  assert.ok(ring(tree), 'a ring spins while the photo saves');
+  assert.equal(labeled(tree, 'Saving photo').props.disabled, true);
+  assert.equal(alert(tree), undefined);
+  respond({ ok: true, json: async () => ({ profile: { avatarUrl: '/api/agent-profile/avatar?id=viewer-id&v=2' } }) });
+  await harness.settle();
+  tree = render();
+  assert.deepEqual(harness.requests, [['/api/agent-profile/avatar', 'POST', { id: 'viewer-id', data: 'encoded-me.jpg' }]]);
+  assert.equal(image(tree).props.src, '/api/agent-profile/avatar?id=viewer-id&v=2');
+  assert.equal(image(tree).props.className, 'avatar avatarIncoming');
+  assert.equal(image(tree).props['data-ready'], undefined);
+  assert.equal(placeholder(tree), undefined, 'upload fade does not bring the default back');
+  assert.equal(ring(tree), undefined);
+  image(tree).props.onLoad();
+  tree = render();
+  assert.equal(image(tree).props['data-ready'], 'true', 'the new photo fades in after it loads');
+  image(tree).props.onTransitionEnd({ propertyName: 'opacity' });
+  tree = render();
+  assert.equal(image(tree).props.src, '/api/agent-profile/avatar?id=viewer-id&v=2');
+  assert.equal(image(tree).props.className, 'avatar');
+  assert.equal(placeholder(tree), undefined);
+  assert.equal(labeled(tree, 'Change photo').props.disabled, false);
+  assert.equal(chosen.value, '');
+  assert.deepEqual(harness.actions, ['refresh']);
+});
+
+const LOCKED_UNTIL = '2027-01-11T12:00:00.000Z';
+const usernameField = (tree) => find(tree, (node) => node.type === 'input' && node.props.id === 'agent-settings-username');
+const usernameNote = (tree) => find(tree, (node) => node.props.id === 'agent-settings-username-note');
+const saveUsername = (tree) => button(tree, 'Save username');
+
+function settings({ handleLockedUntil = null, ownProfile = true, configured = true } = {}) {
+  const slots = [];
+  let cursor = 0;
+  const requests = [];
+  const actions = [];
+  const timers = new Map();
+  let timerId = 0;
+  const effects = [];
+  const effectCleanups = [];
+  const taken = { 'taken-name': 'exists', 'market-lumen-4': 'unavailable' };
+  const harness = { requests, actions, profileResponse: null };
+  const Settings = load('components/AgentAccount/AgentSettings.tsx', {
+    react: {
+      useRef(initial) {
+        const index = cursor++;
+        return slots[index] ??= { current: initial };
+      },
+      useEffect(effect) {
+        effects.push(effect);
+      },
+      useState(initial) {
+        const index = cursor++;
+        if (!(index in slots)) slots[index] = initial;
+        return [slots[index], (next) => {
+          slots[index] = typeof next === 'function' ? next(slots[index]) : next;
+        }];
+      },
+    },
     'next/navigation': { useRouter: () => ({ replace: (href) => actions.push(href), refresh: () => actions.push('refresh') }) },
     '../../context/UserContext': { useUser: () => ({ signOut: () => {} }) },
-    './AgentAccount.module.css': {},
+    './AgentAccount.module.css': classNames,
   }, {
     window: {
-      setTimeout: (callback) => timers.push(callback),
-      clearTimeout: () => {},
+      setTimeout: (callback) => {
+        const id = ++timerId;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimeout: (id) => { timers.delete(id); },
       matchMedia: () => ({ matches: true }),
     },
     fetch: async (url, options) => {
@@ -461,12 +675,22 @@ function settings({ handleLockedUntil = null, ownProfile = true } = {}) {
         return { ok: true, json: async () => ({ status: taken[handle] ?? 'available' }) };
       }
       if (url === '/api/agent-profile') return harness.profileResponse;
-      return { ok: true, json: async () => ({ status: 'disconnected', configured: true, connections: [] }) };
+      return { ok: true, json: async () => ({ status: 'disconnected', configured, connections: [] }) };
     },
   }).default;
   const owner = { id: 'viewer-id', handle: 'zenith-vector-7667', handleLockedUntil };
   const settle = async () => { await new Promise(setImmediate); await new Promise(setImmediate); };
-  const render = () => { cursor = 0; return Settings({ owner, ownProfile }); };
+  const render = () => {
+    cursor = 0;
+    for (const cleanup of effectCleanups.splice(0)) cleanup?.();
+    effects.length = 0;
+    const tree = Settings({ owner, ownProfile });
+    for (const effect of effects.splice(0)) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') effectCleanups.push(cleanup);
+    }
+    return tree;
+  };
   return Object.assign(harness, {
     render,
     async open() {
@@ -481,7 +705,9 @@ function settings({ handleLockedUntil = null, ownProfile = true } = {}) {
       return render();
     },
     async flush() {
-      for (const callback of timers.splice(0)) callback();
+      const pending = [...timers.values()];
+      timers.clear();
+      for (const callback of pending) callback();
       await settle();
       return render();
     },
@@ -503,14 +729,31 @@ test('Settings offers username, investment connections and Log Out, and opening 
   const opened = await harness.open();
   assert.deepEqual(harness.requests, [['/api/investment-connections', 'GET']]);
   assert.deepEqual(harness.actions, ['open']);
-  assert.match(text(opened), /Connect your investment accounts to watch Agents help your Agent save your investments/);
+  assert.match(text(opened), /Connect your investment accounts so Agents can help your Agent save your investments/);
   assert.doesNotMatch(text(opened), /Investment connections|can’t place trades|No connected investment accounts|currently unavailable/);
   assert.equal(usernameField(opened).props.value, 'zenith-vector-7667');
   assert.equal(usernameField(opened).props.disabled, false);
   assert.equal(usernameNote(opened), undefined);
   assert.equal(saveUsername(opened).props.disabled, true);
-  assert.ok(button(opened, 'Connect investment accounts'));
+  const connect = button(opened, 'Connect Investment Accounts');
+  assert.equal(connect.props.className, 'connectAccounts');
+  assert.equal(connect.props.disabled, false);
   assert.ok(button(opened, 'Log Out'));
+});
+
+test('Settings Coming soon expands above Connect Investment Accounts when connections are not configured', async () => {
+  const harness = settings({ configured: false });
+  let tree = await harness.open();
+  button(tree, 'Connect Investment Accounts').props.onClick();
+  tree = harness.render();
+  tree = await harness.flush();
+  const notice = find(tree, ({ props: nodeProps }) => /\bconnectNotice\b/.test(nodeProps?.className ?? ''));
+  assert.equal(text(notice), 'Coming soon');
+  assert.match(notice.props.className, /\bconnectNoticeVisible\b/);
+  assert.match(
+    text(labeled(tree, 'Investment connections')),
+    /so Agents can help your Agent save your investments[\s\S]*Coming soon[\s\S]*Connect Investment Accounts/,
+  );
 });
 
 test('Settings checks a new username while typing, says why it can’t be used, and only saves an available one', async () => {

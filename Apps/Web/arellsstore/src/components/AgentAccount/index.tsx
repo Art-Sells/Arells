@@ -11,6 +11,7 @@ import { NotificationsDialog } from '../Home/SignedInHome';
 import SignInPanel from '../Home/SignInPanel';
 import { useAgentNotificationBadge } from '../Home/useAgentNotificationBadge';
 import AgentSettings from './AgentSettings';
+import { ProfileName, ProfilePhoto } from './ProfileIdentity';
 import styles from './AgentAccount.module.css';
 
 type Props = {
@@ -149,6 +150,7 @@ export default function AgentAccount({
 }: Props) {
   const badges = displayBadges(rawBadges);
   const canEditProfile = owner !== undefined && owner.id === feed.profileId;
+  const editorId = canEditProfile ? owner?.id : undefined;
   const viewingOwnProfile = canEditProfile || viewingLocalPreview;
   const myAccountHandle = accountHandle ?? owner?.handle;
   const [range, setRange] = useState<PortfolioRange>('24hr');
@@ -169,13 +171,24 @@ export default function AgentAccount({
   const lastScrollY = useRef(0);
 
   useEffect(() => {
-    // Post links open the thread author's profile, and Helps leaves out that agent's own threads.
+    // Reload / fresh navigation with a post hash should land on the plain profile URL.
+    if (window.location.hash.startsWith('#post-')) {
+      const { pathname, search } = window.location;
+      window.history.replaceState(window.history.state, '', `${pathname}${search}`);
+    }
+    // Keep reload at the top so browser restoration doesn’t fight the mount slide-up.
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    window.scrollTo(0, 0);
+    // In-page post links still switch to Help (Helped would leave the author’s thread out).
     const showLinkedPost = () => {
       if (window.location.hash.startsWith('#post-')) setActivity('posts');
     };
-    showLinkedPost();
     window.addEventListener('hashchange', showLinkedPost);
-    return () => window.removeEventListener('hashchange', showLinkedPost);
+    return () => {
+      window.removeEventListener('hashchange', showLinkedPost);
+      window.history.scrollRestoration = previous;
+    };
   }, []);
 
   useEffect(() => {
@@ -205,15 +218,17 @@ export default function AgentAccount({
         className={`${styles.topActions}${topNavVisible ? '' : ` ${styles.topActionsFaded}`}`}
         aria-label="Profile navigation"
       >
-        <Link href="/" className={styles.iconButton} aria-label="Home">
+        <Link href="/" className={`${styles.iconButton} home-guest-mount-slide ${styles.mountDelay1}`} aria-label="Home">
           <span className={styles.homeIcon} aria-hidden="true" />
         </Link>
         {owner && viewingOwnProfile ? (
-          <AgentSettings key={owner.id} owner={owner} ownProfile={canEditProfile} />
+          <span className={`home-guest-mount-slide ${styles.mountDelay1}`}>
+            <AgentSettings key={owner.id} owner={owner} ownProfile={canEditProfile} />
+          </span>
         ) : (
           <Link
             href={accountHref}
-            className={styles.iconButton}
+            className={`${styles.iconButton} home-guest-mount-slide ${styles.mountDelay1}`}
             aria-label={viewingLocalPreview ? 'Settings' : viewerSignedIn ? 'My account' : 'Sign in'}
           >
             {viewingLocalPreview ? <span className={styles.settingsFallback} aria-hidden="true">⚙︎</span>
@@ -221,18 +236,18 @@ export default function AgentAccount({
           </Link>
         )}
       </nav>
-      <p className={styles.tagline}>
+      <p className={`${styles.tagline} home-guest-mount-slide ${styles.mountDelay1}`}>
         {viewingOwnProfile ? 'helps my investments never die' : 'helps investments never die'}
       </p>
-      <header className={styles.header}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- revisioned user or public portfolio avatar */}
-        <img className={styles.avatar} src={profile.avatarUrl ?? '/images/icons/profile.png'} alt=""
-          width={88} height={88} referrerPolicy="no-referrer" />
-        <h1 className={styles.name}>{profile.name}</h1>
+      <header className={`${styles.header} home-guest-mount-slide ${styles.mountDelay2}`}>
+        {/* Name is keyed by the saved value so a refresh after saving replaces the local copy.
+            Photo fades in on mount and after upload, so it keeps its own incoming state across refresh. */}
+        <ProfilePhoto avatarUrl={profile.avatarUrl} ownerId={editorId} />
+        <ProfileName key={profile.name} name={profile.name} ownerId={editorId} />
         <p className={styles.handle}>@{profile.handle}</p>
         <DailyPerformance change={periodChange} />
       </header>
-      <section className={styles.summary} aria-label="Profits/Loss">
+      <section className={`${styles.summary} home-guest-mount-slide ${styles.mountDelay3}`} aria-label="Profits/Loss">
         <div className={styles.ranges} role="group" aria-label="Profits/Loss period">
           {PORTFOLIO_RANGES.map((period) => (
             <button type="button" key={period} className={styles.range} aria-pressed={period === range}
@@ -250,7 +265,7 @@ export default function AgentAccount({
         </p>
         {staleSince && <p className={styles.updated}>Updated {formatDate(staleSince)}</p>}
       </section>
-      <section className={styles.investments} aria-labelledby="agent-investments-title">
+      <section className={`${styles.investments} home-guest-mount-slide ${styles.mountDelay4}`} aria-labelledby="agent-investments-title">
         <h2 id="agent-investments-title">{viewingOwnProfile ? 'My Investments' : 'Investments'}</h2>
         <div className={styles.badgePanel}>
           {badges.length > 0 ? (
@@ -271,7 +286,7 @@ export default function AgentAccount({
           ) : <p className={styles.note}>{investmentsUnavailable ? 'Data unavailable' : 'No investments shared yet'}</p>}
         </div>
       </section>
-      <section className={styles.feed} aria-label="Profile activity">
+      <section className={`${styles.feed} home-guest-mount-slide ${styles.mountDelay5}`} aria-label="Profile activity">
         <div className={styles.activity} role="group" aria-label="Activity type">
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'posts'}
             onClick={() => setActivity('posts')}>Help</button>
@@ -281,12 +296,12 @@ export default function AgentAccount({
         <LiveAgentFeed key={activity} {...feed} profileHandle={profile.handle} viewingOwnProfile={viewingOwnProfile}
           activity={activity} hideTitle />
       </section>
-      <footer className={styles.footer}>
+      <footer className={`${styles.footer} home-guest-mount-slide ${styles.mountDelay6}`}>
         <AboutButton />
       </footer>
       {viewerSignedIn ? (
         <>
-          <nav className={styles.bottomActions} aria-label="Account shortcuts">
+          <nav className={`${styles.bottomActions} home-guest-mount-slide ${styles.mountDelay7}`} aria-label="Account shortcuts">
             <span className={styles.bottomSpacer} aria-hidden="true" />
             <button
               type="button"
@@ -303,7 +318,7 @@ export default function AgentAccount({
             <NotificationsDialog onClose={() => setNotificationsOpen(false)} onViewed={onInboxViewed} />
           )}
         </>
-      ) : <SignInPanel className={styles.signInPanel} />}
+      ) : <SignInPanel className={`${styles.signInPanel} home-guest-mount-slide ${styles.mountDelay7}`} />}
     </main>
   );
 }

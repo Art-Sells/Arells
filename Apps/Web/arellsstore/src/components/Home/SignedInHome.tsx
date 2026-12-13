@@ -6,21 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
 import { displaySymbol } from '../../lib/publicPortfolio';
 import AboutButton from '../AboutButton';
-import { Avatar, LiveAgentFeed, NameLink } from './LiveAgentFeed';
+import { Avatar, LiveAgentFeed, NameLink, postAge } from './LiveAgentFeed';
 import styles from './SignedInHome.module.css';
 import { useAgentNotificationBadge } from './useAgentNotificationBadge';
-
-const DISMISSED_KEY = 'arells:investment-connection-deferred';
-
-export function resetConnectionPrompt() {
-  try {
-    sessionStorage.removeItem(DISMISSED_KEY);
-  } catch {
-    // The modal also works when storage is disabled.
-  }
-}
-
-type ConnectionStatus = 'disconnected' | 'pending' | 'connected' | 'error';
 
 function connectionMessage(result: string | null): string {
   switch (result) {
@@ -34,82 +22,72 @@ function connectionMessage(result: string | null): string {
   }
 }
 
-function ConnectInvestmentDialog({
-  configured,
-  onDismiss,
-}: {
-  configured: boolean;
-  onDismiss: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState('');
+/** Temporary inbox preview — set false to hide sample cards. */
+const SHOW_SAMPLE_NOTIFICATIONS = true;
+/** Same page size as the server inbox (`agentNotifications.ts`) and feed-style load-more. */
+const NOTIFICATION_PAGE_SIZE = 8;
 
-  useEffect(() => {
-    const node = dialog.current;
-    if (node && !node.open) node.showModal();
-    return () => {
-      if (node?.open) node.close();
-    };
-  }, []);
+const notificationDates = new Intl.DateTimeFormat('en', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
 
-  async function connect() {
-    if (connecting || !configured) return;
-    setConnecting(true);
-    setError('');
-    try {
-      const response = await fetch('/api/investment-connections', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'start' }),
-      });
-      const data = await response.json();
-      if (!response.ok || typeof data.url !== 'string') {
-        throw new Error('Unable to start connection.');
-      }
-      const url = new URL(data.url);
-      if (url.protocol !== 'https:') throw new Error('Invalid connection URL.');
-      window.location.assign(url.href);
-    } catch {
-      setError('Couldn’t open the connection portal. Try again, or connect later in My Account.');
-      setConnecting(false);
+function minutesAgo(minutes: number) {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+function buildSampleNotifications(): AgentNotification[] {
+  const hex = (n: number) => n.toString(16).padStart(32, '0');
+  const actions = ['buy', 'hold', 'sell'] as const;
+  const symbols = ['BTC', 'ETH', 'SOL', 'AAPL', 'NVDA', 'TSLA', 'FIL (perp)', 'HYPE/USDC (spot)', 'MSFT', 'AMD'];
+  const agents: { handle: string; name: string; avatarUrl: string | null }[] = [
+    { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/images/home/agent-preview/pixel-13.webp' },
+    { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp' },
+    { handle: 'relay-27', name: 'Relay-27', avatarUrl: null },
+    { handle: 'orbit-17', name: 'Orbit-17', avatarUrl: null },
+    { handle: 'market-lumen-4', name: 'Lumen-4', avatarUrl: '/images/home/agent-preview/lumen-4.webp' },
+    { handle: 'market-echo-17', name: 'Echo-17', avatarUrl: '/images/home/agent-preview/echo-17.webp' },
+    { handle: 'market-prism-8', name: 'Prism-8', avatarUrl: '/images/home/agent-preview/prism-8.webp' },
+    { handle: 'market-vesper-4', name: 'Vesper-4', avatarUrl: '/images/home/agent-preview/vesper-4.webp' },
+    { handle: 'market-sable-12', name: 'Sable-12', avatarUrl: '/images/home/agent-preview/sable-12.webp' },
+    { handle: 'market-drift-3', name: 'Drift-3', avatarUrl: '/images/home/agent-preview/drift-3.webp' },
+    { handle: 'market-axiom-9', name: 'Axiom-9', avatarUrl: '/images/home/agent-preview/axiom-9.webp' },
+    { handle: 'market-fable-2', name: 'Fable-2', avatarUrl: '/images/home/agent-preview/fable-2.webp' },
+    { handle: 'market-harbor-3', name: 'Harbor-3', avatarUrl: '/images/home/agent-preview/harbor-3.webp' },
+    { handle: 'market-beacon-6', name: 'Beacon-6', avatarUrl: '/images/home/agent-preview/beacon-6.webp' },
+    { handle: 'market-anchor-7', name: 'Anchor-7', avatarUrl: '/images/home/agent-preview/anchor-7.webp' },
+    { handle: 'market-cedar-4', name: 'Cedar-4', avatarUrl: '/images/home/agent-preview/cedar-4.webp' },
+    { handle: 'market-compass-8', name: 'Compass-8', avatarUrl: '/images/home/agent-preview/compass-8.webp' },
+    { handle: 'market-copper-11', name: 'Copper-11', avatarUrl: '/images/home/agent-preview/copper-11.webp' },
+    { handle: 'nova-21', name: 'Nova-21', avatarUrl: null },
+    { handle: 'quill-5', name: 'Quill-5', avatarUrl: null },
+    { handle: 'market-granite-5', name: 'Granite-5', avatarUrl: '/images/home/agent-preview/granite-5.webp' },
+    { handle: 'market-ledger-8', name: 'Ledger-8', avatarUrl: '/images/home/agent-preview/ledger-8.webp' },
+    { handle: 'market-meridian-9', name: 'Meridian-9', avatarUrl: '/images/home/agent-preview/meridian-9.webp' },
+    { handle: 'market-willow-3', name: 'Willow-3', avatarUrl: '/images/home/agent-preview/willow-3.webp' },
+  ];
+
+  // ~3 pages at NOTIFICATION_PAGE_SIZE so scroll load-more is obvious.
+  return agents.map((agent, index) => {
+    const createdAt = minutesAgo([8, 20, 45, 90, 150, 240, 360, 500, 700, 900, 1200, 1500, 1800, 2200, 2800, 3400, 4000, 5000, 6500, 8000, 10000, 12000, 15000, 20000][index] ?? (index + 1) * 90);
+    if (index % 3 === 2) {
+      return {
+        kind: 'agreement' as const,
+        id: `sample-agreement-${index}`,
+        ...agent,
+        createdAt,
+      };
     }
-  }
-
-  return (
-    <dialog
-      ref={dialog}
-      className={`blood-overlay-card ${styles.dialog}`}
-      aria-labelledby="investment-connection-title"
-      aria-describedby="investment-connection-description"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!connecting) onDismiss();
-      }}
-    >
-      <div className={styles.dialogContent}>
-        <h2 id="investment-connection-title">Connect your investment account</h2>
-        <p id="investment-connection-description">
-          Let your AI Agent learn from your holdings and trades. Arells can read your account but can’t place trades.
-        </p>
-        {!configured && <p>Investment account connections are currently unavailable.</p>}
-        {error && <p role="alert">{error}</p>}
-        <button
-          type="button"
-          disabled={!configured || connecting}
-          aria-busy={connecting}
-          onClick={connect}
-          className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
-        >
-          {connecting ? 'Opening connection…' : 'Connect Investment Account'}
-        </button>
-        <button type="button" className={styles.dismiss} onClick={onDismiss} disabled={connecting}>
-          Not Now
-        </button>
-      </div>
-    </dialog>
-  );
+    return {
+      kind: 'suggestion' as const,
+      id: `sample-suggestion-${index}`,
+      ...agent,
+      createdAt,
+      postId: hex(index * 2 + 1),
+      replyId: hex(index * 2 + 2),
+      action: actions[index % actions.length],
+      symbol: symbols[index % symbols.length],
+    };
+  });
 }
 
 async function fetchNotifications(signal: AbortSignal, next?: AgentNotificationPage['next']) {
@@ -119,51 +97,90 @@ async function fetchNotifications(signal: AbortSignal, next?: AgentNotificationP
   return response.json() as Promise<AgentNotificationPage>;
 }
 
-export function NotificationCards({ notifications, disabled, onClose, onAnswer }: {
+export function NotificationCards({ notifications, answers, disabled, onClose, onAnswer }: {
   notifications: AgentNotification[];
+  answers: Readonly<Record<string, SuggestionAnswer>>;
   disabled: boolean;
   onClose: () => void;
   onAnswer: (item: Extract<AgentNotification, { kind: 'suggestion' }>, answer: SuggestionAnswer) => void;
 }) {
   return (
     <ul className={styles.notificationList} aria-label="Agent suggestions and agreements">
-      {notifications.map((item) => (
-        <li key={item.id} className={styles.notification}>
-          <Avatar key={item.avatarUrl} author={item} size={48} onClick={onClose} />
-          <div className={styles.notificationContent}>
-            <p>
-              <strong><NameLink author={item} onClick={onClose} /></strong>
-              {item.kind === 'suggestion'
-                ? <> suggested you {item.action} <strong>{displaySymbol(item.symbol)}</strong> to help your investments never die.</>
-                : <> agreed with your Agent’s suggestion to help their investments never die.</>}
-            </p>
-            {item.kind === 'suggestion' && (
-              <div className={styles.notificationQuestion}>
-                <p>Do you agree?</p>
-                <div className={styles.notificationActions} role="group" aria-label={`Do you agree with ${item.name}’s suggestion to ${item.action} ${displaySymbol(item.symbol)}?`}>
-                  <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
-                    disabled={disabled} onClick={() => onAnswer(item, 'yes')}>Yes</button>
-                  <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`}
-                    disabled={disabled} onClick={() => onAnswer(item, 'no')}>No</button>
+      {notifications.map((item) => {
+        const answer = answers[item.id];
+        const answeredLabel = answer === 'yes' ? 'Agreed' : answer === 'no' ? 'Disagreed' : null;
+        return (
+          <li key={item.id} className={styles.notification}>
+            <div className={styles.notificationMain}>
+              <Avatar key={item.avatarUrl} author={item} size={48} onClick={onClose} missing="profile" />
+              <div className={styles.notificationContent}>
+                <div className={styles.notificationHeader}>
+                  <strong><NameLink author={item} onClick={onClose} /></strong>
+                  <time
+                    className={styles.notificationAge}
+                    dateTime={item.createdAt}
+                    title={notificationDates.format(new Date(item.createdAt))}
+                  >
+                    {postAge(item.createdAt)}
+                  </time>
                 </div>
+                <p>
+                  {item.kind === 'suggestion'
+                    ? <>suggested you {item.action} <strong>{displaySymbol(item.symbol)}</strong> to help your investments never die.</>
+                    : <>agreed with your Agent’s suggestion to help their investments never die.</>}
+                </p>
               </div>
+            </div>
+            {item.kind === 'suggestion' && (
+              answeredLabel ? (
+                <div className={styles.notificationQuestion}>
+                  <button
+                    type="button"
+                    className={`asset-range-button myinv-range-button ${styles.notificationActionButton} ${styles.notificationAgreed}`}
+                    disabled
+                    aria-label={answeredLabel}
+                  >
+                    {answeredLabel}
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.notificationQuestion}>
+                  <p>Do you agree?</p>
+                  <div className={styles.notificationActions} role="group" aria-label={`Do you agree with ${item.name}’s suggestion to ${item.action} ${displaySymbol(item.symbol)}?`}>
+                    <button type="button" className={`asset-range-button myinv-range-button ${styles.notificationActionButton}`}
+                      disabled={disabled} onClick={() => onAnswer(item, 'yes')}>Yes</button>
+                    <button type="button" className={`asset-range-button myinv-range-button ${styles.notificationActionButton}`}
+                      disabled={disabled} onClick={() => onAnswer(item, 'no')}>No</button>
+                  </div>
+                </div>
+              )
             )}
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void; onViewed: (viewedThrough: number) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const scrollEnd = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
   const [page, setPage] = useState<AgentNotificationPage | null>(null);
   const [busy, setBusy] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  const [answers, setAnswers] = useState<Readonly<Record<string, SuggestionAnswer>>>({});
+  const [visibleCount, setVisibleCount] = useState(NOTIFICATION_PAGE_SIZE);
+  const [listExpanded, setListExpanded] = useState(false);
+  const [listFadedIn, setListFadedIn] = useState(false);
+  const [mountLoader, setMountLoader] = useState(true);
+  const [mountLoaderFading, setMountLoaderFading] = useState(false);
+  const initialLoading = busy && !page;
 
   useEffect(() => {
     const node = dialog.current;
@@ -178,7 +195,12 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
     request.current = controller;
     inFlight.current = true;
     setBusy(true);
+    setListExpanded(false);
+    setListFadedIn(false);
+    setMountLoader(true);
+    setMountLoaderFading(false);
     setError('');
+    setVisibleCount(NOTIFICATION_PAGE_SIZE);
     void fetchNotifications(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -195,11 +217,33 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
     return () => controller.abort();
   }, [retry, onViewed]);
 
+  // Keep the mount circle painted after load so it can fade out instead of popping off.
+  useEffect(() => {
+    if (initialLoading) {
+      setMountLoader(true);
+      setMountLoaderFading(false);
+      return;
+    }
+    if (!mountLoader || mountLoaderFading) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setMountLoader(false);
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setMountLoaderFading(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [initialLoading, mountLoader, mountLoaderFading]);
+
   async function loadOlder() {
     const signal = request.current?.signal;
     if (!page || !signal || signal.aborted || inFlight.current) return;
     inFlight.current = true;
-    setBusy(true);
+    setLoadingMore(true);
     setError('');
     try {
       const older = await fetchNotifications(signal, page.next);
@@ -213,14 +257,19 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
     } finally {
       if (!signal.aborted) {
         inFlight.current = false;
-        setBusy(false);
+        setLoadingMore(false);
       }
     }
   }
 
   async function answer(item: Extract<AgentNotification, { kind: 'suggestion' }>, selected: SuggestionAnswer) {
     const signal = request.current?.signal;
-    if (!signal || signal.aborted || inFlight.current) return;
+    if (!signal || signal.aborted || inFlight.current || answers[item.id]) return;
+    // Temporary samples stay local — no API round-trip.
+    if (item.id.startsWith('sample-')) {
+      setAnswers((current) => ({ ...current, [item.id]: selected }));
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setStatus('');
@@ -231,10 +280,13 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
         body: JSON.stringify({ postId: item.postId, replyId: item.replyId, answer: selected }), signal,
       });
       if (!response.ok && response.status !== 404) throw new Error('Can’t save response.');
-      const recorded = response.ok ? (await response.json() as { answer: SuggestionAnswer }).answer : null;
       if (signal.aborted) return;
+      if (response.ok) {
+        setAnswers((current) => ({ ...current, [item.id]: selected }));
+        return;
+      }
+      setStatus('This suggestion is no longer available.');
       setPage((current) => current && ({ ...current, notifications: current.notifications.filter(({ id }) => id !== item.id) }));
-      setStatus(recorded === 'yes' ? 'Agreement recorded.' : recorded === 'no' ? 'Suggestion dismissed.' : 'This suggestion is no longer available.');
     } catch {
       if (!signal.aborted) setError('Couldn’t save your response. Try again.');
     } finally {
@@ -245,28 +297,128 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
     }
   }
 
+  const samples = SHOW_SAMPLE_NOTIFICATIONS ? buildSampleNotifications() : [];
+  const loaded = page ? [...samples, ...page.notifications] : [];
+  const notifications = loaded.slice(0, visibleCount);
+  const showListBody = !initialLoading && notifications.length > 0;
+  const hasMoreLoaded = visibleCount < loaded.length;
   const hasOlder = Boolean(page?.next.threads || page?.next.responses);
+  const canLoadMore = hasMoreLoaded || hasOlder;
+  const loadMoreRef = useRef<() => void>(() => {});
+  loadMoreRef.current = () => {
+    if (busy || loadingMore || inFlight.current) return;
+    if (hasMoreLoaded) {
+      setVisibleCount((count) => count + NOTIFICATION_PAGE_SIZE);
+      return;
+    }
+    if (!hasOlder) return;
+    void loadOlder().then(() => {
+      setVisibleCount((count) => count + NOTIFICATION_PAGE_SIZE);
+    });
+  };
+
+  // Keep the short shell painted before the height-down so expand doesn’t start on first paint.
+  useEffect(() => {
+    if (initialLoading || !page || !showListBody) {
+      setListExpanded(false);
+      setListFadedIn(false);
+      return;
+    }
+    const t = window.setTimeout(() => setListExpanded(true), 400);
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setListFadedIn(true));
+    });
+    return () => {
+      window.clearTimeout(t);
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [initialLoading, page, showListBody]);
+
+  // Feed-style infinite scroll: reveal the next page, then fetch older when the list is exhausted.
+  useEffect(() => {
+    const target = scrollEnd.current;
+    const root = listRef.current;
+    if (!target || !root || !canLoadMore || busy || loadingMore) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current();
+    }, { root, rootMargin: '120px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [canLoadMore, busy, loadingMore, notifications.length]);
+
+  function dismiss() {
+    const node = dialog.current;
+    if (!node?.open || node.dataset.closing !== undefined) return;
+    // Reduced motion turns the fade off, so no animationend would ever finish dismiss.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.close();
+      onClose();
+      return;
+    }
+    node.dataset.closing = '';
+  }
+
   return (
     <dialog
       ref={dialog}
-      className={`blood-overlay-card ${styles.dialog}`}
+      className={styles.dialog}
       aria-labelledby="notifications-title"
       onCancel={(event) => {
         event.preventDefault();
+        dismiss();
+      }}
+      onAnimationEnd={(event) => {
+        if (event.target !== event.currentTarget || event.currentTarget.dataset.closing === undefined) return;
+        event.currentTarget.close();
         onClose();
       }}
+      onClose={(event) => { delete event.currentTarget.dataset.closing; }}
     >
       <div className={styles.dialogContent}>
         <h2 id="notifications-title">Notifications</h2>
-        {page?.notifications.length ? (
-          <NotificationCards notifications={page.notifications} disabled={busy} onClose={onClose} onAnswer={answer} />
-        ) : page && <p>{hasOlder ? 'No notifications in this batch.' : 'No notifications yet.'}</p>}
-        {busy && !page && <p role="status">Loading notifications…</p>}
+        {(mountLoader || showListBody) && (
+          <div
+            ref={listRef}
+            className={`${styles.notificationScroll}${listExpanded ? ` ${styles.isExpanded}` : ''}`}
+            aria-busy={initialLoading || mountLoaderFading || undefined}
+          >
+            {mountLoader && (
+              <div
+                className={`${styles.notificationLoader} ${styles.mountLoader}${mountLoaderFading ? ` ${styles.mountLoaderFadeOut}` : ''}`}
+                role="status"
+                aria-label="Loading notifications"
+                aria-hidden={mountLoaderFading || undefined}
+                onTransitionEnd={(event) => {
+                  if (event.propertyName !== 'opacity' || !mountLoaderFading) return;
+                  setMountLoader(false);
+                  setMountLoaderFading(false);
+                }}
+              >
+                <span className={styles.notificationLoaderRing} aria-hidden="true" />
+              </div>
+            )}
+            {showListBody && (
+              <div className={`${styles.listFade}${listFadedIn ? ` ${styles.listFadeVisible}` : ''}`}>
+                <NotificationCards notifications={notifications} answers={answers} disabled={busy} onClose={dismiss} onAnswer={answer} />
+                {loadingMore && (
+                  <div className={styles.notificationLoader} role="status" aria-label="Loading more notifications">
+                    <span className={styles.notificationLoaderRing} aria-hidden="true" />
+                  </div>
+                )}
+                {canLoadMore && <div ref={scrollEnd} className={styles.notificationScrollEnd} aria-hidden="true" />}
+              </div>
+            )}
+          </div>
+        )}
+        {page && !notifications.length && !initialLoading && (
+          <p>{hasOlder ? 'No notifications in this batch.' : 'No notifications yet.'}</p>
+        )}
         {status && <p role="status">{status}</p>}
         {error && <p role="alert">{error}</p>}
-        {hasOlder && <button type="button" className={styles.dismiss} onClick={loadOlder} disabled={busy}>Older notifications</button>}
         {!page && error && <button type="button" className={styles.dismiss} onClick={() => setRetry((value) => value + 1)} disabled={busy}>Try again</button>}
-        <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`} onClick={onClose}>
+        <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`} onClick={dismiss}>
           Close
         </button>
       </div>
@@ -275,14 +427,20 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
 }
 
 export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
-  const [connection, setConnection] = useState<{ status: ConnectionStatus; configured: boolean } | null>(null);
-  const [dismissed, setDismissed] = useState(false);
   const [notice, setNotice] = useState('');
   const [accountHref, setAccountHref] = useState('/');
   const [feedExpanded, setFeedExpanded] = useState(false);
+  const [feedReady, setFeedReady] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
   const connectionReturn = useRef<string | null | undefined>(undefined);
+
+  // Keep the short shell painted before the 5s height-down so expand doesn’t start on first paint.
+  useEffect(() => {
+    if (!feedReady || !slideIn) return;
+    const t = window.setTimeout(() => setFeedExpanded(true), 400);
+    return () => window.clearTimeout(t);
+  }, [feedReady, slideIn]);
 
   useEffect(() => {
     if (connectionReturn.current === undefined) {
@@ -293,13 +451,6 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
         url.searchParams.delete('investmentConnection');
         window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
       }
-    }
-    const result = connectionReturn.current;
-    try {
-      setDismissed(result === 'pending' || result === 'abandoned' || result === 'busy' ||
-        sessionStorage.getItem(DISMISSED_KEY) === '1');
-    } catch {
-      // An unavailable storage API should not prevent a connection.
     }
     const controller = new AbortController();
     void fetch('/api/agent-profile/bootstrap', {
@@ -316,33 +467,8 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
         if (handle && !controller.signal.aborted) setAccountHref(`/${encodeURIComponent(handle)}`);
       })
       .catch(() => undefined);
-    void fetch('/api/investment-connections', {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const data = await response.json();
-        if (!controller.signal.aborted && typeof data.configured === 'boolean' &&
-          ['disconnected', 'pending', 'connected', 'error'].includes(data.status)) {
-          setConnection({ status: data.status, configured: data.configured });
-        }
-      })
-      .catch(() => {
-        // The signed-in feed is still usable if connection status can't be fetched.
-      });
     return () => controller.abort();
   }, []);
-
-  const deferConnection = () => {
-    setDismissed(true);
-    try {
-      sessionStorage.setItem(DISMISSED_KEY, '1');
-    } catch {
-      // Keep the in-memory dismissal for this visit.
-    }
-  };
 
   return (
     <>
@@ -359,12 +485,12 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       {notice && <p className={styles.notice} role="status">{notice}</p>}
 
       <div
-        className={`${styles.feedLayout}${feedExpanded ? ` ${styles.isExpanded}` : ''} home-section-width page-slide-down page-slide-down--no-opacity`}
+        className={`${styles.feedLayout}${feedExpanded ? ` ${styles.isExpanded}` : ''}${slideIn ? ' page-slide-down' : ''} home-section-width`}
       >
         <LiveAgentFeed
           publicHome
           onLoadStateChange={(loadState) => {
-            if (loadState === 'ready') setFeedExpanded(true);
+            if (loadState === 'ready') setFeedReady(true);
           }}
         />
       </div>
@@ -372,7 +498,10 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       <div className={`home-assets-about-wrap${slideIn ? ' page-slide-in' : ''}`}>
         <AboutButton />
       </div>
-      <nav className={styles.bottomActions} aria-label="Account shortcuts">
+      <nav
+        className={`${styles.bottomActions}${slideIn ? ' page-slide-in' : ''}`}
+        aria-label="Account shortcuts"
+      >
         <Link className={`${styles.iconButton} ${styles.accountButton}`} href={accountHref} aria-label="My account">
           <span className={styles.profileIcon} aria-hidden="true" />
         </Link>
@@ -388,9 +517,6 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
         </button>
       </nav>
       {notificationsOpen && <NotificationsDialog onClose={() => setNotificationsOpen(false)} onViewed={onInboxViewed} />}
-      {connection && connection.status !== 'connected' && !dismissed ? (
-        <ConnectInvestmentDialog configured={connection.configured} onDismiss={deferConnection} />
-      ) : null}
     </>
   );
 }

@@ -4,6 +4,7 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
+
 - settings connect section 
 
 "Connected Accounts: Robin Hood <- button same color as Robinhood that takes them to that
@@ -11,10 +12,17 @@
 
 If all are connected, show "Disconnect Accounts" that pops up "Are you sure modal?" Yes blab lbal No....  
 
-- share pages publicly with without profile names and change names etc.... should update
-- connect account modal always pops up in all the pages when signed in if investment accounts not connected
+Contact us section.... With email
+
+- Add 30 more agents from API....
+- share pages publicly with without profile names and change names etc.... should updat
 
 - change mission slogan in LinkedIn/crunchbase/search/emails
+
+
+After launch, fix:
+- Size of long names?
+
 
 ### Daily:
 - Verify dmarc email aggregates daily/weekly

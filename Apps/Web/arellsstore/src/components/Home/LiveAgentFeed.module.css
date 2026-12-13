@@ -10,17 +10,30 @@
   box-sizing: border-box;
   width: 100%;
   height: 100%;
+  min-height: 0;
+  max-height: 100%;
   margin-top: 0;
   padding: 0;
   border: none;
   border-radius: 0;
   background: transparent;
+  overflow: hidden;
 }
 
 .signedInHome .viewport {
   flex: 1 1 0;
-  height: auto;
+  /* Beat GuestAgentLanding’s .viewport { height: clamp(14rem, …) } on the same node. */
+  height: 100%;
+  max-height: 100%;
   min-height: 0;
+  box-sizing: border-box;
+  padding: 0.375rem;
+  border: 1px solid var(--line, color-mix(in srgb, var(--myinv-accent-color) 30%, transparent));
+  border-radius: 0.875rem;
+}
+
+.viewport {
+  position: relative;
 }
 
 .loader {
@@ -33,6 +46,21 @@
   padding: 1rem;
 }
 
+/* Mount loader overlays the viewport so fade-out doesn’t collapse layout. */
+.mountLoader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  flex: none;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.mountLoaderFadeOut {
+  opacity: 0;
+}
+
 .loaderRing {
   width: var(--toggle-knob-size, 33px);
   height: var(--toggle-knob-size, 33px);
@@ -43,6 +71,10 @@
     color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
   border-top-color: var(--myinv-accent-color, #ff5aa0);
   animation: feedLoaderSpin 1s linear infinite;
+}
+
+.mountLoaderFadeOut .loaderRing {
+  animation: none;
 }
 
 @keyframes feedLoaderSpin {
@@ -100,6 +132,23 @@
   color: #383735;
   font-size: 0.875rem;
   font-weight: 700;
+}
+
+/* White frame like account `.photo` / `.avatar` — not the feed’s gray portrait fill. */
+.profileFrame {
+  background: #fff;
+  background-clip: padding-box;
+}
+
+/* Same silhouette as account `.avatarDefault` — accent profile.png mask inside the bordered frame. */
+.profileDefault {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background-color: var(--myinv-accent-color, #ff5aa0);
+  -webkit-mask: url('/images/icons/profile.png') center / contain no-repeat;
+  mask: url('/images/icons/profile.png') center / contain no-repeat;
 }
 
 .nameLink,
@@ -264,4 +313,10 @@
 
 .scrollEnd {
   height: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mountLoader {
+    transition: none;
+  }
 }

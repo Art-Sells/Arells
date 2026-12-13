@@ -49,17 +49,26 @@
 
 .landing .feed {
   flex-shrink: 0;
-  height: 22rem;
+  height: 8rem;
+  min-height: 0;
+  max-height: 8rem;
   min-width: 0;
   margin-top: 0;
   margin-bottom: 0.75rem;
   overflow: hidden;
-  transition: height 5s ease;
+  transition: height 5s ease, max-height 5s ease;
 }
 
 /* Main guest discussion shell: short on mount, 5s height to full after load succeeds. */
 .landing .feed.isExpanded {
   height: 600px;
+  max-height: 600px;
+}
+
+/* Collapsed shell: don’t let the shared viewport clamp(14rem) force empty white height. */
+.landing .feed:not(.isExpanded) .viewport {
+  height: auto;
+  min-height: 0;
 }
 
 .feedTitle {
@@ -277,7 +286,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   :global(#overlayy):has(.landing),
-  .hero :global(.home-guest-mount-slide) {
+  .landing :global(.home-guest-mount-slide) {
     animation: none;
   }
 }

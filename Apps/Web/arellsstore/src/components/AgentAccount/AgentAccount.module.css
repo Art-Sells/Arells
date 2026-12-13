@@ -22,6 +22,8 @@
   padding-bottom: var(--account-bottom-inset);
   color: var(--account-ink);
   font-family: Arial, sans-serif;
+  /* Feed/photo load shouldn’t nudge the viewport while mount slides run. */
+  overflow-anchor: none;
 }
 
 /* Sticky left/right buttons only — tagline scrolls away with the page.
@@ -47,9 +49,14 @@
 }
 
 .topActions > .iconButton,
-.topActions > :global(button) {
+.topActions > :global(button),
+.topActions > :global(.home-guest-mount-slide) {
   pointer-events: auto;
   flex-shrink: 0;
+}
+
+.topActions > :global(.home-guest-mount-slide) :global(button) {
+  pointer-events: auto;
 }
 
 .iconButton {
@@ -72,7 +79,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.iconButton::before {
+.iconButton::before,
+.photoButton::before,
+.editButton::before {
   position: absolute;
   inset: 0;
   padding: 1px;
@@ -87,7 +96,11 @@
 }
 
 .iconButton:focus:not(:focus-visible),
-.iconButton:active:not(:focus-visible) {
+.iconButton:active:not(:focus-visible),
+.photoButton:focus:not(:focus-visible),
+.photoButton:active:not(:focus-visible),
+.editButton:focus:not(:focus-visible),
+.editButton:active:not(:focus-visible) {
   outline: none;
 }
 
@@ -98,7 +111,8 @@
 
 .homeIcon,
 .profileIcon,
-.notificationsIcon {
+.notificationsIcon,
+.editIcon {
   width: 22px;
   height: 22px;
   background-color: var(--account-accent);
@@ -109,6 +123,12 @@
 .homeIcon { --account-icon: url('/images/icons/home.png'); }
 .profileIcon { --account-icon: url('/images/icons/profile.png'); }
 .notificationsIcon { --account-icon: url('/images/icons/notifications.png'); }
+
+.editIcon {
+  --account-icon: url('/images/icons/edit.png');
+  width: 17px;
+  height: 17px;
+}
 
 .bottomActions {
   position: sticky;
@@ -192,16 +212,114 @@
   pointer-events: none;
 }
 
-.avatar {
-  display: block;
+/* Mount slide ends at 0.7 — global pageSlideUp would leave this at full opacity. */
+.tagline:global(.home-guest-mount-slide) {
+  animation: taglineMount 1s ease both;
+}
+
+@keyframes taglineMount {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+  to {
+    opacity: 0.7;
+    transform: translateY(0);
+  }
+}
+
+/* The border is on the frame, not the photo, so the faded default photo keeps a solid border. */
+.photo {
+  position: relative;
+  box-sizing: border-box;
   width: 88px;
   height: 88px;
-  box-sizing: border-box;
+  margin-bottom: 10px;
   border: 3px solid #000;
+  border-radius: 50%;
+}
+
+.avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   background: #fff;
   object-fit: cover;
-  margin-bottom: 10px;
+}
+
+/* Default silhouette uses the same profile.png mask as the bottom icon, in the accent color. */
+.avatarDefault {
+  background-color: var(--account-accent);
+  -webkit-mask: url('/images/icons/profile.png') center / contain no-repeat;
+  mask: url('/images/icons/profile.png') center / contain no-repeat;
+}
+
+/* New photo sits on top of the current one and fades in after it finishes loading. */
+.avatarIncoming {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.55s ease;
+  pointer-events: none;
+}
+
+.avatarIncoming[data-ready='true'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatarIncoming {
+    transition: none;
+  }
+}
+
+/* Same look as the feed's loading circle, drawn around the photo while it saves. */
+.photoRing {
+  position: absolute;
+  z-index: 1;
+  inset: -9px;
+  box-sizing: border-box;
+  border: 4px solid color-mix(in srgb, var(--account-accent) 28%, transparent);
+  border-top-color: var(--account-accent);
+  border-radius: 50%;
+  animation: photoRingSpin 1s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes photoRingSpin {
+  to { transform: rotate(360deg); }
+}
+
+.photoButton {
+  position: absolute;
+  z-index: 2;
+  right: -9px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--account-accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.photoButton:disabled { cursor: default; }
+
+.photoError { margin: -4px 0 8px; }
+
+/* Equal room on both sides keeps the name centered with the edit icon beside it. */
+.nameRow {
+  position: relative;
+  max-width: calc(100% - 76px);
 }
 
 .name {
@@ -213,6 +331,62 @@
   overflow-wrap: anywhere;
 }
 
+.editButton {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  margin-left: 6px;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  transform: translateY(-50%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nameForm {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 320px);
+}
+
+.nameFields {
+  display: flex;
+  gap: 6px;
+}
+
+.nameInput {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--account-line);
+  border-radius: 8px;
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background: #fff;
+  color: var(--account-ink);
+  font: inherit;
+  /* 16px keeps iOS from zooming the page when the field is focused. */
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.nameInput:focus,
+.nameInput[aria-invalid='true'] { border-color: var(--account-accent); }
+
 @media (max-width: 750px) {
   .profile {
     width: min(340px, calc(100% - 20px));
@@ -223,7 +397,7 @@
     font-size: 10px;
   }
 
-  .avatar {
+  .photo {
     width: 78px;
     height: 78px;
   }
@@ -505,10 +679,91 @@
   border-color: var(--account-accent);
 }
 
+/* Same Coming soon expand + fade as the Home connect-investment modal. */
+.connectNoticeSlot {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 0;
+  margin: 0;
+  overflow: hidden;
+  text-align: center;
+  transition: max-height 0.45s ease, margin 0.45s ease;
+}
+
+.connectNoticeSlotOpen {
+  max-height: 4rem;
+  margin: 10px 0 6px;
+}
+
+.connectNotice {
+  width: 100%;
+  margin: 0;
+  color: var(--myinv-accent-color, #ff5aa0);
+  -webkit-text-fill-color: var(--myinv-accent-color, #ff5aa0);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+.connectNoticeVisible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Same filled accent CTA as the Home connect-investment modal. */
+.connectAccounts {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--myinv-accent-color, #ff5aa0);
+  box-shadow: none;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.connectAccounts:enabled:active {
+  transform: translateY(-2px);
+}
+
+.connectAccounts:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.connectAccounts:focus:not(:focus-visible),
+.connectAccounts:active:not(:focus-visible) {
+  outline: none;
+}
+
+.connectAccounts:focus-visible {
+  outline: 2px solid var(--myinv-accent-color, #ff5aa0);
+  outline-offset: 2px;
+}
+
 .button:disabled,
 .close:disabled { opacity: 0.6; cursor: default; }
 
 .iconButton:focus-visible,
+.photoButton:focus-visible,
+.editButton:focus-visible,
 .button:focus-visible,
 .linkButton:focus-visible,
 .close:focus-visible,
@@ -618,6 +873,10 @@
   font-size: 13px;
 }
 
+.usernameHint {
+  font-size: 10px;
+}
+
 .status { padding: 5px 0 9px; }
 .status[data-error='true'] { color: #a3213d; }
 
@@ -695,4 +954,18 @@
   justify-content: center;
   padding-top: 12px;
   border-top: 1px solid var(--account-line);
+}
+
+.mountDelay1 { animation-delay: 0.08s; }
+.mountDelay2 { animation-delay: 0.16s; }
+.mountDelay3 { animation-delay: 0.24s; }
+.mountDelay4 { animation-delay: 0.32s; }
+.mountDelay5 { animation-delay: 0.4s; }
+.mountDelay6 { animation-delay: 0.48s; }
+.mountDelay7 { animation-delay: 0.56s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .profile :global(.home-guest-mount-slide) {
+    animation: none;
+  }
 }

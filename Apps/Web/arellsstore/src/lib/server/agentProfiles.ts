@@ -150,20 +150,18 @@ function parseHandle(input: string): string {
   return handle;
 }
 
-function parseName(input: string): { name: string; handle: string } {
+/** Display names aren't unique and don't set the profile link; only the username does. */
+function parseName(input: string): string {
   const name = input.normalize('NFKC').trim().replace(/ +/g, ' ');
   if (name.length < 2 || name.length > 40 || !/^[\p{L}\p{N}]+(?:[ .'’-][\p{L}\p{N}]+)*$/u.test(name)) {
     throw new AgentProfileError(400, 'Use 2–40 characters: letters, numbers, spaces, periods, apostrophes or hyphens.');
   }
-  const handle = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (handle.length < 2) throw new AgentProfileError(400, 'Include at least two characters that work in a profile link.');
-  if (handleProblem(handle) === 'unavailable') throw new AgentProfileError(409, HANDLE_UNAVAILABLE);
-  return { name, handle };
+  return name;
 }
 
 function defaultName() {
-  return parseName(`${PREFIXES[randomInt(PREFIXES.length)]} ${SUFFIXES[randomInt(SUFFIXES.length)]} ${randomInt(1000, 10000)}`);
+  const name = `${PREFIXES[randomInt(PREFIXES.length)]} ${SUFFIXES[randomInt(SUFFIXES.length)]} ${randomInt(1000, 10000)}`;
+  return { name, handle: name.toLowerCase().replace(/ /g, '-') };
 }
 
 async function getOwnerId(email: string): Promise<string> {
@@ -327,11 +325,11 @@ async function changeAgentProfile(
   email: string, { name: rawName, handle: rawHandle, ...changes }: ProfileChanges,
 ): Promise<{ profile: AgentProfile; previousAvatar: string | null }> {
   const named = rawName === undefined ? undefined : parseName(rawName);
-  const handle = rawHandle === undefined ? named?.handle : parseHandle(rawHandle);
+  const handle = rawHandle === undefined ? undefined : parseHandle(rawHandle);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const current = await getReadyOwnerRecord(email);
     const key = recordKey(current.value.id);
-    const name = named?.name ?? current.value.name;
+    const name = named ?? current.value.name;
     if (handle && handle !== current.value.handle) {
       if (handleLockedUntil(current.value.handleChangedAt)) {
         throw new AgentProfileError(429, 'You can change your username once every 30 days.');

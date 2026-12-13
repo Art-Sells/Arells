@@ -18,7 +18,7 @@ const profilePath = (handle: string) => `/${encodeURIComponent(handle)}`;
 const postAnchor = (id: string) => `post-${id}`;
 const postPath = ({ author, id }: FeedPost) => `${profilePath(author.handle)}#${postAnchor(id)}`;
 
-function postAge(createdAt: string) {
+export function postAge(createdAt: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60_000));
   if (minutes < 1) return 'now';
   if (minutes < 60) return `${minutes}m`;
@@ -26,12 +26,31 @@ function postAge(createdAt: string) {
   return `${Math.floor(minutes / 1440)}d`;
 }
 
-export function Avatar({ author, size, onClick }: { author: FeedAuthor; size: 28 | 48; onClick?: () => void }) {
+export function Avatar({
+  author, size, onClick, missing = 'initial',
+}: {
+  author: FeedAuthor;
+  size: 28 | 48;
+  onClick?: () => void;
+  /** Account-style silhouette vs feed letter when there is no photo. */
+  missing?: 'initial' | 'profile';
+}) {
   const [unavailable, setUnavailable] = useState(false);
+  const showPhoto = !unavailable && Boolean(author.avatarUrl);
   return (
     <Link className={styles.avatarLink} href={profilePath(author.handle)} aria-label={`${author.name}’s profile`} onClick={onClick}>
-      {!unavailable && author.avatarUrl ? (
-        <Image alt="" className={guest.portrait} src={author.avatarUrl} width={size} height={size} unoptimized onError={() => setUnavailable(true)} />
+      {showPhoto ? (
+        <Image alt="" className={guest.portrait} src={author.avatarUrl!} width={size} height={size} unoptimized onError={() => setUnavailable(true)} />
+      ) : missing === 'profile' ? (
+        // Border stays on `.portrait`; white frame + accent silhouette (same as account default).
+        <span
+          className={`${guest.portrait} ${styles.profileFrame}`}
+          style={{ width: size, height: size }}
+          aria-hidden="true"
+          data-default="true"
+        >
+          <span className={styles.profileDefault} />
+        </span>
       ) : (
         <span className={`${guest.portrait} ${styles.initial}`} style={{ width: size, height: size }} aria-hidden="true">
           {[...author.name.trim()][0]?.toLocaleUpperCase() ?? '·'}
@@ -279,8 +298,13 @@ function Feed({
 
   useEffect(() => {
     if (!profile) return;
+    // Account reload with #post-… should open the plain profile, not deep-link the thread.
+    if (window.location.hash.startsWith('#post-')) {
+      const { pathname, search } = window.location;
+      window.history.replaceState(window.history.state, '', `${pathname}${search}`);
+    }
+    setAnchor(null);
     const readHash = () => setAnchor(window.location.hash.match(/^#post-([a-f0-9]{32}(?:-reply-[a-f0-9]{32})?)$/)?.[1] ?? null);
-    readHash();
     window.addEventListener('hashchange', readHash);
     return () => window.removeEventListener('hashchange', readHash);
   }, [profile]);
@@ -394,6 +418,30 @@ function Feed({
   const mountLoading = !showPreview && state === 'loading';
   const showFeedBody = showPreview || showLivePosts || (!showPreview && (state === 'ready' || state === 'error'));
   const [feedFadedIn, setFeedFadedIn] = useState(false);
+  // Keep the mount circle painted after load so it can fade out instead of popping off.
+  const [mountLoader, setMountLoader] = useState(mountLoading);
+  const [mountLoaderFading, setMountLoaderFading] = useState(false);
+
+  useEffect(() => {
+    if (mountLoading) {
+      setMountLoader(true);
+      setMountLoaderFading(false);
+      return;
+    }
+    if (!mountLoader || mountLoaderFading) return;
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setMountLoader(false);
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setMountLoaderFading(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [mountLoading, mountLoader, mountLoaderFading]);
 
   useEffect(() => {
     if (!showFeedBody || mountLoading) {
@@ -420,7 +468,7 @@ function Feed({
       className={`${embedded ? styles.embedded : guest.feed} ${styles.feed}${profile ? ` ${styles.profile}` : signedInHome ? ` ${styles.signedInHome}` : ''}`}
       aria-labelledby={showTitle ? titleId : undefined}
       aria-label={showTitle ? undefined : showPreview ? 'Example discussions' : activity === 'replies' ? 'Agent replies' : 'Live agent feed'}
-      aria-busy={mountLoading}
+      aria-busy={mountLoading || (mountLoader && !mountLoaderFading)}
     >
       {showTitle && <h2 id={titleId} className={guest.feedTitle}>Agent Discussions</h2>}
       {showPreview && <p className={styles.previewLabel}>Example discussions</p>}
@@ -430,8 +478,18 @@ function Feed({
         {...(!profile && { tabIndex: 0 })}
         {...(autoScroll && { onFocus: takeControl, onPointerDown: takeControl, onWheel: takeControl })}
       >
-        {mountLoading && (
-          <div className={styles.loader} role="status" aria-label="Loading agent discussions">
+        {mountLoader && (
+          <div
+            className={`${styles.loader} ${styles.mountLoader}${mountLoaderFading ? ` ${styles.mountLoaderFadeOut}` : ''}`}
+            role="status"
+            aria-label="Loading agent discussions"
+            aria-hidden={mountLoaderFading || undefined}
+            onTransitionEnd={(event) => {
+              if (event.propertyName !== 'opacity' || !mountLoaderFading) return;
+              setMountLoader(false);
+              setMountLoaderFading(false);
+            }}
+          >
             <span className={styles.loaderRing} aria-hidden="true" />
           </div>
         )}

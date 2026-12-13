@@ -25,16 +25,26 @@
   display: flex;
   flex-direction: column;
   height: 8rem;
+  /* Flex min-height:auto + guest viewport clamp(14rem) was blowing this past 8rem while loading. */
+  min-height: 0;
+  max-height: 8rem;
   padding: 0.625rem;
   border: 1px solid var(--line);
   border-radius: 1.0625rem;
   background: #fff;
   overflow: hidden;
-  transition: height 5s ease;
+  transition: height 5s ease, max-height 5s ease;
+}
+
+/* Hide until .page-slide-down so it fades in instead of painting full then restarting. */
+.feedLayout:not(:global(.page-slide-down)) {
+  opacity: 0;
+  transform: translateY(40px);
 }
 
 .feedLayout.isExpanded {
   height: 900px;
+  max-height: 900px;
 }
 
 @media (max-width: 700px) {
@@ -58,6 +68,17 @@
   padding: 0 16px;
   background: transparent;
   pointer-events: none;
+}
+
+/* Hide until .page-slide-in so the delayed mount class doesn’t flash full opacity then restart. */
+.bottomActions:not(:global(.page-slide-in)) {
+  opacity: 0;
+  transform: translateY(40px);
+}
+
+.bottomActions:global(.page-slide-in) {
+  animation-delay: 1.4s;
+  animation-fill-mode: both;
 }
 
 .iconButton {
@@ -157,14 +178,40 @@
   pointer-events: none;
 }
 
-.dialog:global(.blood-overlay-card) {
-  width: min(350px, calc(100vw - 32px));
-  height: auto;
-  max-height: calc(100dvh - 32px);
-  margin: auto;
-  padding: 18px;
-  overflow: auto;
+/* Own shell — don’t use `.blood-overlay-card` (that class forces height: 270px).
+   <dialog> is a full-viewport scrollport so sides outside the card stay scrollable;
+   the card itself keeps a fixed size (list does not resize with page height). */
+.dialog {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: transparent;
   color: #222;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+.dialog[open] {
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+}
+
+.dialog[open],
+.dialog[open]::backdrop {
+  animation: notificationsDialogFade 0.35s ease both;
+}
+
+.dialog[open][data-closing],
+.dialog[open][data-closing]::backdrop {
+  animation: notificationsDialogFadeOut 0.35s ease both;
 }
 
 .dialog:not([open]) {
@@ -175,15 +222,26 @@
   background: rgb(255 255 255 / 86%);
 }
 
+@keyframes notificationsDialogFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes notificationsDialogFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 .dialogContent {
   display: grid;
   justify-items: center;
   gap: 12px;
-  width: 100%;
+  width: min(350px, calc(100vw - 32px));
   padding: 14px;
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
   border-radius: 10px;
+  background: #fff;
 }
 
 .dialogContent h2,
@@ -208,6 +266,92 @@
   text-transform: none;
 }
 
+.notificationScroll {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  width: 100%;
+  height: 8rem;
+  max-height: 8rem;
+  padding: 8px;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  transition: height 5s ease, max-height 5s ease;
+}
+
+.notificationScroll.isExpanded {
+  align-content: start;
+  height: 380px;
+  max-height: 380px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Mount loader overlays the scroll shell so fade-out doesn’t collapse layout. */
+.mountLoader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.mountLoaderFadeOut {
+  opacity: 0;
+}
+
+.mountLoaderFadeOut .notificationLoaderRing {
+  animation: none;
+}
+
+.listFade {
+  opacity: 0;
+  transition: opacity 5s ease;
+}
+
+.listFadeVisible {
+  opacity: 1;
+}
+
+.notificationScrollEnd {
+  height: 1px;
+}
+
+.notificationLoader {
+  display: grid;
+  place-items: center;
+  padding: 12px 0 4px;
+}
+
+.notificationLoaderRing {
+  width: var(--toggle-knob-size, 33px);
+  height: var(--toggle-knob-size, 33px);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, transparent);
+  border: var(--asset-chart-line-width, 6.5px) solid
+    color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
+  border-top-color: var(--myinv-accent-color, #ff5aa0);
+  animation: notificationLoaderSpin 1s linear infinite;
+}
+
+@keyframes notificationLoaderSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notificationLoaderRing {
+    animation: none;
+  }
+}
+
 .notificationList {
   display: grid;
   gap: 8px;
@@ -218,13 +362,19 @@
 }
 
 .notification {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  display: grid;
+  gap: 8px;
   padding: 10px;
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: 8px;
   overflow-wrap: anywhere;
+}
+
+.notificationMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
 }
 
 .notificationContent {
@@ -235,14 +385,55 @@
   min-width: 0;
 }
 
+.notificationHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.notificationHeader strong {
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.notificationAge {
+  color: #555451;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
 .notificationQuestion {
   display: grid;
+  justify-items: center;
   gap: 4px;
+  width: 100%;
+  text-align: center;
 }
 
 .notificationActions {
   display: flex;
+  justify-content: center;
   gap: 8px;
+}
+
+.notificationActionButton {
+  width: auto;
+  min-height: 28px;
+  padding: 4px 12px;
+  text-transform: none;
+}
+
+:global(.myinv-range-button).notificationAgreed:disabled {
+  opacity: 1;
+  cursor: default;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 35%, transparent);
+  background: transparent !important;
+  color: var(--myinv-accent-color, #222);
 }
 
 .dismiss {
@@ -257,7 +448,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dialog:global(.blood-overlay-card) {
+  .dialog[open],
+  .dialog[open]::backdrop,
+  .dialog[open][data-closing],
+  .dialog[open][data-closing]::backdrop {
     animation: none;
+  }
+
+  .mountLoader {
+    transition: none;
+  }
+
+  .listFade {
+    transition: none;
   }
 }

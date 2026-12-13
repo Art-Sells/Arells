@@ -1,0 +1,223 @@
+/* Own shell — do not use `.blood-overlay-card` (that class forces height: 270px). */
+.dialog {
+  width: min(350px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
+  border-radius: 10px;
+  background: #fff;
+  color: #222;
+  overflow: auto;
+  /* <dialog> is top-layer and does not inherit the page font. */
+  font-family: Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+.dialog[open],
+.dialog[open]::backdrop {
+  animation: connectDialogFade 0.35s ease both;
+}
+
+.dialog[open][data-closing],
+.dialog[open][data-closing]::backdrop {
+  animation: connectDialogFadeOut 0.35s ease both;
+}
+
+.dialog:not([open]) {
+  display: none;
+}
+
+.dialog::backdrop {
+  background: rgb(255 255 255 / 86%);
+}
+
+@keyframes connectDialogFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes connectDialogFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.dialogContent {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  width: 100%;
+  margin: 0;
+  padding: 14px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
+  border-radius: 10px;
+}
+
+.dialogContent p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.dialogContent .intro {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  color: #000;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+
+/* Collapsed by default; opens only when a message is present (sign-up policy height-down). */
+.errorSlot {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 0;
+  margin: 0;
+  overflow: hidden;
+  text-align: center;
+  transition: max-height 0.45s ease, margin 0.45s ease;
+}
+
+.errorSlotOpen {
+  max-height: 4rem;
+  margin: 10px 0 6px;
+}
+
+.errorSlot .error {
+  width: 100%;
+  margin: 0;
+  color: var(--myinv-accent-color, #ff5aa0);
+  -webkit-text-fill-color: var(--myinv-accent-color, #ff5aa0);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+.errorSlot .errorVisible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Filled accent CTA — no extra ring (open-focus used to stack a second outline on this button). */
+.connect {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 15px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--myinv-accent-color, #ff5aa0);
+  box-shadow: none;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dialog:focus {
+  outline: none;
+}
+
+.connect:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.connect:enabled:active {
+  transform: translateY(-2px);
+}
+
+/* Same accent ring + label as profile “show more”. */
+.dismiss {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  box-sizing: border-box;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--myinv-accent-color, #ff5aa0);
+  -webkit-text-fill-color: var(--myinv-accent-color, #ff5aa0);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dismiss::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--myinv-accent-color, #ff5aa0);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.dismissLabel {
+  position: relative;
+  z-index: 3;
+  color: var(--myinv-accent-color, #ff5aa0) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color, #ff5aa0) !important;
+}
+
+.dismiss:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.dismiss:focus:not(:focus-visible),
+.dismiss:active:not(:focus-visible),
+.connect:focus:not(:focus-visible),
+.connect:active:not(:focus-visible) {
+  outline: none;
+}
+
+.dismiss:focus-visible,
+.connect:focus-visible {
+  outline: 2px solid var(--myinv-accent-color, #ff5aa0);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open],
+  .dialog[open]::backdrop,
+  .dialog[open][data-closing],
+  .dialog[open][data-closing]::backdrop {
+    animation: none;
+  }
+
+  .connect:enabled:active {
+    transform: none;
+  }
+}

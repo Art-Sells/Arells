@@ -4,6 +4,7 @@ import './css/global.css';
 import { UserProvider } from '../context/UserContext';
 import AssetNavCircleLoaderHost from '../components/Assets/shared/AssetNavCircleLoaderHost';
 import AnalyticsBeacon from '../components/Analytics/AnalyticsBeacon';
+import ConnectInvestmentPrompt from '../components/Home/ConnectInvestmentPrompt';
 import ReferralCaptureRoot from './referral-capture';
 import { VavityProvider } from '../context/VavityAggregator';
 import { defaultSiteIcons } from '../lib/defaultSiteIcons';
@@ -62,6 +63,8 @@ const RootLayout = ({ children }: LayoutProps) => {
         <UserProvider>
           <ReferralCaptureRoot />
           <AnalyticsBeacon />
+          {/* Before page children so portal-return dismiss reads the query before Home strips it. */}
+          <ConnectInvestmentPrompt />
           <VavityProvider>{children}</VavityProvider>
           <AssetNavCircleLoaderHost />
         </UserProvider>
