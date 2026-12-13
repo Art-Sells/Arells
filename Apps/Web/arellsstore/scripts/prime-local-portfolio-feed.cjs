@@ -5,8 +5,8 @@ const { loadEnvConfig } = require('@next/env');
 const ts = require('typescript');
 
 const SYNC_INTERVAL_MS = 5 * 60_000;
-const FEED_INTERVAL_MS = 10_000;
-const RETRY_REVISION = 'three-replies-market-news-v2';
+const FEED_INTERVAL_MS = 5_000;
+const RETRY_REVISION = 'past-decision-gainer-only-v3';
 
 async function main() {
   if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useUser } from '../../context/UserContext';
 import { openInvestmentConnectionPortal } from '../../lib/investmentConnectionPortal';
 import type { AgentOwnerView, HandleAvailability } from '../../lib/server/agentProfiles';
@@ -29,6 +29,7 @@ const usernameError: Record<Exclude<HandleAvailability, 'available'>, string> = 
   invalid: 'Use 2–40 letters, numbers or hyphens.',
 };
 const unlockDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const SETTINGS_BODY_SHORT_PX = 72;
 
 function toUsername(value: string) {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
@@ -76,7 +77,18 @@ export default function AgentSettings({ owner, ownProfile }: {
   const [connectNotice, setConnectNotice] = useState('');
   const [connectNoticeText, setConnectNoticeText] = useState('');
   const [connectNoticeOpen, setConnectNoticeOpen] = useState(false);
+  // Open + disconnect: short loader shell → height-down + fade-in of username / connections / questions.
+  const [settingsBodyLoader, setSettingsBodyLoader] = useState(false);
+  const [settingsBodyLoaderFading, setSettingsBodyLoaderFading] = useState(false);
+  const [settingsBodyVisible, setSettingsBodyVisible] = useState(true);
+  const [settingsBodyHeight, setSettingsBodyHeight] = useState<number | 'auto'>('auto');
+  const [paintedConnections, setPaintedConnections] = useState<Connections | null>(null);
+  const [pendingDisconnectMessage, setPendingDisconnectMessage] = useState(false);
+  const settingsBodyRef = useRef<HTMLDivElement>(null);
+  const settingsBodyFadeRef = useRef<HTMLDivElement>(null);
   const pressedBackdrop = useRef(false);
+  const disconnectBusy = busy === 'disconnect';
+  const bodyBusy = disconnectBusy || loadingConnections;
   const [handle, setHandle] = useState(owner.handle);
   const [lockedUntil, setLockedUntil] = useState(owner.handleLockedUntil);
   const [username, setUsername] = useState(owner.handle);
@@ -124,13 +136,84 @@ export default function AgentSettings({ owner, ownProfile }: {
     return () => window.clearTimeout(clear);
   }, [connectNotice]);
 
+  // Keep the last painted connections while the body loader runs so content doesn’t pop.
+  useEffect(() => {
+    if (!bodyBusy && !settingsBodyLoader) setPaintedConnections(connections);
+  }, [connections, bodyBusy, settingsBodyLoader]);
+
+  useLayoutEffect(() => {
+    if (!bodyBusy) return;
+    const node = settingsBodyRef.current;
+    const current = node?.getBoundingClientRect().height ?? SETTINGS_BODY_SHORT_PX;
+    setSettingsBodyLoader(true);
+    setSettingsBodyLoaderFading(false);
+    setSettingsBodyVisible(false);
+    if (current <= SETTINGS_BODY_SHORT_PX + 1) {
+      setSettingsBodyHeight(SETTINGS_BODY_SHORT_PX);
+      return;
+    }
+    setSettingsBodyHeight(current);
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setSettingsBodyHeight(SETTINGS_BODY_SHORT_PX));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [bodyBusy]);
+
+  useLayoutEffect(() => {
+    if (bodyBusy || !settingsBodyLoader || settingsBodyLoaderFading) return;
+    if (paintedConnections !== connections) {
+      setPaintedConnections(connections);
+      return;
+    }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setSettingsBodyHeight('auto');
+      setSettingsBodyLoader(false);
+      setSettingsBodyLoaderFading(false);
+      setSettingsBodyVisible(true);
+      return;
+    }
+    setSettingsBodyHeight(SETTINGS_BODY_SHORT_PX);
+    setSettingsBodyVisible(false);
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => {
+        const target = settingsBodyFadeRef.current?.scrollHeight ?? SETTINGS_BODY_SHORT_PX;
+        setSettingsBodyLoaderFading(true);
+        setSettingsBodyVisible(true);
+        setSettingsBodyHeight(Math.max(target, SETTINGS_BODY_SHORT_PX));
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [bodyBusy, settingsBodyLoader, settingsBodyLoaderFading, connections, paintedConnections]);
+
   function openSettings() {
     if (!dialog.current || dialog.current.open) return;
     setMessage(null);
+    setPendingDisconnectMessage(false);
     setConnectNotice('');
     resetUsername(handle, lockedUntil);
+    setPaintedConnections(null);
+    setSettingsBodyVisible(false);
+    setSettingsBodyHeight(SETTINGS_BODY_SHORT_PX);
+    setSettingsBodyLoader(true);
+    setSettingsBodyLoaderFading(false);
     dialog.current.showModal();
     void loadConnections();
+  }
+
+  function resetSettingsBody() {
+    setSettingsBodyLoader(false);
+    setSettingsBodyLoaderFading(false);
+    setSettingsBodyVisible(true);
+    setSettingsBodyHeight('auto');
+    setPendingDisconnectMessage(false);
   }
 
   function changeUsername(value: string) {
@@ -229,7 +312,8 @@ export default function AgentSettings({ owner, ownProfile }: {
           if (result === 'signin') throw new Error('Sign in again to connect an investment account.');
           return;
         }
-        setMessage({ text: 'Investment account disconnected.' });
+        // Show after the body fade-in so the status line doesn’t pop the layout.
+        setPendingDisconnectMessage(true);
       } finally {
         if (action !== 'start') {
           // A disconnect can already have removed local data even if the provider reports an error.
@@ -239,6 +323,12 @@ export default function AgentSettings({ owner, ownProfile }: {
       }
     }, 'Couldn’t update your connection.');
   }
+
+  useEffect(() => {
+    if (settingsBodyLoader || !pendingDisconnectMessage) return;
+    setMessage({ text: 'Investment account disconnected.' });
+    setPendingDisconnectMessage(false);
+  }, [settingsBodyLoader, pendingDisconnectMessage]);
 
   function logout() {
     void run('logout', async () => {
@@ -275,7 +365,10 @@ export default function AgentSettings({ owner, ownProfile }: {
             event.currentTarget.close();
           }
         }}
-        onClose={(event) => { delete event.currentTarget.dataset.closing; }}>
+        onClose={(event) => {
+          delete event.currentTarget.dataset.closing;
+          resetSettingsBody();
+        }}>
         <div className={styles.dialogPanel}>
           <div className={styles.dialogHeader}>
             <h2 id="agent-settings-title">Settings</h2>
@@ -285,121 +378,158 @@ export default function AgentSettings({ owner, ownProfile }: {
           {message && <p className={styles.status} data-error={Boolean(message.error)}
             role={message.error ? 'alert' : 'status'}>{message.text}</p>}
 
-          <form className={styles.section} onSubmit={saveUsername}>
-            <label className={styles.label} htmlFor="agent-settings-username">Username</label>
-            <div className={styles.usernameField} data-invalid={usernameState === 'blocked'}>
-              <span aria-hidden="true">@</span>
-              <input id="agent-settings-username" className={styles.input} value={username} maxLength={40}
-                autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-                disabled={Boolean(lockedUntil) || Boolean(busy)} aria-invalid={usernameState === 'blocked'}
-                aria-describedby={usernameNote ? 'agent-settings-username-note' : undefined}
-                onChange={(event) => changeUsername(event.target.value)} />
-            </div>
-            {usernameNote && <p id="agent-settings-username-note" className={`${styles.note} ${styles.usernameHint}`}
-              data-error={Boolean(usernameNote.error)} role={usernameNote.error ? 'alert' : undefined}>{usernameNote.text}</p>}
-            <div className={styles.actions}>
-              <button type="submit" className={styles.button}
-                disabled={Boolean(busy) || Boolean(lockedUntil) || usernameState !== 'available'}>
-                {busy === 'username' ? 'Saving…' : 'Save username'}
-              </button>
-            </div>
-          </form>
-
-          {!!connections?.connections.length && (
-            <section className={styles.section} aria-label="Connected Accounts">
-              <h3 className={styles.connectedAccountsTitle}>Connected Accounts</h3>
-              <ul className={styles.connections}>
-                {connections.connections.map(({ id, name: connectionName, status }) => (
-                  <li key={id} className={styles.connection}>
-                    <div><strong>{connectionName}</strong></div>
-                    <div className={styles.actions}>
-                      {status === 'disabled' && (
-                        <button
-                          type="button"
-                          className={`${styles.button} ${styles.more}`}
-                          disabled={!connections.configured || Boolean(busy)}
-                          onClick={() => changeConnection('start', id)}
-                        >
-                          <span className={styles.moreText}>Reconnect</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={`${styles.button} ${styles.more}`}
-                        disabled={!connections.configured || Boolean(busy)}
-                        onClick={() => changeConnection('disconnect', id)}
-                      >
-                        <span className={styles.moreText}>Disconnect</span>
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <section className={styles.section} aria-label="Investment connections">
-            {!connections?.connections.length && (
-              <p className={styles.note}>Connect your investment accounts so Agents can help your Agent save your investments</p>
+          <div
+            ref={settingsBodyRef}
+            className={`${styles.settingsBody}${settingsBodyHeight !== 'auto' ? ` ${styles.settingsBodyAnimating}` : ''}`}
+            style={settingsBodyHeight === 'auto' ? undefined : { height: settingsBodyHeight }}
+            aria-busy={bodyBusy || (settingsBodyLoader && !settingsBodyLoaderFading) || undefined}
+            onTransitionEnd={(event) => {
+              if (event.target !== event.currentTarget || event.propertyName !== 'height') return;
+              if (settingsBodyLoaderFading || !settingsBodyLoader) setSettingsBodyHeight('auto');
+            }}
+          >
+            {settingsBodyLoader && (
+              <div
+                className={`${styles.settingsBodyLoader}${settingsBodyLoaderFading ? ` ${styles.settingsBodyLoaderFadeOut}` : ''}`}
+                role="status"
+                aria-label="Updating connections"
+                aria-hidden={settingsBodyLoaderFading || undefined}
+                onTransitionEnd={(event) => {
+                  if (event.propertyName !== 'opacity' || !settingsBodyLoaderFading) return;
+                  setSettingsBodyLoader(false);
+                  setSettingsBodyLoaderFading(false);
+                }}
+              >
+                <span className={styles.settingsBodyLoaderRing} aria-hidden="true" />
+              </div>
             )}
-            {loadingConnections && <p className={styles.note} role="status">Loading connections…</p>}
-            {connectionError && <p className={styles.note} role="alert">{connectionError}{' '}
-              <button type="button" className={styles.button} onClick={() => void loadConnections()} disabled={Boolean(busy)}>Retry</button>
-            </p>}
-            {connections && (
-              <>
-                {connectionLabel[connections.status] && (
-                  <p className={styles.note}>{connectionLabel[connections.status]}</p>
-                )}
-                {connectNoticeText ? (
-                  <div
-                    className={`${styles.connectNoticeSlot}${styles.connectNoticeSlotOpen}`}
-                    aria-hidden={!connectNoticeOpen}
-                  >
-                    <p
-                      className={`${styles.connectNotice}${connectNoticeOpen ? ` ${styles.connectNoticeVisible}` : ''}`}
-                      role={connectNoticeOpen ? 'alert' : undefined}
-                    >
-                      {connectNoticeText}
-                    </p>
-                  </div>
-                ) : null}
+            <div
+              ref={settingsBodyFadeRef}
+              className={`${styles.settingsBodyFade}${settingsBodyVisible ? ` ${styles.settingsBodyFadeVisible}` : ''}`}
+            >
+              <form className={styles.section} onSubmit={saveUsername}>
+                <label className={styles.label} htmlFor="agent-settings-username">Username</label>
+                <div className={styles.usernameField} data-invalid={usernameState === 'blocked'}>
+                  <span aria-hidden="true">@</span>
+                  <input id="agent-settings-username" className={styles.input} value={username} maxLength={40}
+                    autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                    disabled={Boolean(lockedUntil) || Boolean(busy)} aria-invalid={usernameState === 'blocked'}
+                    aria-describedby={usernameNote ? 'agent-settings-username-note' : undefined}
+                    onChange={(event) => changeUsername(event.target.value)} />
+                </div>
+                {usernameNote && <p id="agent-settings-username-note" className={`${styles.note} ${styles.usernameHint}`}
+                  data-error={Boolean(usernameNote.error)} role={usernameNote.error ? 'alert' : undefined}>{usernameNote.text}</p>}
                 <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.connectAccounts}
-                    disabled={Boolean(busy)}
-                    aria-busy={busy === 'start'}
-                    onClick={() => {
-                      if (!connections.configured) {
-                        setConnectNotice('Coming soon');
-                        return;
-                      }
-                      setConnectNotice('');
-                      changeConnection('start');
-                    }}
-                  >
-                    {busy === 'start'
-                      ? 'Opening connection…'
-                      : connections.status !== 'disconnected'
-                        ? 'Connect More Investment Accounts'
-                        : 'Connect Investment Accounts'}
+                  <button type="submit" className={styles.button}
+                    disabled={Boolean(busy) || Boolean(lockedUntil) || usernameState !== 'available'}>
+                    {busy === 'username' ? 'Saving…' : 'Save username'}
                   </button>
                 </div>
-              </>
-            )}
-          </section>
+              </form>
 
-          <section className={styles.section} aria-label="Contact us">
-            <p className={styles.note}>Questions or concerns? Send us a message and we’ll help.</p>
-            <div className={styles.actions}>
-              <a className={styles.linkButton} href="/contact">Contact Us</a>
+              {!!paintedConnections?.connections.length && (
+                <section className={styles.section} aria-label="Connected Accounts">
+                  <h3 className={styles.connectedAccountsTitle}>Connected Accounts</h3>
+                  <ul className={styles.connections}>
+                    {paintedConnections.connections.map(({ id, name: connectionName, status }) => (
+                      <li key={id} className={styles.connection}>
+                        <div><strong>{connectionName}</strong></div>
+                        <div className={styles.actions}>
+                          {status === 'disabled' && (
+                            <button
+                              type="button"
+                              className={`${styles.button} ${styles.more}`}
+                              disabled={!paintedConnections.configured || Boolean(busy)}
+                              onClick={() => changeConnection('start', id)}
+                            >
+                              <span className={styles.moreText}>Reconnect</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={`${styles.button} ${styles.more}`}
+                            disabled={!paintedConnections.configured || Boolean(busy)}
+                            onClick={() => changeConnection('disconnect', id)}
+                          >
+                            <span className={styles.moreText}>Disconnect</span>
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              <section className={styles.section} aria-label="Investment connections">
+                {!paintedConnections?.connections.length && (
+                  <p className={styles.note}>Connect your investment accounts so Agents can help your Agent save your investments</p>
+                )}
+                {loadingConnections && !settingsBodyLoader && (
+                  <p className={styles.note} role="status">Loading connections…</p>
+                )}
+                {connectionError && <p className={styles.note} role="alert">{connectionError}{' '}
+                  <button type="button" className={styles.button} onClick={() => void loadConnections()} disabled={Boolean(busy)}>Retry</button>
+                </p>}
+                {paintedConnections && (
+                  <>
+                    {connectionLabel[paintedConnections.status] && (
+                      <p className={styles.note}>{connectionLabel[paintedConnections.status]}</p>
+                    )}
+                    <div className={styles.connectAccountsWrap}>
+                      <div
+                        className={`${styles.connectNoticeSlot}${connectNoticeText ? ` ${styles.connectNoticeSlotOpen}` : ''}`}
+                        aria-hidden={!connectNoticeOpen || !connectNoticeText}
+                      >
+                        {connectNoticeText ? (
+                          <p
+                            className={`${styles.connectNotice}${connectNoticeOpen ? ` ${styles.connectNoticeVisible}` : ''}`}
+                            role={connectNoticeOpen ? 'alert' : undefined}
+                          >
+                            {connectNoticeText}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={styles.connectAccounts}
+                          disabled={Boolean(busy)}
+                          aria-busy={busy === 'start'}
+                          onClick={() => {
+                            if (!paintedConnections.configured) {
+                              setConnectNotice('Coming soon');
+                              return;
+                            }
+                            setConnectNotice('');
+                            changeConnection('start');
+                          }}
+                        >
+                          {busy === 'start'
+                            ? 'Opening connection…'
+                            : paintedConnections.status !== 'disconnected'
+                              ? 'Connect More Investment Accounts'
+                              : 'Connect Investment Accounts'}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </section>
+
+              <section className={styles.section} aria-label="Contact us">
+                <p className={styles.note}>Questions or concerns? Send us a message and we’ll help.</p>
+                <div className={styles.actions}>
+                  <a className={`${styles.linkButton} ${styles.accentOutline}`} href="/contact">
+                    <span className={styles.accentLabel}>Contact Us</span>
+                  </a>
+                </div>
+              </section>
             </div>
-          </section>
+          </div>
 
           <div className={styles.dialogFooter}>
-            <button type="button" className={styles.button} onClick={logout} disabled={Boolean(busy)}>
-              {busy === 'logout' ? 'Logging out…' : 'Log Out'}
+            <button type="button" className={`${styles.button} ${styles.accentOutline}`} onClick={logout} disabled={Boolean(busy)}>
+              <span className={styles.accentLabel}>{busy === 'logout' ? 'Logging out…' : 'Log Out'}</span>
             </button>
           </div>
         </div>

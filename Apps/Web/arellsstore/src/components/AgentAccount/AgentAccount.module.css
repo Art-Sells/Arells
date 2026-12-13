@@ -667,7 +667,41 @@
 .linkButton {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   text-decoration: none;
+}
+
+/* Same accent ring + label as Disconnect / close — beats UA link colors. */
+.accentOutline {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  border: none !important;
+  /* No var() fallback — a fallback freezes the cycling :root accent on pink. */
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
+.accentOutline::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--myinv-accent-color);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.accentLabel {
+  position: relative;
+  z-index: 3;
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
 }
 
 .signInPrompt { margin: 0 0 12px; }
@@ -676,6 +710,76 @@
 .linkButton:hover,
 .close:enabled:hover {
   border-color: var(--account-accent);
+}
+
+/* Settings open + disconnect: short loader shell, then height-down + fade-in. */
+.settingsBody {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.5rem;
+}
+
+.settingsBodyAnimating {
+  overflow: hidden;
+  transition: height 0.45s ease;
+}
+
+.settingsBodyLoader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.settingsBodyLoaderFadeOut {
+  opacity: 0;
+}
+
+.settingsBodyLoaderRing {
+  width: 33px;
+  height: 33px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--account-accent) 20%, transparent);
+  border: 6.5px solid color-mix(in srgb, var(--account-accent) 28%, transparent);
+  border-top-color: var(--account-accent);
+  animation: settingsBodyLoaderSpin 1s linear infinite;
+}
+
+.settingsBodyLoaderFadeOut .settingsBodyLoaderRing {
+  animation: none;
+}
+
+@keyframes settingsBodyLoaderSpin {
+  to { transform: rotate(360deg); }
+}
+
+.settingsBodyFade {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.settingsBodyFadeVisible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settingsBodyAnimating,
+  .settingsBodyLoader,
+  .settingsBodyFade {
+    transition: none;
+  }
+}
+
+/* One section-grid cell so the collapsed notice slot doesn’t add gap: 8px. */
+.connectAccountsWrap {
+  display: block;
+  width: 100%;
 }
 
 /* Same Coming soon expand + fade as the Home connect-investment modal. */

@@ -6,6 +6,8 @@ const { runInNewContext } = require('node:vm');
 
 const filename = require.resolve('./prime-local-portfolio-feed.cjs');
 const source = readFileSync(filename, 'utf8');
+const FEED_MS = 5_000;
+const SYNC_MS = 5 * 60_000;
 
 function run({ missingKey = false, failFirstSync = false, publicationStatuses = [], generationMs = 0 } = {}) {
   const calls = [];
@@ -35,8 +37,8 @@ function run({ missingKey = false, failFirstSync = false, publicationStatuses = 
     '../src/lib/server/publicPortfolioFeed': {
       async generatePublicPortfolioFeed(actualProvider, options) {
         assert.equal(actualProvider, provider);
-        assert.equal(options.intervalMs, 10_000);
-        assert.equal(options.postSpacingMs, 10_000);
+        assert.equal(options.intervalMs, FEED_MS);
+        assert.equal(options.postSpacingMs, FEED_MS);
         assert.equal(options.singleUpdate, true);
         publishStarts.push(now);
         calls.push('publish');
@@ -55,31 +57,32 @@ function run({ missingKey = false, failFirstSync = false, publicationStatuses = 
   return { calls, pauses, publishStarts, fakeProcess };
 }
 
-test('local watch syncs every five minutes and checks the feed every ten seconds', async () => {
+test('local watch syncs every five minutes and checks the feed every five seconds', async () => {
   const { calls, pauses, fakeProcess, publishStarts } = run();
   await flush();
   assert.equal(fakeProcess.env.NODE_ENV, 'development');
   assert.deepEqual(calls, ['sync', 'publish']);
-  for (let tick = 0; tick < 30; tick++) {
-    assert.equal(pauses[tick].ms, 10_000);
+  const ticks = SYNC_MS / FEED_MS;
+  for (let tick = 0; tick < ticks; tick++) {
+    assert.equal(pauses[tick].ms, FEED_MS);
     pauses[tick].resume();
     await flush();
   }
-  assert.deepEqual(publishStarts, Array.from({ length: 31 }, (_, i) => i * 10_000));
+  assert.deepEqual(publishStarts, Array.from({ length: ticks + 1 }, (_, i) => i * FEED_MS));
   assert.deepEqual(calls.slice(-3), ['publish', 'sync', 'publish']);
   assert.equal(calls.filter((call) => call === 'sync').length, 2);
 });
 
-test('local watch keeps the ten-second cadence after publication and generation failure', async () => {
+test('local watch keeps the five-second cadence after publication and generation failure', async () => {
   const { calls, pauses } = run({ publicationStatuses: ['published', 'generation-unavailable', 'no-new-posts', 'daily-cap'] });
   await flush();
   for (let tick = 0; tick < 3; tick++) {
-    assert.equal(pauses[tick].ms, 10_000);
+    assert.equal(pauses[tick].ms, FEED_MS);
     pauses[tick].resume();
     await flush();
   }
   assert.deepEqual(calls, ['sync', 'publish', 'publish', 'publish', 'publish']);
-  assert.equal(pauses[3].ms, 270_000);
+  assert.equal(pauses[3].ms, SYNC_MS - 3 * FEED_MS);
 });
 
 test('a slow run does not overlap another generation', async () => {
@@ -100,5 +103,5 @@ test('local watch can publish from cached data after a sync failure and still sy
   retry.pauses[0].resume();
   await flush();
   assert.deepEqual(retry.calls, ['sync', 'TimeoutError', 'publish', 'publish']);
-  assert.equal(noKey.pauses[0].ms, 300_000);
+  assert.equal(noKey.pauses[0].ms, SYNC_MS);
 });

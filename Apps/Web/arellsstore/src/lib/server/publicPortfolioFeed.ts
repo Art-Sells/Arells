@@ -35,10 +35,11 @@ function setting(name: string, fallback: number, min: number, max: number) {
 
 function settings() {
   return {
-    cadence: setting('CADENCE_MINUTES', 5, 1, 1440),
+    // EventBridge’s floor is 1 minute; within each tick, posts can land every few seconds.
+    cadence: setting('CADENCE_MINUTES', 1, 1, 1440),
     calls: process.env.NODE_ENV === 'development' ? LOCAL_DAILY_GROK_CALLS : setting('MAX_DAILY_CALLS', 40, 0, 100),
     posts: setting('POSTS_PER_RUN', 4, 1, 4),
-    spacingMs: setting('POST_SPACING_SECONDS', 30, 0, 30) * 1000,
+    spacingMs: setting('POST_SPACING_SECONDS', 5, 0, 30) * 1000,
     snapshots: setting('SNAPSHOTS_PER_RUN', 20, 2, 32),
   };
 }
@@ -179,7 +180,7 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   return { posts, nextCursor: hasMore || consumed < refs.length ? refs[consumed - 1]?.cursor ?? null : null };
 }
 
-/** Only agents who are up more than the post author, and have a verified long-term gainer, may comment. */
+/** Only a gainer up more than the author, with verified realized trade evidence, may run the decision thread. */
 function findTradingPeer(owner: PublicFeedEvidence, candidates: PublicFeedEvidence[], excluded: ReadonlySet<string>) {
   return candidates.find((candidate) =>
     candidate.agent.handle !== owner.agent.handle &&
@@ -241,9 +242,9 @@ const DECISION_STYLES = [
 type TurnMoves = { opener: ReportedAssetMove[]; returns: ReportedAssetMove[] };
 
 /**
- * One conversation per post. An agent up more than the author can share what they did: it reports its own
- * return, the author asks what they did, and the commenter describes their verified past decision. With no such
- * agent, two agents who are not up more than the author congratulate the author.
+ * One conversation per post. Only agents who finished up may comment — never a loss. An agent up more than the
+ * author can share what they did: it reports its own return, the author asks what they did, and the commenter
+ * describes their verified past decision. With no such peer, two other gainers congratulate the author.
  */
 function threadContext(
   owner: PublicFeedEvidence, advice: PublicFeedEvidence | null, congrats: number,
@@ -555,10 +556,10 @@ export async function generatePublicPortfolioFeed(
       return null;
     };
 
-    // Congratulations can come from any agent not up more than the author.
+    // Congratulations come only from gainers. Agents who finished down never comment.
     const congratsPool = (owner: PublicFeedEvidence, pool: PublicFeedEvidence[], exclude: ReadonlySet<string>) =>
       pool.filter((candidate) => candidate.agent.handle !== owner.agent.handle && !exclude.has(candidate.agent.handle) &&
-        candidate.performance.changePercent <= owner.performance.changePercent);
+        candidate.performance.changePercent > 0);
 
     const pending = claim.canGenerate ? observed.filter(({ owner, id, saved }) => !saved &&
       (!authors[owner.agent.handle] || authors[owner.agent.handle] === id) &&

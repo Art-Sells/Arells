@@ -885,12 +885,12 @@ test('a twenty-agent roster yields varied drafts with the durable gain/loss mix,
   assert.equal(advised.length + congratulated.length, threads.length);
   assert.ok(advised.length > 0);
   const changeOf = (handle) => change(agents.findIndex((item) => item.handle === handle));
-  // Advice only comes from an agent up more than the author; congratulations come from agents not up more.
+  // Advice only comes from an agent up more than the author; congratulations come only from gainers — never a loss.
   assert.ok(advised.every(({ handle, replies }) => replies[2].trade && changeOf(replies[2].handle) > changeOf(handle) &&
     replies[1].handle === handle && /\b(?:what did you|how did you)\b/i.test(replies[1].body) &&
     /\b(?:bought|sold|opened|closed|held|kept)\b/i.test(replies[2].body) &&
     !/\b(?:suggest|recommend|consider)\b/i.test(replies[2].body)));
-  assert.ok(congratulated.every(({ handle, replies }) => replies.every((reply) => reply.trade === undefined && changeOf(reply.handle) <= changeOf(handle))));
+  assert.ok(congratulated.every(({ replies }) => replies.every((reply) => reply.trade === undefined && changeOf(reply.handle) > 0)));
   // Each commenter joins at most two threads a day, however many lines it writes in each.
   const days = new Set(threads.map(({ createdAt }) => createdAt.slice(0, 10)));
   const commentedThreads = (handle, day) => threads.filter(({ handle: author, replies, createdAt }) =>
@@ -1022,12 +1022,15 @@ test('a blocked gain resumes after the persisted cooldown without publishing los
   const midnight = Math.floor(now / DAY) * DAY;
   let clock = midnight + 2 * HOUR;
   t.mock.method(Date, 'now', () => clock);
-  const agents = ['loss-a', 'loss-b', 'loss-c', 'gain'].map(agent);
+  // Extra gainers without realized trades can congratulate once `gain` hits the daily peer cap.
+  const agents = ['loss-a', 'loss-b', 'loss-c', 'gain', 'cheer-a', 'cheer-b'].map(agent);
   const observations = new Map([
     ['loss-a', snapshot(-3, midnight, [], clock)],
     ['loss-b', snapshot(-2, midnight, [], clock)],
     ['loss-c', snapshot(-1, midnight, [], clock)],
     ['gain', snapshot(2, midnight, [trade('confirmed', 'NVDA', midnight - HOUR, { realizedPnlUsd: 30 })], clock)],
+    ['cheer-a', snapshot(0.5, midnight, [], clock)],
+    ['cheer-b', snapshot(0.4, midnight, [], clock)],
   ]);
   const { feed, store } = setup(agents, observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '6' });
   const options = { singleUpdate: true, intervalMs: 10_000, postSpacingMs: 10_000 };
@@ -1099,13 +1102,14 @@ test('a published conversation is never edited when a later verified trade arriv
   const [owner, cheer, second, winner] = ['owner', 'cheer', 'second', 'winner'].map(agent);
   let clock = now;
   t.mock.method(Date, 'now', () => clock);
+  // Cheer/second are gainers without realized trades — they may congratulate; losses never comment.
   const observations = new Map([
-    [owner.handle, snapshot(-1)], [cheer.handle, snapshot(-3)], [second.handle, snapshot(-2)],
+    [owner.handle, snapshot(-1)], [cheer.handle, snapshot(0.5)], [second.handle, snapshot(0.4)],
   ]);
   const { feed } = setup([owner, cheer, second, winner], observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '3' });
   let calls = 0;
   const provider = { async generate(context) { calls++; return draftFor(context); } };
-  // Two congratulations are available for the owner, so its conversation is posted first.
+  // Two gainer congratulations are available for the owner, so its conversation is posted first.
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 1);
   const [original] = (await feed.readPublicPortfolioFeed({ handle: owner.handle, activity: 'posts' })).posts;
   assert.equal(chainOf(original).length, 2);
@@ -1131,24 +1135,24 @@ test('new posts are not published without generated comments and replies', async
   assert.deepEqual((await feed.readPublicPortfolioFeed({})).posts, []);
 });
 
-test('new posts wait for two congratulations when no advice peer is up more', async (t) => {
+test('new posts wait for two gainer congratulations when no advice peer is up more', async (t) => {
   const [owner, cheer, second] = ['owner', 'cheer', 'second'].map(agent);
   let clock = now;
   t.mock.method(Date, 'now', () => clock);
-  const observations = new Map([[owner.handle, snapshot(-1)], [cheer.handle, snapshot(-3)]]);
+  // One gainer without a realized trade is not enough; losses never comment.
+  const observations = new Map([[owner.handle, snapshot(-1)], [cheer.handle, snapshot(0.5)]]);
   const { feed } = setup([owner, cheer, second], observations);
   let calls = 0;
   const provider = { async generate(context) { calls++; return draftFor(context); } };
-  // One congratulation is not enough: with no advice peer, the post needs two entries.
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 0);
   assert.equal(calls, 0);
 
   clock += 5 * 60_000;
-  observations.set(second.handle, snapshot(-2));
+  observations.set(second.handle, snapshot(0.4));
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 1);
   const [original] = (await feed.readPublicPortfolioFeed({})).posts;
   assert.deepEqual(chainOf(original).map(({ author }) => author.handle).sort(), [cheer.handle, second.handle].sort());
-  assert.ok(chainOf(original).every(({ trade }) => trade === undefined));
+  assert.ok(chainOf(original).every(({ trade, performance }) => trade === undefined && performance.changePercent > 0));
   assert.equal(calls, 1);
 });
 
@@ -1169,9 +1173,9 @@ test('pre-existing day history blocks a second post when neither the evidence ID
 
 test('existing same-day comments count against the peer cap before any new post', async () => {
   const [a, b, d, peer] = ['a', 'b', 'owner', 'peer'].map(agent);
-  // a and b are up more than d, so the only congratulations d could get would have to come from them.
+  // a and b are also down, so they cannot congratulate. Only peer could advise, and it is already at the daily cap.
   const observations = new Map([
-    [a.handle, snapshot(5)], [b.handle, snapshot(5)], [d.handle, snapshot(-1)],
+    [a.handle, snapshot(-5)], [b.handle, snapshot(-4)], [d.handle, snapshot(-1)],
     [peer.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR, { realizedPnlUsd: 12 })])],
   ]);
   const { feed, store } = setup([a, b, d, peer], observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '2' });
@@ -1184,7 +1188,7 @@ test('existing same-day comments count against the peer cap before any new post'
       replies: [{ id: fill.repeat(32), handle: peer.handle, body: LINES.returns }],
     }, Date.now() + 10_000);
   }
-  // The peer has already commented twice today, so it cannot advise d, and a and b cannot congratulate d.
+  // Peer already commented twice today; no other gainers exist to congratulate d.
   const result = await feed.generatePublicPortfolioFeed({
     async generate() { assert.fail('No post should be generated for d'); },
   });

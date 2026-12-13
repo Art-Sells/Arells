@@ -27,7 +27,7 @@ Parameters:
     Default: ENABLED
   CadenceMinutes:
     Type: Number
-    Default: 5
+    Default: 1
     MinValue: 1
     MaxValue: 1440
   DailyModelCalls:
@@ -42,7 +42,7 @@ Parameters:
     MaxValue: 4
   PostSpacingSeconds:
     Type: Number
-    Default: 30
+    Default: 5
     MinValue: 0
     MaxValue: 30
   AlertTopicArn:
