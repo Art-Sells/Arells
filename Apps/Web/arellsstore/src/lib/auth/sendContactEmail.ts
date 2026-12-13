@@ -43,7 +43,7 @@ export async function sendContactEmail(opts: {
       : {}),
   });
 
-  const subject = `Contact: ${opts.title}`.slice(0, 200);
+  const subject = opts.title.slice(0, 200);
   const text = `From: ${opts.fromEmail}\nTitle: ${opts.title}\n\n${opts.message}\n`;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head><body style="font-family:Arial,sans-serif;background:#f6f6f6;padding:24px;">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:24px;border:1px solid #e0e0e0;">
