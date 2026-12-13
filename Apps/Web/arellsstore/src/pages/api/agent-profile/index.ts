@@ -31,11 +31,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const body = req.body as Record<string, unknown>;
     await assertAgentProfileOwner(body.id, session.email);
-    const { name, sharedSymbols, publishingEnabled } = body;
+    const { name, handle, sharedSymbols, publishingEnabled } = body;
     const patch: AgentProfilePatch = {};
     if ('name' in body) {
       if (typeof name !== 'string') return res.status(400).json({ error: 'Invalid profile name.' });
       patch.name = name;
+    }
+    if ('handle' in body) {
+      if (typeof handle !== 'string') return res.status(400).json({ error: 'Invalid username.' });
+      patch.handle = handle;
     }
     if ('publishingEnabled' in body) {
       if (typeof publishingEnabled !== 'boolean') return res.status(400).json({ error: 'Invalid publishing preference.' });

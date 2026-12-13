@@ -34,6 +34,8 @@ export type PublicPortfolioSnapshot = {
   pnlUsd: Record<PortfolioRange, number | null>;
   /** Fund agents report price returns instead of dollars; a fund's dollar scale isn't comparable to a vault's. */
   pnlPercent?: Record<PortfolioRange, number | null>;
+  /** Opening equity used for vault % = pnlUsd / pnlEquity. Lets the header track $ even when a flat % was stored. */
+  pnlEquity?: Partial<Record<PortfolioRange, number | null>>;
   pnlPeriods?: Partial<Record<PortfolioRange, { periodStart: string; periodEnd: string }>>;
   holdings: { symbol: string; tone: string }[];
   /** No holdings source answered, which is different from an empty portfolio. */

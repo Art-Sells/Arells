@@ -1,8 +1,6 @@
 import type { Metadata } from 'next';
 import { iconAssetUrl as u } from '../iconAssetUrl';
 import type { PageSeoFields } from '../pageWebPageJsonLd';
-import { buildAssetMetaDescription } from '../siteMetaDescriptions';
-
 export type VapaAssetConfig = {
   id: string;
   coingeckoId?: string;
@@ -249,7 +247,7 @@ export function getCryptoAssetPageSeo(assetId: CryptoAssetId): PageSeoFields {
   const asset = CRYPTO_ASSET_BY_ID[assetId];
   return {
     title: asset.metaTitle,
-    description: buildAssetMetaDescription(asset.displayName),
+    description: '',
     path: asset.href,
   };
 }
@@ -257,10 +255,8 @@ export function getCryptoAssetPageSeo(assetId: CryptoAssetId): PageSeoFields {
 export function buildCryptoAssetPageMetadata(assetId: CryptoAssetId): Metadata {
   const asset = CRYPTO_ASSET_BY_ID[assetId];
   const favicon = u(asset.faviconPath);
-  const description = buildAssetMetaDescription(asset.displayName);
   return {
     title: asset.metaTitle,
-    description,
     robots: { index: false, follow: true },
     alternates: {
       canonical: asset.href,
@@ -275,14 +271,12 @@ export function buildCryptoAssetPageMetadata(assetId: CryptoAssetId): Metadata {
     },
     openGraph: {
       title: asset.metaTitle,
-      description,
       url: asset.href,
       type: 'website',
       images: [{ url: asset.ogBannerPath }],
     },
     twitter: {
       title: asset.metaTitle,
-      description,
       card: 'summary_large_image',
       images: [{ url: asset.ogBannerPath }],
     },

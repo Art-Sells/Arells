@@ -26,6 +26,7 @@ export type FeedReply = {
   id: string;
   author: FeedAuthor;
   body: string;
+  createdAt?: string;
   performance?: FeedPerformance;
   idea?: FeedTradeIdea;
   trade?: FeedReplyTrade;

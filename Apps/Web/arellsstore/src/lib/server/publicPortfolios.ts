@@ -1,9 +1,70 @@
-import type { PublicPortfolioAgent, PublicPortfolioSnapshot } from '../publicPortfolio';
+import { PORTFOLIO_RANGES, type PublicPortfolioAgent, type PublicPortfolioSnapshot } from '../publicPortfolio';
 import { fetchFundSnapshot } from './publicPortfolios/fundSource';
-import { HOUR, mergeTrades } from './publicPortfolios/normalize';
-import { retiredRoster, roster, type PortfolioSource } from './publicPortfolios/roster';
+import { HOUR, mergeTrades, readPortfolio } from './publicPortfolios/normalize';
+import { retiredRoster, roster, type PortfolioSource, type VaultSource } from './publicPortfolios/roster';
 import { fetchMarketMeta, fetchVaultSnapshot, hyperliquidClient } from './publicPortfolios/source';
 import { acquireSync, finishSync, latestSnapshot, publishSnapshot, savedSnapshotForSlot } from './publicPortfolios/store';
+
+/** Non-zero $ with a missing/flat % and no opening equity cannot drive Lost/Gained. */
+function vaultReturnsInconsistent(snapshot: PublicPortfolioSnapshot) {
+  return PORTFOLIO_RANGES.some((range) => {
+    const dollars = snapshot.pnlUsd[range];
+    if (dollars == null || !Number.isFinite(dollars) || dollars === 0) return false;
+    if (snapshot.pnlEquity?.[range] != null && snapshot.pnlEquity[range]! > 0) return false;
+    const percent = snapshot.pnlPercent?.[range];
+    return percent == null || !Number.isFinite(percent) || percent === 0;
+  });
+}
+
+function alignVaultReturns(
+  snapshot: PublicPortfolioSnapshot,
+  parsed: ReturnType<typeof readPortfolio>,
+): PublicPortfolioSnapshot {
+  const opening = parsed.dailyWindow?.start.equity ?? null;
+  const amount = snapshot.pnlUsd['24hr'] ?? (parsed.dailyWindow
+    ? parsed.dailyWindow.end.pnl - parsed.dailyWindow.start.pnl : null);
+  const dailyPercent = amount != null && Number.isFinite(amount) && opening != null && opening > 0
+    ? (amount / opening) * 100
+    : parsed.pnlPercent['24hr'];
+  const dailyPeriod = parsed.dailyWindow ? {
+    periodStart: new Date(parsed.dailyWindow.start.time).toISOString(),
+    periodEnd: new Date(parsed.dailyWindow.end.time).toISOString(),
+  } : null;
+  return {
+    ...snapshot,
+    pnlUsd: {
+      ...parsed.pnlUsd,
+      '24hr': amount != null && Number.isFinite(amount) ? amount : snapshot.pnlUsd['24hr'],
+    },
+    pnlPercent: {
+      ...parsed.pnlPercent,
+      '24hr': dailyPercent,
+    },
+    pnlEquity: {
+      ...parsed.pnlEquity,
+      '24hr': opening != null && opening > 0 ? opening : null,
+    },
+    performance: dailyPercent != null && Number.isFinite(dailyPercent) && dailyPeriod
+      ? { changePercent: dailyPercent, ...dailyPeriod }
+      : snapshot.performance,
+    pnlPeriods: {
+      ...snapshot.pnlPeriods,
+      ...parsed.pnlPeriods,
+      ...(dailyPeriod && { '24hr': dailyPeriod }),
+    },
+  };
+}
+
+async function repairVaultSnapshot(source: VaultSource, snapshot: PublicPortfolioSnapshot) {
+  if (!vaultReturnsInconsistent(snapshot)) return snapshot;
+  try {
+    const info = hyperliquidClient(Date.now() + 4_500);
+    const portfolio = await info('portfolio', { user: source.address });
+    return alignVaultReturns(snapshot, readPortfolio(portfolio, Date.now()));
+  } catch {
+    return snapshot;
+  }
+}
 
 const profiles = Object.freeze(roster.map(({ profile }) => profile));
 // Retired agents still resolve and refresh after the active roster, so their saved threads link to current numbers.
@@ -35,13 +96,15 @@ export async function readPublicPortfolioSnapshot(
   const source = sources.get(handle.toLowerCase());
   if (!source) return null;
   try {
-    const snapshot = await latestSnapshot(source);
-    if (!snapshot) return null;
-    const age = Date.now() - Date.parse(snapshot.observedAt);
+    const saved = await latestSnapshot(source);
+    if (!saved) return null;
+    const age = Date.now() - Date.parse(saved.observedAt);
     if (!Number.isFinite(age) || age < -60_000 || age > maxAgeMs) return null;
-    return snapshot;
+    // Vault profiles with $ moves but a flat/missing % get opening equity repaired from Hyperliquid.
+    if (source.kind === 'vault') return repairVaultSnapshot(source, saved);
+    return saved;
   } catch {
-    // Public reads never contact a provider, and an unavailable object is not a zero return.
+    // An unavailable object is not a zero return.
     return null;
   }
 }

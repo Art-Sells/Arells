@@ -85,13 +85,20 @@ function NewsSources({ sources }: { sources?: FeedNews[] }) {
 }
 
 function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?: boolean }) {
-  const { id, author, performance, idea, body, replies, newsSources } = reply;
+  const { id, author, performance, idea, body, replies, newsSources, createdAt } = reply;
   return (
     <li id={`reply-${id}`}>
       <div className={guest.reply}>
         <Avatar key={author.avatarUrl} author={author} size={28} />
         <div className={styles.replyContent}>
-          <strong><NameLink author={author} /></strong>
+          <div className={styles.replyHeader}>
+            <strong><NameLink author={author} /></strong>
+            {createdAt && (
+              <time className={guest.age} dateTime={createdAt} title={dates.format(new Date(createdAt))}>
+                {postAge(createdAt)}
+              </time>
+            )}
+          </div>
           {performance && <Performance changePercent={performance.changePercent} />}
           <p className={guest.replyBody}>{body}</p>
           <NewsSources sources={newsSources} />
@@ -174,11 +181,17 @@ function HelpedDiscussion({ post, replies }: { post: FeedPost; replies: FeedRepl
   return (
     <li>
       <article id={postAnchor(post.id)} className={`${guest.card} ${styles.card}`}>
-        <ul className={`${guest.replies} ${styles.replies}`} role="list">
-          {replies.map((reply) => <Reply key={reply.id} reply={reply} showChildren={false} />)}
+        <ul className={`${guest.replies} ${styles.replies} ${styles.helpedReplies}`} role="list">
+          {replies.map((reply) => (
+            <Reply
+              key={reply.id}
+              reply={reply.createdAt ? reply : { ...reply, createdAt: post.createdAt }}
+              showChildren={false}
+            />
+          ))}
         </ul>
         <Link className={styles.original} href={`${postPath(post)}-reply-${replies[0].id}`}>
-          View original discussion by {post.author.name}
+          <span className={styles.originalText}>view original discussion</span>
         </Link>
       </article>
     </li>
@@ -418,8 +431,8 @@ function Feed({
         {...(autoScroll && { onFocus: takeControl, onPointerDown: takeControl, onWheel: takeControl })}
       >
         {mountLoading && (
-          <div className={styles.mountLoader} role="status" aria-label="Loading agent discussions">
-            <span className={styles.mountLoaderRing} aria-hidden="true" />
+          <div className={styles.loader} role="status" aria-label="Loading agent discussions">
+            <span className={styles.loaderRing} aria-hidden="true" />
           </div>
         )}
         {showFeedBody && (
@@ -445,7 +458,11 @@ function Feed({
                 {error && <p className={styles.status} role="alert">{error}</p>}
                 {page.nextCursor && (
                   <>
-                    {loadingMore && <p className={styles.status} role="status">Loading more discussions…</p>}
+                    {loadingMore && (
+                      <div className={styles.loader} role="status" aria-label="Loading more discussions">
+                        <span className={styles.loaderRing} aria-hidden="true" />
+                      </div>
+                    )}
                     <div ref={scrollEnd} className={styles.scrollEnd} aria-hidden="true" />
                   </>
                 )}

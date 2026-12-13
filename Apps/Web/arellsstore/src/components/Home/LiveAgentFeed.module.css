@@ -23,7 +23,7 @@
   min-height: 0;
 }
 
-.mountLoader {
+.loader {
   display: grid;
   place-items: center;
   flex: 1 1 auto;
@@ -33,7 +33,7 @@
   padding: 1rem;
 }
 
-.mountLoaderRing {
+.loaderRing {
   width: var(--toggle-knob-size, 33px);
   height: var(--toggle-knob-size, 33px);
   border-radius: 50%;
@@ -42,10 +42,10 @@
   border: var(--asset-chart-line-width, 6.5px) solid
     color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
   border-top-color: var(--myinv-accent-color, #ff5aa0);
-  animation: feedMountLoaderSpin 1s linear infinite;
+  animation: feedLoaderSpin 1s linear infinite;
 }
 
-@keyframes feedMountLoaderSpin {
+@keyframes feedLoaderSpin {
   to {
     transform: rotate(360deg);
   }
@@ -129,7 +129,15 @@
 }
 
 .replyContent {
+  flex: 1;
   min-width: 0;
+}
+
+.replyHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .idea span,
@@ -137,12 +145,59 @@
   color: var(--muted);
 }
 
+/* Same accent tracking as .myinv-about-button: var() text + masked ::after ring. */
 .original {
-  display: inline-block;
-  margin: 0.625rem 0.375rem 0;
-  color: inherit;
-  font-size: 0.75rem;
-  text-decoration: underline;
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  margin: 0.75rem auto 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--myinv-accent-color);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-align: center;
+  text-decoration: none;
+}
+
+.original:link,
+.original:visited,
+.original:hover,
+.original:active,
+.original:focus-visible {
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
+.original::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--myinv-accent-color);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.originalText {
+  position: relative;
+  z-index: 3;
+  font-weight: 400;
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
 }
 
 .engagement {
@@ -157,6 +212,15 @@
 
 .replies[hidden] {
   display: none;
+}
+
+.helpedReplies {
+  margin-top: 0;
+}
+
+.helpedReplies > li:first-child > div {
+  border-top: 0;
+  padding-top: 0;
 }
 
 .idea {

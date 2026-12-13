@@ -5,24 +5,51 @@
   --account-ink: #232322;
   --account-muted: #54504f;
   --account-line: color-mix(in srgb, var(--account-accent) 32%, transparent);
+  --account-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  --author-color: #000;
+  --portrait-border: 2px solid #000;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  width: min(100% - 24px, 520px);
+  /* Same width shell as my-investments: 700 / 350 over 750, 340 under. */
+  width: min(700px, calc(100% - 20px));
+  min-width: 350px;
   min-height: 100svh;
   margin-inline: auto;
   padding-top: calc(20px + env(safe-area-inset-top, 0px));
+  padding-bottom: var(--account-bottom-inset);
   color: var(--account-ink);
   font-family: Arial, sans-serif;
 }
 
-.navigation {
+/* Sticky left/right buttons only — tagline scrolls away with the page.
+   Must stay a direct child of .profile so sticky isn’t clipped by a short wrapper. */
+.topActions {
+  position: sticky;
+  top: max(0.5rem, env(safe-area-inset-top, 0px));
+  z-index: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  box-sizing: border-box;
   width: 100%;
+  min-height: 44px;
+  margin: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.topActionsFaded {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.topActions > .iconButton,
+.topActions > :global(button) {
+  pointer-events: auto;
+  flex-shrink: 0;
 }
 
 .iconButton {
@@ -44,8 +71,6 @@
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
-
-.navigation > .iconButton { flex-shrink: 0; }
 
 .iconButton::before {
   position: absolute;
@@ -72,7 +97,8 @@
 }
 
 .homeIcon,
-.profileIcon {
+.profileIcon,
+.notificationsIcon {
   width: 22px;
   height: 22px;
   background-color: var(--account-accent);
@@ -82,6 +108,60 @@
 
 .homeIcon { --account-icon: url('/images/icons/home.png'); }
 .profileIcon { --account-icon: url('/images/icons/profile.png'); }
+.notificationsIcon { --account-icon: url('/images/icons/notifications.png'); }
+
+.bottomActions {
+  position: sticky;
+  z-index: 5;
+  bottom: var(--account-bottom-inset);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.bottomSpacer {
+  width: 44px;
+  height: 44px;
+}
+
+.bottomActions .iconButton {
+  pointer-events: auto;
+}
+
+.signInPanel {
+  width: 100%;
+}
+
+.notificationsButton {
+  position: relative;
+  background: #fff;
+  color: var(--account-accent);
+}
+
+.unreadBadge {
+  position: absolute;
+  inset-block-start: -12px;
+  inset-inline-end: -9px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  padding-inline: 5px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background-color: var(--account-accent);
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 
 .settingsFallback {
   color: var(--account-accent);
@@ -93,16 +173,23 @@
   flex-direction: column;
   align-items: center;
   width: 100%;
+  margin-top: -20px;
   text-align: center;
 }
 
 .tagline {
-  flex: 1;
-  margin: 0 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  /* -44px onto the button row, minus the 16px profile flex gap so the slogan isn’t pushed down. */
+  margin: -60px 0 0;
+  padding: 0 52px;
   color: var(--account-muted);
   font-size: 13px;
+  line-height: 44px;
   text-align: center;
   opacity: 0.7;
+  pointer-events: none;
 }
 
 .avatar {
@@ -120,10 +207,30 @@
 .name {
   margin: 0;
   color: var(--account-ink);
-  font-size: 24px;
+  font-size: 18px;
   letter-spacing: -0.5px;
   line-height: 1.15;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 750px) {
+  .profile {
+    width: min(340px, calc(100% - 20px));
+    min-width: 0;
+  }
+
+  .tagline {
+    font-size: 10px;
+  }
+
+  .avatar {
+    width: 78px;
+    height: 78px;
+  }
+
+  .name {
+    font-size: 15px;
+  }
 }
 
 .handle {
@@ -161,6 +268,22 @@
   font-size: 15px;
 }
 
+.badgePanel {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--account-line);
+  border-radius: 10px;
+  background: transparent;
+}
+
+.badgePanel .badges {
+  margin-top: 0;
+}
+
+.badgePanel .note {
+  margin-top: 0;
+}
+
 .amount {
   margin: 12px 0 0;
   padding: 20px 12px;
@@ -175,23 +298,23 @@
   font-size: 15px;
 }
 
-.amountSymbol {
-  margin-right: 1px;
-  font-size: 19px;
-  font-weight: 800;
-  opacity: 0.4;
-  vertical-align: 2.7px;
-}
-
+.amountSymbol,
 .amountValue {
   font-size: 30px;
   font-weight: 700;
   letter-spacing: -2px;
+  opacity: 1;
+}
+
+.amountSymbol {
+  margin-right: calc(0.2em - 1px);
 }
 
 @media (max-width: 750px) {
-  .amountSymbol { font-size: 14px; }
-  .amountValue { font-size: 25px; }
+  .amountSymbol,
+  .amountValue {
+    font-size: 25px;
+  }
 }
 
 .updated {
@@ -239,14 +362,6 @@
   transform: none;
 }
 
-.investments .note {
-  margin-top: 8px;
-}
-
-.more {
-  margin-top: 10px;
-}
-
 .badges {
   display: flex;
   flex-wrap: wrap;
@@ -259,8 +374,8 @@
 
 .badge {
   max-width: 100%;
-  padding: 4px 8px;
-  border-radius: 999px;
+  padding: 7px 12px;
+  border-radius: 5px;
   background: color-mix(in srgb, var(--account-accent) 14%, #fff);
   color: var(--account-accent-text);
   font-size: 11px;
@@ -332,6 +447,50 @@
   padding: 7px 12px;
 }
 
+/* Same accent tracking as .myinv-about-button: var() text + masked ::after ring. */
+.button.more {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  min-height: 0;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+.button.more::after,
+.close::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--myinv-accent-color);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.button.more,
+.moreText {
+  font-weight: 400;
+}
+
+.moreText {
+  position: relative;
+  z-index: 3;
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
 .linkButton {
   display: inline-flex;
   align-items: center;
@@ -354,15 +513,16 @@
 .linkButton:focus-visible,
 .close:focus-visible,
 .range:focus-visible,
-.activityButton:focus-visible,
-.dialog input:focus-visible {
+.activityButton:focus-visible {
   outline: 2px solid var(--account-accent);
   outline-offset: 2px;
 }
 
 .dialog {
   box-sizing: border-box;
-  width: min(100% - 24px, 430px);
+  /* Same width shell as `.profile` / my-investments — media query must follow this block. */
+  width: min(700px, calc(100% - 20px));
+  min-width: 350px;
   max-height: min(90dvh, 700px);
   margin: auto;
   padding: 0 clamp(12px, 4vw, 18px) 14px;
@@ -375,9 +535,45 @@
   text-align: left;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Rendered inside `.topActions`, whose pointer-events: none is inherited. */
+  pointer-events: auto;
 }
 
 .dialog::backdrop { background: rgb(35 25 29 / 30%); }
+
+.dialog[open],
+.dialog[open]::backdrop {
+  animation: settingsDialogFade 0.35s ease both;
+}
+
+.dialog[open][data-closing],
+.dialog[open][data-closing]::backdrop {
+  animation: settingsDialogFadeOut 0.35s ease both;
+}
+
+@keyframes settingsDialogFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes settingsDialogFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (max-width: 750px) {
+  .dialog {
+    width: min(340px, calc(100% - 20px));
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open],
+  .dialog[open]::backdrop {
+    animation: none;
+  }
+}
 
 .dialogHeader {
   position: sticky;
@@ -395,10 +591,16 @@
 .dialogHeader h2 { font-size: 18px; }
 .section h3 { font-size: 15px; }
 
+/* Same accent tracking as .button.more: var() text + masked ::after ring. */
 .close {
+  position: relative;
+  isolation: isolate;
   width: 36px;
   height: 36px;
   padding: 0;
+  border: none;
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
   font-size: 20px;
 }
 
@@ -407,26 +609,6 @@
   gap: 8px;
   padding-block: 12px;
   border-top: 1px solid var(--account-line);
-}
-
-.section > .button,
-.form .button { justify-self: start; }
-
-.form {
-  display: grid;
-  gap: 6px;
-}
-
-.input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 8px;
-  border: 1px solid var(--account-line);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--account-ink);
-  font: inherit;
-  font-size: 16px;
 }
 
 .note,
@@ -439,24 +621,56 @@
 .status { padding: 5px 0 9px; }
 .status[data-error='true'] { color: #a3213d; }
 
+.note[data-error='true'] {
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
+}
+
+.label {
+  color: var(--account-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.usernameField {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-inline: 10px;
+  border: 1px solid var(--account-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--account-muted);
+  /* 16px keeps iOS from zooming the page when the field is focused. */
+  font-size: 16px;
+}
+
+/* Focus recolors the one border instead of adding a ring outside it. */
+.usernameField:focus-within,
+.usernameField[data-invalid='true'] { border-color: var(--account-accent); }
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  color: var(--account-ink);
+  font: inherit;
+}
+
+.input:disabled { color: var(--account-muted); }
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 6px;
-}
-
-.photoLabel {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.photoLabel input {
-  max-width: 100%;
-  color: var(--account-muted);
-  font: inherit;
-  font-size: 13px;
 }
 
 .connections {
@@ -475,25 +689,6 @@
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
-
-.symbols { min-width: 0; border: 0; padding: 0; margin: 0; }
-.symbols legend { padding: 0; }
-.symbolOptions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin-top: 5px;
-}
-
-.checkbox {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  overflow-wrap: anywhere;
-}
-
-.checkbox input { margin: 0; accent-color: var(--account-accent); }
 
 .dialogFooter {
   display: flex;

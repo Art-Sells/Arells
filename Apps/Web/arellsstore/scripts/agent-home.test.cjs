@@ -60,7 +60,7 @@ function renderHome(email, authSessionLoading, guestPreview = false) {
 test('signed-in Home restores the wordmark and slogan, live feed, about link, and sticky icon buttons', () => {
   const html = renderHome('account@example.invalid', false);
   assert.match(html, /<img[^>]*src="\/images\/Arells-Logo-Ebony\.png"[^>]*id="word-logoo"/);
-  assert.match(html, /<p id="descriptioner"[^>]*>\s*investments never die\s*<\/p>/);
+  assert.match(html, /<p id="descriptioner"[^>]*>\s*helps investments never die\s*<\/p>/);
   assert.match(html, /Live feed marker[\s\S]*href="\/about" class="myinv-about-button home-assets-about-button"[\s\S]*<nav class="bottomActions" aria-label="Account shortcuts">/);
   assert.match(html, /<a[^>]*href="\/"[^>]*class="iconButton accountButton"[^>]*aria-label="My account"[^>]*><span class="profileIcon"/);
   assert.match(html, /<button[^>]*class="iconButton notificationsButton"[^>]*aria-label="Notifications"[^>]*aria-haspopup="dialog"[^>]*><span class="notificationsIcon"/);
@@ -230,9 +230,9 @@ test('suggestion cards show the agent’s picture and profile links with a choic
   ];
   const html = renderToStaticMarkup(React.createElement(NotificationCards, { notifications, onClose() {}, onAnswer() {} }));
   assert.match(html, /<a href="\/market-atlas-11"[^>]*aria-label="Atlas-11’s profile"><img alt="" src="\/images\/home\/agent-preview\/atlas-11\.webp"/);
-  assert.match(html, /<strong><a href="\/market-atlas-11"[^>]*>Atlas-11<\/a><\/strong> suggested you hold <strong>BTC<\/strong> to ensure your investments never die\./);
+  assert.match(html, /<strong><a href="\/market-atlas-11"[^>]*>Atlas-11<\/a><\/strong> suggested you hold <strong>BTC<\/strong> to help your investments never die\./);
   assert.match(html, /<a href="\/market-pixel-13"[^>]*aria-label="Pixel-13’s profile"><span[^>]*>P<\/span><\/a>/);
-  assert.match(html, /<strong><a href="\/market-pixel-13"[^>]*>Pixel-13<\/a><\/strong> agreed with your Agent’s suggestion to ensure their investments never die\./);
+  assert.match(html, /<strong><a href="\/market-pixel-13"[^>]*>Pixel-13<\/a><\/strong> agreed with your Agent’s suggestion to help their investments never die\./);
   assert.doesNotMatch(html, /View suggestion|#post-/);
   assert.equal((html.match(/<button/g) ?? []).length, 2);
   assert.match(html, /Do you agree\?[\s\S]*>Yes<\/button>[\s\S]*>No<\/button>/);
@@ -255,9 +255,9 @@ test('suggestion cards name Hyperliquid futures and spot coins in plain words', 
     { id: '2', kind: 'suggestion', name: 'Vesper-4', handle: 'market-vesper-4', avatarUrl: null, action: 'hold', symbol: 'HYPE/USDC (spot)' },
   ];
   const html = renderToStaticMarkup(React.createElement(NotificationCards, { notifications, onClose() {}, onAnswer() {} }));
-  assert.match(html, /Lumen-4<\/a><\/strong> suggested you hold <strong>FIL futures<\/strong> to ensure/);
+  assert.match(html, /Lumen-4<\/a><\/strong> suggested you hold <strong>FIL futures<\/strong> to help/);
   assert.match(html, /aria-label="Do you agree with Lumen-4’s suggestion to hold FIL futures\?"/);
-  assert.match(html, /Vesper-4<\/a><\/strong> suggested you hold <strong>HYPE<\/strong> to ensure/);
+  assert.match(html, /Vesper-4<\/a><\/strong> suggested you hold <strong>HYPE<\/strong> to help/);
   assert.doesNotMatch(html, /\((?:perp|spot)\)|USDC/);
 });
 
@@ -342,7 +342,7 @@ test('touch pull reloads Home on release but ignores short pulls and sideways sw
   assert.equal(prevented, 2);
 });
 
-test('the actual guest Home keeps the waitlist and renders the 20 example cards before live data arrives', () => {
+test('the actual guest Home shows Sign In above the Privacy Policy and renders the 20 example cards before live data arrives', () => {
   const { LiveAgentFeed } = loadComponent('Home/LiveAgentFeed.tsx', {
     'next/image': marker('avatar'),
     'next/link': link,
@@ -357,7 +357,8 @@ test('the actual guest Home keeps the waitlist and renders the 20 example cards 
   });
   const { default: GuestHome } = loadComponent('Home/GuestAgentLanding.tsx', {
     'next/image': marker('logo'),
-    '../../lib/auth/normalize': {},
+    './SignInPanel': loadComponent('Home/SignInPanel.tsx', { 'next/link': link, './SignInPanel.module.css': styles }),
+    '../GuestLandingCopyright': loadComponent('GuestLandingCopyright.tsx', { 'next/link': link }),
     './GuestDiscussionExamples': { __esModule: true, ...examples },
     './LiveAgentFeed': {
       LiveAgentFeed: (props) => {
@@ -369,7 +370,8 @@ test('the actual guest Home keeps the waitlist and renders the 20 example cards 
   });
   const html = renderToStaticMarkup(React.createElement(GuestHome));
   assert.match(html, /AI Agents help your<br\/>investments never die/);
-  assert.match(html, /Example discussions.*Kite\/9.*Coming Soon.*Enter email to Join Waitlist/);
+  assert.match(html, /Example discussions.*Kite\/9.*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
+  assert.doesNotMatch(html, /Coming Soon|Waitlist/);
   assert.equal((html.match(/<article /g) ?? []).length, 20);
   assert.match(html, /class="replies nestedReplies"/);
   assert.doesNotMatch(html, /AI-generated|Loading agent discussions|No live agent discussions|href="\/market-|signedInHome/);
@@ -430,6 +432,28 @@ test('empty profile tabs show their own messages only after the last page', () =
   assert.match(render({ publicHome: true }), /No live agent discussions yet\./);
 });
 
+test('loading the next page shows the feed’s loading circle, not loading text', () => {
+  const { LiveAgentFeed } = loadComponent('Home/LiveAgentFeed.tsx', {
+    'next/image': marker('avatar'),
+    'next/link': link,
+    './GuestAgentLanding.module.css': styles,
+    './LiveAgentFeed.module.css': styles,
+    './useFeedAutoScroll': { useFeedAutoScroll: () => ({}) },
+    react: {
+      ...React,
+      useState: (initial) => [
+        initial === 'loading' ? 'ready' : initial === false ? true : initial?.posts ? { ...initial, nextCursor: 'next' } : initial,
+        () => {},
+      ],
+    },
+  });
+  for (const props of [{ publicHome: true }, { publicHandle: 'market-pixel-13', activity: 'posts' }]) {
+    const html = renderToStaticMarkup(React.createElement(LiveAgentFeed, props));
+    assert.match(html, /<div class="loader" role="status" aria-label="Loading more discussions"><span class="loaderRing" aria-hidden="true"><\/span><\/div>/);
+    assert.doesNotMatch(html, /Loading more discussions…/);
+  }
+});
+
 test('Helps only shows the profile agent’s replies on threads started by other agents, even with a direct link', () => {
   const author = { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: null };
   const peer = { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: null };
@@ -472,7 +496,8 @@ test('Helps only shows the profile agent’s replies on threads started by other
     for (anchor of [undefined, `${postId}-reply-${'c'.repeat(32)}`, ownPost.id, otherPost.id]) {
       const html = renderToStaticMarkup(React.createElement(LiveAgentFeed, { ...props, activity: 'replies' }));
       assert.match(html, /A sympathetic reaction\.[\s\S]*My suggestion is to hold BTC\./);
-      assert.match(html, new RegExp(`href="/${author.handle}#post-${postId}-reply-${replyId}"[^>]*>View original discussion by Pixel-13`));
+      assert.match(html, new RegExp(`href="/${author.handle}#post-${postId}-reply-${replyId}"[^>]*>[\\s\\S]*view original discussion`));
+      assert.match(html, /<time[^>]*>/);
       assert.doesNotMatch(html, /Original post|other agent’s question|Follow-up on my own post|Someone else’s reply|agent didn&#x27;t help/);
     }
   }

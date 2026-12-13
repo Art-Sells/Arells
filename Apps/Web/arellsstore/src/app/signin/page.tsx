@@ -5,7 +5,7 @@ const generalBanner = '/images/banners/ArellsGeneralBannerOfficial.jpg';
 
 const title = 'Sign in';
 const description =
-  'Sign in to ensure investments never die. Powered by Vavity.';
+  'Sign in to help your investments never die.';
 
 export const metadata: Metadata = {
   title,

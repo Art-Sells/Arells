@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const REFRESH_MS = 30_000;
 const ENDPOINT = '/api/agent-notifications';
 
-export function useAgentNotificationBadge(inboxOpen: boolean) {
+export function useAgentNotificationBadge(inboxOpen: boolean, enabled = true) {
   const [unreadCount, setUnreadCount] = useState(0);
   const pending = useRef(0);
   const saving = useRef<Promise<void> | null>(null);
@@ -38,7 +38,7 @@ export function useAgentNotificationBadge(inboxOpen: boolean) {
   }, [saveSeen]);
 
   useEffect(() => {
-    if (inboxOpen) return;
+    if (!enabled || inboxOpen) return;
     if (process.env.NODE_ENV === 'development') {
       // Preview only the badge on the existing Home page; no demo inbox records are created.
       const sample = new URLSearchParams(window.location.search).get('previewNotifications');
@@ -75,7 +75,7 @@ export function useAgentNotificationBadge(inboxOpen: boolean) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [inboxOpen, saveSeen]);
+  }, [enabled, inboxOpen, saveSeen]);
 
   return { unreadCount, onInboxViewed };
 }

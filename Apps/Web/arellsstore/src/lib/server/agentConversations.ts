@@ -85,6 +85,7 @@ async function projectThread(
       id: entry.id,
       author: publicAuthor(profile),
       body: entry.body,
+      createdAt: thread.createdAt,
       ...(entry.performance ? { performance: publicPerformance(entry.performance) } : {}),
       ...(shareIdea ? { idea } : {}),
       replies: [],

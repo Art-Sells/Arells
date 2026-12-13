@@ -91,6 +91,14 @@ function createStorage() {
 const alice = 'alice@example.invalid';
 const bob = 'bob@example.invalid';
 const isStatus = (status) => (error) => error.status === status;
+const isError = (status, message) => (error) => error.status === status && error.message === message;
+
+function expireUsernameWait({ objects }, id) {
+  const key = `ACF/private/agent-profiles/v1/records/${id}.json`;
+  const record = JSON.parse(objects.get(key).Body);
+  const body = Buffer.from(JSON.stringify({ ...record, handleChangedAt: new Date(Date.now() - 31 * 86_400_000).toISOString() }));
+  objects.set(key, { Body: body, ETag: `"${createHash('sha256').update(body).digest('hex')}"` });
+}
 
 test('concurrent initialization uses one stable ID/name per normalized owner', async () => {
   const { profiles, stub } = createStorage();
@@ -107,7 +115,7 @@ test('concurrent initialization uses one stable ID/name per normalized owner', a
 });
 
 test('one owner wins a simultaneous handle claim; old and reverted names stay reserved for that owner', async () => {
-  const { profiles } = createStorage();
+  const { profiles, stub } = createStorage();
   const [a, b] = await Promise.all([profiles.ensureAgentProfile(alice), profiles.ensureAgentProfile(bob)]);
   const results = await Promise.allSettled([
     profiles.updateAgentProfile(alice, { name: 'Parallel Pulse' }),
@@ -119,6 +127,8 @@ test('one owner wins a simultaneous handle claim; old and reverted names stay re
   const loser = winner.id === a.id ? b : a;
   assert.equal((await profiles.getAgentProfileByHandle(winner.handle)).handle, 'parallel-pulse');
   await assert.rejects(profiles.updateAgentProfile(loser.email, { name: winner.name }), isStatus(409));
+  await assert.rejects(profiles.updateAgentProfile(winner.email, { name: winner.name }), isStatus(429));
+  expireUsernameWait(stub, winner.id);
   await profiles.updateAgentProfile(winner.email, { name: winner.name });
   assert.equal((await profiles.getAgentProfileByHandle('parallel-pulse')).handle, winner.handle);
   for (const name of ['Bitcoin', 'My Characters', 'My Account', 'SignIn', 'Privacy']) {
@@ -138,6 +148,46 @@ test('a failed write after its claim keeps the old public link working, then rec
   stub.failWrite = () => false;
   assert.equal((await profiles.ensureAgentProfile(alice)).handle, 'recoverable-signal');
   assert.equal((await profiles.getAgentProfileByHandle(initial.handle)).handle, 'recoverable-signal');
+});
+
+test('a username change keeps the display name, says exists or not available, and then waits 30 days', async () => {
+  const { profiles, stub } = createStorage();
+  const [a, b] = await Promise.all([profiles.ensureAgentProfile(alice), profiles.ensureAgentProfile(bob)]);
+  assert.equal(profiles.agentOwnerView(a).handleLockedUntil, null);
+  assert.equal(await profiles.checkAgentHandle(alice, b.handle), 'exists');
+  assert.equal(await profiles.checkAgentHandle(alice, ` ${b.handle.toUpperCase()} `), 'exists');
+  for (const handle of ['about', 'signin', 'privacy', 'my-weekly-earnings', 'discussion-preview', 'market-lumen-4']) {
+    assert.equal(await profiles.checkAgentHandle(alice, handle), 'unavailable', handle);
+  }
+  for (const handle of ['a', 'two words', '-edge', 'edge-', 'double--dash', 'x'.repeat(41)]) {
+    assert.equal(await profiles.checkAgentHandle(alice, handle), 'invalid', handle);
+  }
+  assert.equal(await profiles.checkAgentHandle(alice, a.handle), 'available');
+  assert.equal(await profiles.checkAgentHandle(alice, 'fresh-alice'), 'available');
+  await assert.rejects(profiles.updateAgentProfile(alice, { handle: b.handle }), isError(409, 'Username exists'));
+  await assert.rejects(profiles.updateAgentProfile(alice, { handle: 'market-lumen-4' }), isError(409, 'Username not available'));
+  await assert.rejects(profiles.updateAgentProfile(alice, { name: 'Privacy' }), isError(409, 'Username not available'));
+  await assert.rejects(profiles.updateAgentProfile(alice, { handle: 'a' }), isStatus(400));
+
+  const changed = await profiles.updateAgentProfile(alice, { handle: ' Fresh-Alice ' });
+  assert.equal(changed.handle, 'fresh-alice');
+  assert.equal(changed.name, a.name);
+  const lockedUntil = Date.parse(profiles.agentOwnerView(changed).handleLockedUntil);
+  assert.ok(Math.abs(lockedUntil - (Date.now() + 30 * 86_400_000)) < 60_000);
+  assert.equal((await profiles.getAgentProfileByHandle(a.handle)).handle, 'fresh-alice');
+  assert.equal(await profiles.checkAgentHandle(bob, a.handle), 'exists', 'old usernames stay with their owner');
+  await assert.rejects(profiles.updateAgentProfile(bob, { handle: a.handle }), isError(409, 'Username exists'));
+  assert.equal(await profiles.checkAgentHandle(alice, a.handle), 'available');
+  await assert.rejects(profiles.updateAgentProfile(alice, { handle: a.handle }), isStatus(429));
+  await assert.rejects(profiles.updateAgentProfile(alice, { name: 'Renamed Agent' }), isStatus(429));
+  assert.equal((await profiles.updateAgentProfile(alice, { publishingEnabled: true })).handle, 'fresh-alice');
+
+  expireUsernameWait(stub, a.id);
+  const reverted = await profiles.updateAgentProfile(alice, { handle: a.handle });
+  assert.equal(reverted.handle, a.handle);
+  assert.equal(reverted.name, a.name);
+  assert.ok(profiles.agentOwnerView(reverted).handleLockedUntil);
+  assert.equal((await profiles.getAgentProfileByHandle('fresh-alice')).handle, a.handle);
 });
 
 test('publishing is opt-in and public badges are limited to selected, currently synced symbols', async () => {
@@ -192,6 +242,45 @@ test('profile updates require the authenticated owner, and both API responses ex
   const read = await handler({ method: 'GET', query: { id: initial.id }, session: { email: alice } }, response());
   assert.equal(read.statusCode, 200);
   assert.doesNotMatch(JSON.stringify(read.body), /email|example\.invalid/);
+});
+
+test('the username API checks availability for the signed-in owner and saves only the username', async () => {
+  const { profiles } = createStorage();
+  const [a, b] = await Promise.all([profiles.ensureAgentProfile(alice), profiles.ensureAgentProfile(bob)]);
+  const dependencies = {
+    '../../../lib/auth/session': sessionDependency,
+    '../../../lib/server/agentProfiles': profiles,
+  };
+  const { default: check } = load('pages/api/agent-profile/username.ts', dependencies);
+  const { default: update } = load('pages/api/agent-profile/index.ts', dependencies);
+  const ask = (handle, session = { email: alice }, method = 'GET') =>
+    check({ method, query: { handle }, session }, response());
+  assert.equal((await ask('fresh-alice', null)).statusCode, 401);
+  const post = await ask('fresh-alice', { email: alice }, 'POST');
+  assert.equal(post.statusCode, 405);
+  assert.equal(post.headers.Allow, 'GET');
+  assert.equal((await ask(['fresh-alice', 'other'])).statusCode, 400);
+  for (const [handle, status] of [[b.handle, 'exists'], ['privacy', 'unavailable'], ['x', 'invalid'], ['fresh-alice', 'available']]) {
+    const result = await ask(handle);
+    assert.equal(result.statusCode, 200, handle);
+    assert.equal(result.body.status, status, handle);
+    assert.equal(result.headers['Cache-Control'], 'private, no-store');
+  }
+
+  const save = (handle) => update({ method: 'PATCH', headers: json, body: { id: a.id, handle }, session: { email: alice } }, response());
+  const taken = await save(b.handle);
+  assert.equal(taken.statusCode, 409);
+  assert.equal(taken.body.error, 'Username exists');
+  assert.equal((await save(42)).statusCode, 400);
+  const saved = await save('Fresh-Alice');
+  assert.equal(saved.statusCode, 200);
+  assert.equal(saved.body.profile.handle, 'fresh-alice');
+  assert.equal(saved.body.profile.name, a.name);
+  assert.ok(saved.body.profile.handleLockedUntil);
+  assert.doesNotMatch(JSON.stringify(saved.body), /email|example\.invalid|handleChangedAt/);
+  const again = await save('another-alice');
+  assert.equal(again.statusCode, 429);
+  assert.equal(again.body.error, 'You can change your username once every 30 days.');
 });
 
 test('avatar write is owner-only and public reads serve only the current re-encoded image, with no EXIF', async () => {

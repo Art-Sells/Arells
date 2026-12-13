@@ -101,6 +101,7 @@ test('completed days use actual near-midnight marks and long ranges use only ade
   assert.equal(normalize.dailyPerformance(parsed.discussionWindow, [], address).performance.changePercent, -8);
   for (const [range, time] of [['1yr', now - 364 * DAY], ['3mnth', now - 90 * DAY]]) {
     assert.equal(parsed.pnlUsd[range], (points.length - 1 - points.indexOf(time)) * 3);
+    assert.equal(parsed.pnlPercent[range], parsed.pnlUsd[range] / 10);
     assert.equal(parsed.pnlPeriods[range].periodStart, new Date(time).toISOString());
   }
 });

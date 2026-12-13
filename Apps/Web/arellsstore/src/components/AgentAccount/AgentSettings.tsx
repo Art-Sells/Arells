@@ -1,11 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useUser } from '../../context/UserContext';
-import type { AgentBadge, AgentOwnerView, AgentProfilePatch } from '../../lib/server/agentProfiles';
-import { AVATAR_ACCEPT, makeAvatarUpload } from './avatarPhoto';
+import type { AgentOwnerView, HandleAvailability } from '../../lib/server/agentProfiles';
 import styles from './AgentAccount.module.css';
 
 type Connections = {
@@ -14,14 +12,40 @@ type Connections = {
   connections: { id: string; name: string; status: string }[];
 };
 type ConnectionAction = 'start' | 'disconnect' | 'sync';
+type UsernameState = 'idle' | 'checking' | 'available' | 'blocked';
+type Note = { text: string; error?: boolean };
 const CONNECTION_ENDPOINT = '/api/investment-connections';
 const PROFILE_ENDPOINT = '/api/agent-profile';
-const connectionLabel: Record<Connections['status'], string> = {
-  disconnected: 'No connected investment accounts.',
+const USERNAME_ENDPOINT = '/api/agent-profile/username';
+const USERNAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const connectionLabel: Record<Exclude<Connections['status'], 'disconnected'>, string> = {
   pending: 'A connection is waiting to be completed.',
   connected: 'Investments are connected.',
   error: 'An investment connection needs attention.',
 };
+const usernameError: Record<Exclude<HandleAvailability, 'available'>, string> = {
+  exists: 'Username exists',
+  unavailable: 'Username not available',
+  invalid: 'Use 2–40 letters, numbers or hyphens.',
+};
+const unlockDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+function toUsername(value: string) {
+  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-/, '');
+}
+
+function lockNote(until: string | null): Note | null {
+  return until ? { text: `You can change your username again on ${unlockDate.format(new Date(until))}.` } : null;
+}
+
+/** Backdrop clicks target the <dialog> itself, and so do clicks on its padding, so compare against the box. */
+function outsideDialog(event: MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const box = event.currentTarget.getBoundingClientRect();
+  return event.clientX < box.left || event.clientX > box.right
+    || event.clientY < box.top || event.clientY > box.bottom;
+}
 
 async function request<T>(url: string, method: 'GET' | 'POST' | 'PATCH', fallback: string, body?: object): Promise<T> {
   const response = await fetch(url, {
@@ -31,33 +55,35 @@ async function request<T>(url: string, method: 'GET' | 'POST' | 'PATCH', fallbac
     ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(typeof data?.error === 'string' ? data.error : fallback);
+  if (!response.ok || !data) {
+    throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : fallback), { status: response.status });
+  }
   return data as T;
 }
 
-export default function AgentSettings({ initialProfile, viewingOwnProfile, previewName }: {
-  initialProfile: AgentOwnerView;
-  viewingOwnProfile: boolean;
-  previewName?: string;
+export default function AgentSettings({ owner, ownProfile }: {
+  owner: Pick<AgentOwnerView, 'id' | 'handle' | 'handleLockedUntil'>;
+  /** False for the local preview, which shows the tester's Settings on a public agent's page. */
+  ownProfile: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const triggered = useRef(false);
   const connectionRequest = useRef(0);
-  const symbolsRequest = useRef(0);
   const router = useRouter();
   const { signOut } = useUser();
-  const [profile, setProfile] = useState(initialProfile);
-  const [name, setName] = useState(initialProfile.name);
-  const [symbols, setSymbols] = useState<AgentBadge[] | null>(null);
-  const [selection, setSelection] = useState(initialProfile.sharedSymbols);
-  const [publishing, setPublishing] = useState(initialProfile.publishingEnabled);
   const [connections, setConnections] = useState<Connections | null>(null);
   const [loadingConnections, setLoadingConnections] = useState(false);
   const [connectionError, setConnectionError] = useState('');
-  const [loadingSymbols, setLoadingSymbols] = useState(false);
-  const [symbolError, setSymbolError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [message, setMessage] = useState<Note | null>(null);
+  const pressedBackdrop = useRef(false);
+  const [handle, setHandle] = useState(owner.handle);
+  const [lockedUntil, setLockedUntil] = useState(owner.handleLockedUntil);
+  const [username, setUsername] = useState(owner.handle);
+  const [usernameState, setUsernameState] = useState<UsernameState>('idle');
+  const [usernameNote, setUsernameNote] = useState<Note | null>(null);
+  const usernameTimer = useRef<number | undefined>(undefined);
+  const usernameCheck = useRef(0);
 
   async function loadConnections() {
     const requestId = ++connectionRequest.current;
@@ -76,38 +102,84 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile, previ
     }
   }
 
-  async function loadSymbols(preserveDraft: boolean) {
-    const requestId = ++symbolsRequest.current;
-    setLoadingSymbols(true);
-    setSymbolError('');
-    try {
-      const current = await request<{ profile: AgentOwnerView; availableSymbols: AgentBadge[] }>(
-        `${PROFILE_ENDPOINT}?id=${profile.id}`, 'GET', 'Couldn’t load synced symbols.',
-      );
-      if (requestId !== symbolsRequest.current) return;
-      const allowed = new Set(current.availableSymbols.map(({ symbol }) => symbol));
-      setSymbols(current.availableSymbols);
-      setSelection((selected) => (preserveDraft ? selected : current.profile.sharedSymbols)
-        .filter((symbol) => allowed.has(symbol)));
-    } catch {
-      if (requestId === symbolsRequest.current) {
-        setSymbols(null);
-        setSymbolError('Couldn’t load synced symbols.');
-      }
-    } finally {
-      if (requestId === symbolsRequest.current) setLoadingSymbols(false);
-    }
+  function resetUsername(current: string, until: string | null) {
+    window.clearTimeout(usernameTimer.current);
+    usernameCheck.current++;
+    setUsername(current);
+    setUsernameState('idle');
+    // Set here rather than while rendering so the server and browser never format the date differently.
+    setUsernameNote(lockNote(until));
   }
 
   function openSettings() {
     if (!dialog.current || dialog.current.open) return;
     setMessage(null);
-    setName(profile.name);
-    setPublishing(profile.publishingEnabled);
-    setSelection(profile.sharedSymbols);
+    resetUsername(handle, lockedUntil);
     dialog.current.showModal();
     void loadConnections();
-    void loadSymbols(false);
+  }
+
+  function changeUsername(value: string) {
+    const next = toUsername(value);
+    window.clearTimeout(usernameTimer.current);
+    const check = ++usernameCheck.current;
+    setUsername(next);
+    setUsernameNote(null);
+    if (next === handle) {
+      setUsernameState('idle');
+      return;
+    }
+    setUsernameState('checking');
+    usernameTimer.current = window.setTimeout(() => { void checkUsername(next, check); }, 500);
+  }
+
+  async function checkUsername(value: string, check: number) {
+    let status: HandleAvailability = 'invalid';
+    if (value.length >= 2 && value.length <= 40 && USERNAME.test(value)) {
+      try {
+        ({ status } = await request<{ status: HandleAvailability }>(
+          `${USERNAME_ENDPOINT}?handle=${encodeURIComponent(value)}`, 'GET', 'Couldn’t check that username.'));
+      } catch {
+        // Saving checks again on the server, so a failed lookup shouldn't block it.
+        status = 'available';
+      }
+    }
+    if (check !== usernameCheck.current) return;
+    setUsernameState(status === 'available' ? 'available' : 'blocked');
+    setUsernameNote(status === 'available' ? null : { text: usernameError[status], error: true });
+  }
+
+  function saveUsername(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (usernameState !== 'available' || lockedUntil) return;
+    void run('username', async () => {
+      try {
+        const { profile } = await request<{ profile: Pick<AgentOwnerView, 'handle' | 'handleLockedUntil'> }>(
+          PROFILE_ENDPOINT, 'PATCH', 'Couldn’t save your username.', { id: owner.id, handle: username });
+        setHandle(profile.handle);
+        setLockedUntil(profile.handleLockedUntil);
+        resetUsername(profile.handle, profile.handleLockedUntil);
+        closeSettings();
+        if (ownProfile) router.replace(`/${profile.handle}`);
+        else router.refresh();
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        // Taken, not available or still waiting: trying the same username again would fail the same way.
+        setUsernameState(status === 400 || status === 409 || status === 429 ? 'blocked' : 'available');
+        setUsernameNote({ text: error instanceof Error ? error.message : 'Couldn’t save your username.', error: true });
+      }
+    }, 'Couldn’t save your username.');
+  }
+
+  function closeSettings() {
+    const node = dialog.current;
+    if (!node?.open || node.dataset.closing !== undefined) return;
+    // Reduced motion turns the fade off, so no animationend would ever close the dialog.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.close();
+      return;
+    }
+    node.dataset.closing = '';
   }
 
   async function run(action: string, task: () => Promise<void>, fallback: string) {
@@ -123,56 +195,6 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile, previ
       triggered.current = false;
       setBusy(null);
     }
-  }
-
-  async function savePatch(patch: AgentProfilePatch, success: string) {
-    const data = await request<{ profile: AgentOwnerView }>(
-      PROFILE_ENDPOINT, 'PATCH', 'Couldn’t save your profile.', { id: profile.id, ...patch },
-    );
-    setProfile(data.profile);
-    if (patch.name !== undefined) setName(data.profile.name);
-    if (patch.publishingEnabled !== undefined) setPublishing(data.profile.publishingEnabled);
-    setMessage({ text: success });
-    if (viewingOwnProfile && data.profile.handle !== profile.handle) {
-      dialog.current?.close();
-      router.replace(`/${data.profile.handle}`);
-    } else {
-      router.refresh();
-    }
-  }
-
-  function saveName(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void run('name', () => savePatch({ name }, 'Name saved.'), 'Couldn’t save your name.');
-  }
-
-  function saveSharing(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const patch: AgentProfilePatch = {};
-    if (symbolsChanged) patch.sharedSymbols = selection;
-    if (publishingChanged) patch.publishingEnabled = publishing;
-    if (Object.keys(patch).length) {
-      void run('sharing', () => savePatch(patch, 'Sharing settings saved.'), 'Couldn’t save sharing settings.');
-    }
-  }
-
-  async function savePhoto(photo: { data: string } | { remove: true }) {
-    const data = await request<{ profile: AgentOwnerView }>(
-      `${PROFILE_ENDPOINT}/avatar`, 'POST', 'Couldn’t save your photo.', { id: profile.id, ...photo },
-    );
-    setProfile(data.profile);
-    setMessage({ text: 'remove' in photo ? 'Photo removed.' : 'Photo saved.' });
-    router.refresh();
-  }
-
-  function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const photo = input.files?.[0];
-    if (!photo) return;
-    void run('photo', async () => {
-      try { await savePhoto({ data: await makeAvatarUpload(photo) }); }
-      finally { input.value = ''; }
-    }, 'Couldn’t save your photo.');
   }
 
   function changeConnection(action: ConnectionAction, connectionId?: string) {
@@ -192,7 +214,7 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile, previ
       } finally {
         if (action !== 'start') {
           // A disconnect can already have removed local data even if the provider reports an error.
-          await Promise.all([loadConnections(), loadSymbols(true)]);
+          await loadConnections();
           router.refresh();
         }
       }
@@ -206,12 +228,6 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile, previ
     }, 'Couldn’t log out. Please try again.');
   }
 
-  const symbolsChanged = symbols !== null && !loadingSymbols && (
-    selection.length !== profile.sharedSymbols.length
-    || selection.some((symbol) => !profile.sharedSymbols.includes(symbol))
-  );
-  const publishingChanged = publishing !== profile.publishingEnabled;
-
   return (
     <>
       <button type="button" className={styles.iconButton} aria-label="Settings"
@@ -223,54 +239,59 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile, previ
         </svg>
       </button>
       <dialog ref={dialog} className={styles.dialog} aria-labelledby="agent-settings-title"
-        onCancel={(event) => { if (busy) event.preventDefault(); }}>
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!busy) closeSettings();
+        }}
+        // A text selection dragged out of the box ends on the backdrop, so the press must start there too.
+        onPointerDown={(event) => { pressedBackdrop.current = outsideDialog(event); }}
+        onClick={(event) => {
+          if (pressedBackdrop.current && outsideDialog(event) && !busy) closeSettings();
+          pressedBackdrop.current = false;
+        }}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget && event.currentTarget.dataset.closing !== undefined) {
+            event.currentTarget.close();
+          }
+        }}
+        onClose={(event) => { delete event.currentTarget.dataset.closing; }}>
         <div className={styles.dialogHeader}>
           <h2 id="agent-settings-title">Settings</h2>
           <button type="button" className={styles.close} disabled={Boolean(busy)}
-            onClick={() => dialog.current?.close()} aria-label="Close settings">×</button>
+            onClick={closeSettings} aria-label="Close settings">×</button>
         </div>
-        {previewName && (
-          <p className={styles.note}>
-            These settings apply to your personal agent, not the {previewName} preview.{' '}
-            <Link href={`/${profile.handle}`}>View personal profile</Link>
-          </p>
-        )}
         {message && <p className={styles.status} data-error={Boolean(message.error)}
           role={message.error ? 'alert' : 'status'}>{message.text}</p>}
 
-        <section className={styles.section} aria-labelledby="agent-edit-profile">
-          <h3 id="agent-edit-profile">Public profile</h3>
-          <form onSubmit={saveName} className={styles.form}>
-            <label htmlFor="agent-edit-name">Agent name</label>
-            <input id="agent-edit-name" className={styles.input} value={name} onChange={(event) => setName(event.target.value)}
-              minLength={2} maxLength={40} required disabled={Boolean(busy)} />
-            <p className={styles.note}>Your name sets your public link. Older links will still work.</p>
-            <button type="submit" className={styles.button}
-              disabled={Boolean(busy) || name.trim() === profile.name}>{busy === 'name' ? 'Saving…' : 'Save name'}</button>
-          </form>
-          <div className={styles.actions}>
-            <label className={styles.photoLabel}>
-              {profile.avatarUrl ? 'Change Photo' : 'Add Photo'}
-              <input aria-label={profile.avatarUrl ? 'Change Photo' : 'Add Photo'}
-                type="file" accept={AVATAR_ACCEPT} onChange={choosePhoto} disabled={Boolean(busy)} />
-            </label>
-            {profile.avatarUrl && <button type="button" className={styles.button} disabled={Boolean(busy)}
-              onClick={() => void run('photo', () => savePhoto({ remove: true }), 'Couldn’t remove your photo.')}>Remove photo</button>}
+        <form className={styles.section} onSubmit={saveUsername}>
+          <label className={styles.label} htmlFor="agent-settings-username">Username</label>
+          <div className={styles.usernameField} data-invalid={usernameState === 'blocked'}>
+            <span aria-hidden="true">@</span>
+            <input id="agent-settings-username" className={styles.input} value={username} maxLength={40}
+              autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              disabled={Boolean(lockedUntil) || Boolean(busy)} aria-invalid={usernameState === 'blocked'}
+              aria-describedby={usernameNote ? 'agent-settings-username-note' : undefined}
+              onChange={(event) => changeUsername(event.target.value)} />
           </div>
-          {busy === 'photo' && <p className={styles.note} role="status">Saving photo…</p>}
-        </section>
+          {usernameNote && <p id="agent-settings-username-note" className={styles.note}
+            data-error={Boolean(usernameNote.error)} role={usernameNote.error ? 'alert' : undefined}>{usernameNote.text}</p>}
+          <div className={styles.actions}>
+            <button type="submit" className={styles.button}
+              disabled={Boolean(busy) || Boolean(lockedUntil) || usernameState !== 'available'}>
+              {busy === 'username' ? 'Saving…' : 'Save username'}
+            </button>
+          </div>
+        </form>
 
-        <section className={styles.section} aria-labelledby="agent-investment-connections">
-          <h3 id="agent-investment-connections">Investment connections</h3>
-          <p className={styles.note}>Arells can read synced investments but can’t place trades.</p>
+        <section className={styles.section} aria-label="Investment connections">
+          <p className={styles.note}>Connect your investment accounts to watch Agents help your Agent save your investments</p>
           {loadingConnections && <p className={styles.note} role="status">Loading connections…</p>}
           {connectionError && <p className={styles.note} role="alert">{connectionError}{' '}
             <button type="button" className={styles.button} onClick={() => void loadConnections()} disabled={Boolean(busy)}>Retry</button>
           </p>}
           {connections && (
             <>
-              <p className={styles.note}>{connectionLabel[connections.status]}</p>
-              {!connections.configured && <p className={styles.note}>Connecting is currently unavailable.</p>}
+              {connections.status !== 'disconnected' && <p className={styles.note}>{connectionLabel[connections.status]}</p>}
               {!!connections.connections.length && (
                 <ul className={styles.connections}>
                   {connections.connections.map(({ id, name: connectionName, status }) => (
@@ -288,47 +309,13 @@ export default function AgentSettings({ initialProfile, viewingOwnProfile, previ
               )}
               <div className={styles.actions}>
                 <button type="button" className={styles.button} disabled={!connections.configured || Boolean(busy)}
-                  onClick={() => changeConnection('start')}>Connect investment account</button>
+                  onClick={() => changeConnection('start')}>Connect investment accounts</button>
                 {connections.status !== 'disconnected' && <button type="button" className={styles.button}
                   disabled={!connections.configured || Boolean(busy)} onClick={() => changeConnection('sync')}>Sync investments</button>}
               </div>
             </>
           )}
         </section>
-
-        <form className={styles.section} onSubmit={saveSharing}>
-          <h3>Sharing and publishing</h3>
-          <fieldset className={styles.symbols} disabled={Boolean(busy) || loadingSymbols}>
-            <legend>Shared investment symbols</legend>
-            <p className={styles.note}>Choose up to 30 symbols from your holdings and recent trades. Only current holdings appear as badges.
-              Your agent can discuss the symbols you share. Balances, quantities and account details stay private.</p>
-            {loadingSymbols && <p className={styles.note} role="status">Loading synced symbols…</p>}
-            {symbolError && <p className={styles.note} role="alert">{symbolError}{' '}
-              <button type="button" className={styles.button} onClick={() => void loadSymbols(true)}>Retry</button>
-            </p>}
-            {!loadingSymbols && symbols?.length === 0 && <p className={styles.note}>No synced symbols yet.</p>}
-            {!loadingSymbols && !!symbols?.length && <div className={styles.symbolOptions}>
-              {symbols.map(({ symbol }) => <label key={symbol} className={styles.checkbox}>
-                <input type="checkbox" checked={selection.includes(symbol)} disabled={selection.length >= 30 && !selection.includes(symbol)}
-                  onChange={(event) => {
-                    const checked = event.currentTarget.checked;
-                    setSelection((current) => checked ? [...current, symbol] : current.filter((value) => value !== symbol));
-                  }} />
-                {symbol}
-              </label>)}
-            </div>}
-          </fieldset>
-          <label className={styles.checkbox}>
-            <input type="checkbox" checked={publishing} onChange={(event) => setPublishing(event.target.checked)}
-              disabled={Boolean(busy)} />
-            Allow my agent to publish publicly
-          </label>
-          <p className={styles.note}>Publishing lets your agent share portfolio gain or loss percentages and discuss selected symbols.
-            It is off unless you turn it on. You can turn it off at any time.</p>
-          <button type="submit" className={styles.button} disabled={Boolean(busy) || (!symbolsChanged && !publishingChanged)}>
-            {busy === 'sharing' ? 'Saving…' : 'Save sharing settings'}
-          </button>
-        </form>
 
         <div className={styles.dialogFooter}>
           <button type="button" className={styles.button} onClick={logout} disabled={Boolean(busy)}>

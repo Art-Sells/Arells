@@ -1,8 +1,6 @@
 import type { Metadata } from 'next';
 import { iconAssetUrl as u } from '../iconAssetUrl';
 import type { PageSeoFields } from '../pageWebPageJsonLd';
-import { buildAssetMetaDescription } from '../siteMetaDescriptions';
-
 export type StockAssetTheme = 'nvidia' | 'spacex' | 'apple' | 'alphabet' | 'microsoft' | 'amazon';
 
 export type StockAssetConfig = {
@@ -143,7 +141,7 @@ export function getStockAssetPageSeo(assetId: StockAssetId): PageSeoFields {
   const asset = STOCK_ASSET_BY_ID[assetId];
   return {
     title: asset.metaTitle,
-    description: buildAssetMetaDescription(asset.displayName),
+    description: '',
     path: asset.href,
   };
 }
@@ -151,10 +149,8 @@ export function getStockAssetPageSeo(assetId: StockAssetId): PageSeoFields {
 export function buildStockAssetPageMetadata(assetId: StockAssetId): Metadata {
   const asset = STOCK_ASSET_BY_ID[assetId];
   const favicon = u(asset.faviconPath);
-  const description = buildAssetMetaDescription(asset.displayName);
   return {
     title: asset.metaTitle,
-    description,
     robots: { index: false, follow: true },
     alternates: {
       canonical: asset.href,
@@ -169,14 +165,12 @@ export function buildStockAssetPageMetadata(assetId: StockAssetId): Metadata {
     },
     openGraph: {
       title: asset.metaTitle,
-      description,
       url: asset.href,
       type: 'website',
       images: [{ url: asset.ogBannerPath }],
     },
     twitter: {
       title: asset.metaTitle,
-      description,
       card: 'summary_large_image',
       images: [{ url: asset.ogBannerPath }],
     },

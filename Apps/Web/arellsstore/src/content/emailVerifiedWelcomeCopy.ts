@@ -4,7 +4,7 @@
  */
 export const emailVerifiedWelcomeCopy = {
   headline: 'Welcome',
-  message: 'You are now part of a mission to ensure your investments never die.',
+  message: 'You are now part of a mission to help your investments never die.',
   ctaLine: 'view Agents to continue',
   ctaLabel: 'view agents',
 } as const;

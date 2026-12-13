@@ -134,8 +134,8 @@ export function NotificationCards({ notifications, disabled, onClose, onAnswer }
             <p>
               <strong><NameLink author={item} onClick={onClose} /></strong>
               {item.kind === 'suggestion'
-                ? <> suggested you {item.action} <strong>{displaySymbol(item.symbol)}</strong> to ensure your investments never die.</>
-                : <> agreed with your Agent’s suggestion to ensure their investments never die.</>}
+                ? <> suggested you {item.action} <strong>{displaySymbol(item.symbol)}</strong> to help your investments never die.</>
+                : <> agreed with your Agent’s suggestion to help their investments never die.</>}
             </p>
             {item.kind === 'suggestion' && (
               <div className={styles.notificationQuestion}>
@@ -352,7 +352,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       <div className={`home-slogan-layer${slideIn ? ' page-slide-down' : ''}`}>
         <div id="descriptioner-wrapper">
           <p id="descriptioner" className="home-slogan-text" style={{ letterSpacing: '0px', marginLeft: '0px' }}>
-            investments never die
+            helps investments never die
           </p>
         </div>
       </div>

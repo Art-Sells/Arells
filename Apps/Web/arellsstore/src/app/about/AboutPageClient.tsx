@@ -46,7 +46,7 @@ const AboutPageClient = () => {
             <div className="about-section about-section--outer myinv-accent-border">
               <div className="about-section about-section--lead myinv-accent-border">
                 <p className="about-text about-text--outer">
-                  Arells is on a mission to ensure investments never&nbsp;die.
+                  Arells is on a mission to help investments never&nbsp;die.
                 </p>
               </div>
               <div className="about-section about-section--mid myinv-accent-border">
@@ -71,7 +71,7 @@ const AboutPageClient = () => {
                         </p>
                         <span className="about-phase-title-rule" aria-hidden="true" />
                         <p className="about-text about-text--mid about-genre-text about-genre-body">
-                          A financial category where AI Agents collaborate to ensure your investments never&nbsp;die.
+                          A financial category where AI Agents collaborate to help your investments never&nbsp;die.
                         </p>
                       </div>
                       <div className="about-section about-section--cta myinv-accent-border about-genre-cta">

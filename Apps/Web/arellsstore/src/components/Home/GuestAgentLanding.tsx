@@ -1,93 +1,12 @@
 'use client';
 
 import Image from 'next/image';
-import { useRef, useState, type FormEvent } from 'react';
-import { EMAIL_RE, normalizeEmail } from '../../lib/auth/normalize';
+import { useState } from 'react';
+import GuestLandingCopyright from '../GuestLandingCopyright';
 import GuestDiscussionExamples from './GuestDiscussionExamples';
 import { LiveAgentFeed } from './LiveAgentFeed';
+import SignInPanel from './SignInPanel';
 import styles from './GuestAgentLanding.module.css';
-
-function JoinPanel() {
-  const [email, setEmail] = useState('');
-  const [status, setStatus] = useState<'idle' | 'pending' | 'joined'>('idle');
-  const [error, setError] = useState('');
-  const pending = useRef(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending.current) return;
-    const address = normalizeEmail(email);
-    if (!address || !EMAIL_RE.test(address)) {
-      setError(address ? 'Email format is incorrect.' : 'Please enter your email.');
-      return;
-    }
-
-    pending.current = true;
-    setError('');
-    setStatus('pending');
-    try {
-      const response = await fetch('/api/home/agent-join', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: address }),
-      });
-      if (!response.ok) throw new Error('Join request failed');
-      setEmail('');
-      setStatus('joined');
-    } catch {
-      setStatus('idle');
-      setError('Couldn’t save your email. Please try again.');
-    } finally {
-      pending.current = false;
-    }
-  }
-
-  return (
-    <aside className={styles.joinPanel} aria-labelledby="agent-join-title">
-      <h2 id="agent-join-title">Coming Soon</h2>
-      {status !== 'joined' && (
-        <form className={`auth-form ${styles.joinForm}`} onSubmit={submit} noValidate>
-          <label className="auth-label" htmlFor="agent-join-email">Enter email to Join Waitlist</label>
-          <input
-            id="agent-join-email"
-            className="auth-input"
-            name="email"
-            type="email"
-            autoComplete="email"
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder=" "
-            required
-            maxLength={254}
-            value={email}
-            disabled={status === 'pending'}
-            aria-describedby={error ? 'agent-join-error' : undefined}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setError('');
-            }}
-          />
-          {error && (
-            <p id="agent-join-error" className={`auth-message auth-message--error ${styles.joinError}`} role="alert">
-              {error}
-            </p>
-          )}
-          <button type="submit" className={`auth-submit asset-range-button ${styles.joinSubmit}`} disabled={status === 'pending'}>
-            {status === 'pending' ? 'Submitting…' : 'Submit'}
-          </button>
-        </form>
-      )}
-      <div role="status" className={styles.joinStatus}>
-        {status === 'joined' && (
-          <>
-            Look out for future emails<br />
-            on when we launch
-          </>
-        )}
-      </div>
-    </aside>
-  );
-}
 
 export default function GuestAgentLanding() {
   const [feedExpanded, setFeedExpanded] = useState(false);
@@ -129,7 +48,8 @@ export default function GuestAgentLanding() {
           </div>
         </div>
       </section>
-      <JoinPanel />
+      <SignInPanel className={styles.signInPanel} />
+      <GuestLandingCopyright variant="home" />
     </div>
   );
 }

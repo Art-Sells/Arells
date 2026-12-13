@@ -4,26 +4,17 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
-- Switch Grok to Seedance/Seedream API (test)
-- Start work on new Homepage/my-investments/Asset
+- settings connect section 
 
-1. Remove:
-All blood and investment sections/delete all the code related to them in my-investments and the asset pages.
+"Connected Accounts: Robin Hood <- button same color as Robinhood that takes them to that
+"Connect More Investment Accounts <- button changes... showing...
 
-2. Build:
-- - Home Page (title/slogan)
-- - - Asset Name
-- - - - Humans (list of profiles)
-- - - - (slider/my-profile(from my-investments)
-- - My-Investments -> ((username)'s-{asset-name}-Profile ((username)'s {Asset-Name} Profile)
-- - - - (Image (<my character page no "click to add profile/etc"), if not them)
-- - - - - (username's) {asset name} Story (Link to their asset Page)
-- - My-Character
-- - - photo addition ability not clickable it not them...
-- - username's Asset Page 
-- - - (Image (<my character page no "click to add profile/etc"), if not them)
+If all are connected, show "Disconnect Accounts" that pops up "Are you sure modal?" Yes blab lbal No....  
 
-- If Emmy, Actors/Actress-Licenses and Writers(reality-integrated storytelling genre): AI/SI stories affect the real world....
+- share pages publicly with without profile names and change names etc.... should update
+- connect account modal always pops up in all the pages when signed in if investment accounts not connected
+
+- change mission slogan in LinkedIn/crunchbase/search/emails
 
 ### Daily:
 - Verify dmarc email aggregates daily/weekly
@@ -38,13 +29,6 @@ All blood and investment sections/delete all the code related to them in my-inve
 - *brink1111111@outlook.com and j6767677@outlook.com test emails*
 
 #### If sharing (organic) happens:
-- Start process of building the APP (test for Android + IOS))... After Episode 4 (App Link On top of Website [Sticky])
-- Prepare to change banners for other assets
-- Purchase MDR for: Binaural Frequency Meditation (and others) - Positive Relaxing Dreamy Peaceful Ambient 
-- Purchase MDR for: Cinematic Ambient Piano - amadasounds
-- Add Worst Case Scenarios (in notes)
-- - Update WAU (for Advertisers Value (Finance Value, benefit from first mover advantage since our users will know, recognize your brand first [USA users {figure out how to read IP addresses}])) "Advertising is (also) Investing into their brand awareness for brand recognition into future infrastructure to use our infrastructure to sell their products on the platform.
-- - Add User location/etc
 
 ---------------------
 
@@ -58,9 +42,8 @@ All blood and investment sections/delete all the code related to them in my-inve
 
 ## 2-3 months after launch (if compounding begins)
 - - Set Crisis Plan for Arells (start process of transitioning away from AWS and self-host route53/emails/s3-json/domain-names/dns/etc-servers (Solar Powered-Off-Grid-Decentralized) (create duplicate (minimal)website on AWS (with all the configurations to test transition)))
-- - Call CoingeckoAPI (research how it calls it, maybe to update the VAPA info?) every 5 seconds, not on page mount...
+- - 
 - Continue resolving Metrics Page UI
-- Prepare for WACA transition (LTP folder)
 
 ## 3 months and beyond (adjust below if needed based on traction):
 - 50-100 users, check retention/WAU
@@ -73,20 +56,12 @@ All blood and investment sections/delete all the code related to them in my-inve
 ### 4 months and beyond
 
 - Fix
-- - Eth card under 400 px (or so, margin bottom changes?)
-- - Sometimes when i click the toggle, and i hover out and then release the hold (on desktop), the clicker sometimes thinks I still havenn't releaded the hold so when i hover over the toggle it still thinks I'm clicked... its not only after i click agian does the toggle clicker release
-- - long marketcap numbers
-- - summary section (double check this issue on web/mobile before implementing, might have been resolved?) my-investments+asset pages date-buttons/toggle always triggers resizing of purchased/current value sections regardless of the size of the numbers , while the date-buttons/toggle in asset pages don’t… investigate....
-- - favicons on mobile (TTL?) remove all fall back icons?
-- - Research to see if can delete ArellsImages from s3
-- (Sort)MarketCap/etc sorting (default by Marketcap always)
-- Start process of building Featured/Sponsored section (with metrics, CTR, etc)... do not launch until at least 200k MAU
 
 ### iOS & Android App (after 1-2 years?)
 - iOS App (night/dark mode automatic (website) setting that reads your settings)
-- - Tagline: If investments never lost value
-- - Desc: This is how your investments would look If investments never lost value.
-- - submission: An accounting ledger that shows how investments would look If investments never lost value. 
+- - Tagline: Helps investments never die.
+- - Desc: 
+- - submission: An AI Agentic social platform that helps investments never die.
 
 ### Phase Two
 Remove all Phase one (metadate/etc/github info)

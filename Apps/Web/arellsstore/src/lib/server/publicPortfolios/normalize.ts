@@ -97,7 +97,16 @@ export function readPortfolio(raw: unknown, now: number) {
     if (!whole || Math.abs(whole.end.time - end.time) > 60_000) return null;
     // Hyperliquid's cumulative, flow-adjusted PnL curve, not total account-value difference.
     const value = whole.end.pnl - whole.start.pnl;
-    return Number.isFinite(value) ? { value, period: periodOf(whole) } : null;
+    if (!Number.isFinite(value)) return null;
+    // Longer ranges lack a reconciled ledger, so profile % is PnL over opening equity.
+    const equity = whole.start.equity > 0 && Number.isFinite(whole.start.equity) ? whole.start.equity : null;
+    const percent = equity != null ? (value / equity) * 100 : null;
+    return {
+      value,
+      percent: percent != null && Number.isFinite(percent) ? percent : null,
+      equity,
+      period: periodOf(whole),
+    };
   }
   const weekly = longer('week', 7 * DAY, 4 * HOUR, 10 * HOUR);
   const monthly = longer('month', 30 * DAY, DAY, 2 * DAY);
@@ -116,6 +125,20 @@ export function readPortfolio(raw: unknown, now: number) {
       '3mnth': quarterly?.value ?? null,
       '1yr': annual?.value ?? null,
     } satisfies PublicPortfolioSnapshot['pnlUsd'],
+    pnlPercent: {
+      '24hr': null,
+      '1wk': weekly?.percent ?? null,
+      '1mnth': monthly?.percent ?? null,
+      '3mnth': quarterly?.percent ?? null,
+      '1yr': annual?.percent ?? null,
+    } satisfies NonNullable<PublicPortfolioSnapshot['pnlPercent']>,
+    pnlEquity: {
+      '24hr': null,
+      '1wk': weekly?.equity ?? null,
+      '1mnth': monthly?.equity ?? null,
+      '3mnth': quarterly?.equity ?? null,
+      '1yr': annual?.equity ?? null,
+    } satisfies NonNullable<PublicPortfolioSnapshot['pnlEquity']>,
     pnlPeriods: {
       ...(weekly && { '1wk': weekly.period }),
       ...(monthly && { '1mnth': monthly.period }),

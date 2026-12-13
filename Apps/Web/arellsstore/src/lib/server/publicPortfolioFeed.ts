@@ -111,7 +111,9 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
     }
     const newsSources = publicNewsSources(entry.newsSources);
     const reply: FeedReply = {
-      id: entry.id, author: author(speaker), body, replies: [],
+      id: entry.id, author: author(speaker), body,
+      createdAt: entry.createdAt ?? thread.createdAt,
+      replies: [],
       ...(!badged.has(speaker.handle) && entry.performance ? { performance: copyPublicPerformance(entry.performance) } : {}),
       ...(trade ? { trade } : {}),
       ...(newsSources.length > 0 && { newsSources }),

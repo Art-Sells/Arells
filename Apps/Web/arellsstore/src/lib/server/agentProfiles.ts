@@ -12,15 +12,21 @@ export interface AgentProfile {
   avatarUrl: string | null;
   sharedSymbols: string[];
   publishingEnabled: boolean;
+  handleChangedAt: string | null;
 }
 
 export type AgentBadge = { symbol: string; tone: 'crypto' | 'stock' | 'fund' | 'other' };
-export type AgentProfilePatch = Partial<Pick<AgentProfile, 'name' | 'sharedSymbols' | 'publishingEnabled'>>;
-export type AgentOwnerView = Pick<AgentProfile, 'id' | 'handle' | 'name' | 'avatarUrl' | 'sharedSymbols' | 'publishingEnabled'>;
-type ProfileChanges = AgentProfilePatch & { avatarVersion?: string | null };
-type StoredProfile = Omit<AgentProfile, 'avatarUrl'> & {
+export type AgentProfilePatch = Partial<Pick<AgentProfile, 'name' | 'handle' | 'sharedSymbols' | 'publishingEnabled'>>;
+export type AgentOwnerView = Pick<AgentProfile, 'id' | 'handle' | 'name' | 'avatarUrl' | 'sharedSymbols' | 'publishingEnabled'> & {
+  /** When the 30-day wait after a username change ends; null when the username can change now. */
+  handleLockedUntil: string | null;
+};
+export type HandleAvailability = 'available' | 'exists' | 'unavailable' | 'invalid';
+type ProfileChanges = AgentProfilePatch & { avatarVersion?: string | null; handleChangedAt?: string };
+type StoredProfile = Omit<AgentProfile, 'avatarUrl' | 'handleChangedAt'> & {
   avatarVersion: string | null;
   aliases: string[];
+  handleChangedAt?: string;
   pending?: { name: string; handle: string; changes: ProfileChanges };
 };
 type Versioned<T> = { value: T; etag: string };
@@ -34,10 +40,16 @@ const HANDLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SYMBOL = /^[A-Z0-9][A-Z0-9 ._:/^&+=-]{0,63}$/;
 const MAX_ATTEMPTS = 12;
 const MAX_SHARED_SYMBOLS = 30;
+const HANDLE_CHANGE_INTERVAL_MS = 30 * 86_400_000;
+const INVALID_HANDLE = 'Use 2–40 letters, numbers or hyphens.';
+const HANDLE_EXISTS = 'Username exists';
+const HANDLE_UNAVAILABLE = 'Username not available';
+// Top-level pages and redirects win over /[agentName], so a matching handle could never be reached.
 const RESERVED_HANDLES = new Set([
-  '404', '500', 'about', 'analytics-internal', 'api', 'arells', 'auth', 'dashboard', 'earn-money-weekly',
-  'favicon', 'forgot-password', 'home', 'images', 'index', 'login', 'logout', 'metrics',
-  'my-account', 'my-character', 'my-characters', 'my-investments', 'my-portfolio', 'privacy',
+  '404', '500', 'about', 'analytics-internal', 'api', 'arells', 'auth', 'dashboard', 'discussion-preview',
+  'earn-money-weekly', 'favicon', 'forgot-password', 'home', 'images', 'index', 'login', 'logout', 'metrics',
+  'my-account', 'my-character', 'my-characters', 'my-financial-benefits', 'my-investments', 'my-portfolio',
+  'my-portfolio-preview', 'my-weekly-earnings', 'privacy',
   'reset-password', 'robots', 'settings', 'signin', 'signup', 'sitemap', 'thebitcoinalienrace',
   'vavity', 'verify', 'bitcoin', 'bitcoin-cash', 'ethereum', 'bnb', 'solana', 'tron', 'cardano',
   'stellar', 'chainlink', 'dogecoin', 'xrp', 'amazon', 'alphabet', 'apple', 'microsoft', 'nvidia',
@@ -106,12 +118,36 @@ function avatarUrl(id: string, version: string | null): string | null {
 }
 
 function materialize(profile: StoredProfile): AgentProfile {
-  const { id, email, handle, name, sharedSymbols, publishingEnabled, avatarVersion } = profile;
-  return { id, email, handle, name, avatarUrl: avatarUrl(id, avatarVersion), sharedSymbols, publishingEnabled };
+  const { id, email, handle, name, sharedSymbols, publishingEnabled, avatarVersion, handleChangedAt } = profile;
+  return {
+    id, email, handle, name, avatarUrl: avatarUrl(id, avatarVersion), sharedSymbols, publishingEnabled,
+    handleChangedAt: handleChangedAt ?? null,
+  };
 }
 
-export function agentOwnerView({ id, handle, name, avatarUrl, sharedSymbols, publishingEnabled }: AgentProfile): AgentOwnerView {
-  return { id, handle, name, avatarUrl, sharedSymbols, publishingEnabled };
+function handleLockedUntil(changedAt: string | null | undefined): string | null {
+  const unlocks = changedAt ? Date.parse(changedAt) + HANDLE_CHANGE_INTERVAL_MS : NaN;
+  return unlocks > Date.now() ? new Date(unlocks).toISOString() : null;
+}
+
+export function agentOwnerView({
+  id, handle, name, avatarUrl, sharedSymbols, publishingEnabled, handleChangedAt,
+}: AgentProfile): AgentOwnerView {
+  return { id, handle, name, avatarUrl, sharedSymbols, publishingEnabled, handleLockedUntil: handleLockedUntil(handleChangedAt) };
+}
+
+/** Public agents live at market-…, so those links can't belong to a member. */
+function handleProblem(handle: string): Exclude<HandleAvailability, 'available' | 'exists'> | null {
+  if (handle.length < 2 || handle.length > 40 || !HANDLE.test(handle)) return 'invalid';
+  return RESERVED_HANDLES.has(handle) || handle.startsWith('market-') ? 'unavailable' : null;
+}
+
+function parseHandle(input: string): string {
+  const handle = input.trim().toLowerCase();
+  const problem = handleProblem(handle);
+  if (problem === 'invalid') throw new AgentProfileError(400, INVALID_HANDLE);
+  if (problem === 'unavailable') throw new AgentProfileError(409, HANDLE_UNAVAILABLE);
+  return handle;
 }
 
 function parseName(input: string): { name: string; handle: string } {
@@ -122,9 +158,7 @@ function parseName(input: string): { name: string; handle: string } {
   const handle = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (handle.length < 2) throw new AgentProfileError(400, 'Include at least two characters that work in a profile link.');
-  if (RESERVED_HANDLES.has(handle) || handle.startsWith('market-')) {
-    throw new AgentProfileError(409, 'That profile link is reserved.');
-  }
+  if (handleProblem(handle) === 'unavailable') throw new AgentProfileError(409, HANDLE_UNAVAILABLE);
   return { name, handle };
 }
 
@@ -290,28 +324,33 @@ export async function getPublicAgentBadges(profile: AgentProfile): Promise<Agent
 }
 
 async function changeAgentProfile(
-  email: string, changes: ProfileChanges,
+  email: string, { name: rawName, handle: rawHandle, ...changes }: ProfileChanges,
 ): Promise<{ profile: AgentProfile; previousAvatar: string | null }> {
-  const name = changes.name === undefined ? undefined : parseName(changes.name);
+  const named = rawName === undefined ? undefined : parseName(rawName);
+  const handle = rawHandle === undefined ? named?.handle : parseHandle(rawHandle);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const current = await getReadyOwnerRecord(email);
     const key = recordKey(current.value.id);
-    if (name && name.handle !== current.value.handle) {
-      const pending = { ...name, changes };
+    const name = named?.name ?? current.value.name;
+    if (handle && handle !== current.value.handle) {
+      if (handleLockedUntil(current.value.handleChangedAt)) {
+        throw new AgentProfileError(429, 'You can change your username once every 30 days.');
+      }
+      const pending = { name, handle, changes: { ...changes, handleChangedAt: new Date().toISOString() } };
       if (!(await writeJson(key, { ...current.value, pending }, current.etag))) continue;
       // Re-read the version written above. Another owner request may already have completed it.
       for (let finish = 0; finish < MAX_ATTEMPTS; finish++) {
         const saved = await readJson<StoredProfile>(key);
-        if (saved?.value.pending?.handle === name.handle) {
+        if (saved?.value.pending?.handle === handle) {
           if (await finishPending(saved)) continue;
-        } else if (saved && (saved.value.handle === name.handle || saved.value.aliases.includes(name.handle))) {
+        } else if (saved && (saved.value.handle === handle || saved.value.aliases.includes(handle))) {
           return { profile: materialize(saved.value), previousAvatar: current.value.avatarVersion };
         }
-        throw new AgentProfileError(409, 'That profile link is already in use.');
+        throw new AgentProfileError(409, HANDLE_EXISTS);
       }
       break;
     }
-    const next = { ...current.value, ...changes, ...(name ? { name: name.name } : {}) };
+    const next = { ...current.value, ...changes, name };
     if (await writeJson(key, next, current.etag)) {
       return { profile: materialize(next), previousAvatar: current.value.avatarVersion };
     }
@@ -319,10 +358,23 @@ async function changeAgentProfile(
   throw new AgentProfileError(503, 'Your profile changed while saving. Please try again.');
 }
 
+/** Old usernames keep pointing at their owner, so only that owner sees them as available. */
+export async function checkAgentHandle(email: string, input: string): Promise<HandleAvailability> {
+  const handle = input.trim().toLowerCase();
+  const problem = handleProblem(handle);
+  if (problem) return problem;
+  const [owner, claim] = await Promise.all([
+    readJson<OwnerPointer>(ownerKey(email.trim().toLowerCase())),
+    readJson<OwnerPointer>(handleKey(handle)),
+  ]);
+  return !claim || claim.value.id === owner?.value.id ? 'available' : 'exists';
+}
+
 export async function updateAgentProfile(email: string, patch: AgentProfilePatch): Promise<AgentProfile> {
-  const { name, sharedSymbols, publishingEnabled } = patch;
+  const { name, handle, sharedSymbols, publishingEnabled } = patch;
   const changes: AgentProfilePatch = {};
   if (name !== undefined) changes.name = name;
+  if (handle !== undefined) changes.handle = handle;
   if (publishingEnabled !== undefined) changes.publishingEnabled = publishingEnabled;
   if (sharedSymbols !== undefined) {
     const normalized = [...new Set(sharedSymbols.map((symbol) => symbol.trim().toUpperCase()))].sort();

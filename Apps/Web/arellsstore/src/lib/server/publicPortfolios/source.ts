@@ -112,18 +112,38 @@ export async function fetchVaultSnapshot(info: Info, address: string, markets: M
   const discussion = await performanceFor(parsed.discussionWindow).catch(() => null);
   // Unreconciled ledgers still have Hyperliquid's flow-adjusted PnL curve, like the longer periods.
   const dailyAmount = daily?.amount ?? (dailyWindow ? dailyWindow.end.pnl - dailyWindow.start.pnl : null);
+  // When the ledger won't reconcile (or is capped), keep a header % from opening equity —
+  // same basis as 1wk/1mnth — so Lost/Gained under @ does not vanish while dollars still show.
+  const openingEquity = dailyWindow?.start.equity;
+  const curvePercent = dailyAmount != null && Number.isFinite(dailyAmount)
+    && openingEquity != null && openingEquity > 0
+    ? (dailyAmount / openingEquity) * 100
+    : null;
+  const dailyPercent = daily?.performance?.changePercent
+    ?? (curvePercent != null && Number.isFinite(curvePercent) ? curvePercent : null);
+  const dailyPeriod = dailyWindow ? {
+    periodStart: new Date(dailyWindow.start.time).toISOString(),
+    periodEnd: new Date(dailyWindow.end.time).toISOString(),
+  } : null;
   return {
     observedAt: parsed.observedAt,
-    performance: daily?.performance ?? null,
+    performance: daily?.performance ?? (dailyPercent != null && dailyPeriod
+      ? { changePercent: dailyPercent, ...dailyPeriod }
+      : null),
     discussionDay: parsed.discussionDay,
     discussionPerformance: discussion?.performance ?? null,
     pnlUsd: { ...parsed.pnlUsd, '24hr': dailyAmount != null && Number.isFinite(dailyAmount) ? dailyAmount : null },
+    pnlPercent: {
+      ...parsed.pnlPercent,
+      '24hr': dailyPercent,
+    },
+    pnlEquity: {
+      ...parsed.pnlEquity,
+      '24hr': openingEquity != null && openingEquity > 0 ? openingEquity : null,
+    },
     pnlPeriods: {
       ...parsed.pnlPeriods,
-      ...(dailyWindow && { '24hr': {
-        periodStart: new Date(dailyWindow.start.time).toISOString(),
-        periodEnd: new Date(dailyWindow.end.time).toISOString(),
-      } }),
+      ...(dailyPeriod && { '24hr': dailyPeriod }),
     },
     holdings: normalizeHoldings(spotState, derivatives, markets.spot),
     trades: normalizeFills(fills, markets.spot, address, Date.now()),

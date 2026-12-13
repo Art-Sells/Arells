@@ -30,10 +30,14 @@ async function getViewerOwnerView(session: { email: string } | null, viewed?: Ag
   return viewer ? agentOwnerView(viewer) : undefined;
 }
 
+function accountHandleFor(session: { email: string } | null, owner?: ReturnType<typeof agentOwnerView>) {
+  return getLocalAgentPreview(session?.email)?.handle ?? owner?.handle ?? null;
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const result = await findProfile(params.agentName);
   return result
-    ? { title: `${result.profile.name} | Arells`, alternates: { canonical: `/${result.profile.handle}` } }
+    ? { title: result.profile.name, alternates: { canonical: `/${result.profile.handle}` } }
     : {};
 }
 
@@ -50,14 +54,16 @@ export default async function AgentProfilePage({ params }: Props) {
       readPublicPortfolioSnapshot(profile.handle, { maxAgeMs: Infinity }).catch(() => null),
       getViewerOwnerView(session),
     ]);
+    const preview = getLocalAgentPreview(session?.email);
     return (
       <AgentAccount key={profile.handle} profile={publicProfile} feed={{ publicHandle: profile.handle }}
         badges={snapshot?.holdings ?? []} investmentsUnavailable={!snapshot || snapshot.holdingsUnavailable === true}
         performance={snapshot?.performance} pnlUsd={snapshot?.pnlUsd} pnlPercent={snapshot?.pnlPercent}
-        pnlPeriods={snapshot?.pnlPeriods}
+        pnlEquity={snapshot?.pnlEquity} pnlPeriods={snapshot?.pnlPeriods}
         staleSince={snapshot && isPublicPortfolioSnapshotStale(snapshot) ? snapshot.observedAt : undefined}
         viewerSignedIn={Boolean(session)} owner={owner}
-        viewingLocalPreview={getLocalAgentPreview(session?.email)?.handle === profile.handle} />
+        accountHandle={accountHandleFor(session, owner)}
+        viewingLocalPreview={preview?.handle === profile.handle} />
     );
   }
 
@@ -68,6 +74,7 @@ export default async function AgentProfilePage({ params }: Props) {
   // User balances and dollar performance are private, including on the owner's public profile.
   return (
     <AgentAccount key={profile.handle} profile={publicProfile} feed={{ profileId: result.profile.id }}
-      badges={badges} viewerSignedIn={Boolean(session)} owner={owner} />
+      badges={badges} viewerSignedIn={Boolean(session)} owner={owner}
+      accountHandle={accountHandleFor(session, owner)} />
   );
 }
