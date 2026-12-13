@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useUser } from '../../context/UserContext';
 import { useGuestPreview } from '../../hooks/useGuestPreview';
 import {
+  INVESTMENT_CONNECTED_EVENT,
   openInvestmentConnectionPortal,
   type InvestmentPortalResult,
 } from '../../lib/investmentConnectionPortal';
@@ -245,6 +246,8 @@ export default function ConnectInvestmentPrompt() {
   ));
   /** After a successful connect, “Connect another” re-opens the connect modal even though status is connected. */
   const [connectingAnother, setConnectingAnother] = useState(false);
+  /** Settings / off-Home portal success — show Account Connected even when not on `/`. */
+  const [forceConnected, setForceConnected] = useState(false);
   const [dialogKey, setDialogKey] = useState(0);
   const pathHandled = useRef<string | null>(null);
   const returnResult = useRef(readConnectionReturn());
@@ -267,6 +270,37 @@ export default function ConnectInvestmentPrompt() {
     window.addEventListener(HOME_OPENED_EVENT, markOpened);
     return () => window.removeEventListener(HOME_OPENED_EVENT, markOpened);
   }, [onHome]);
+
+  // Settings (and other off-Home) connects announce success so this modal can open anywhere.
+  useEffect(() => {
+    if (authSessionLoading || !email || guestPreview) return;
+    const onConnected = () => {
+      setForceConnected(true);
+      setView('connected');
+      setConnectingAnother(false);
+      setDismissed(false);
+      setDialogKey((value) => value + 1);
+      void fetch('/api/investment-connections', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const parsed = parseConnectionPayload(await response.json());
+          if (parsed) setConnection(parsed);
+        })
+        .catch(() => {
+          // Still show the success shell with the fallback institution name.
+          setConnection((current) => current ?? {
+            status: 'connected',
+            configured: true,
+            institution: 'Investment',
+          });
+        });
+    };
+    window.addEventListener(INVESTMENT_CONNECTED_EVENT, onConnected);
+    return () => window.removeEventListener(INVESTMENT_CONNECTED_EVENT, onConnected);
+  }, [authSessionLoading, email, guestPreview]);
 
   useEffect(() => {
     if (authSessionLoading) return;
@@ -336,25 +370,51 @@ export default function ConnectInvestmentPrompt() {
       setView('connected');
       setConnectingAnother(false);
       setDismissed(false);
+      setForceConnected(true);
       setDialogKey((value) => value + 1);
       returnResult.current = null;
       return;
     }
-    if (result === 'abandoned' || result === 'closed' || result === 'busy') {
-      // User closed or left the portal — stay on this page, no redirect.
+    if (result === 'abandoned' || result === 'closed' || result === 'expired' || result === 'busy') {
+      // User closed or left the portal — drop the unfinished attempt so Home/Settings don’t stay “waiting”.
+      try {
+        await fetch('/api/investment-connections', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'cancel' }),
+        });
+      } catch {
+        // Status refresh below still runs.
+      }
+      try {
+        const response = await fetch('/api/investment-connections', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (response.ok) {
+          const parsed = parseConnectionPayload(await response.json());
+          if (parsed) setConnection(parsed);
+        }
+      } catch {
+        // Stay on the current prompt if status can't refresh.
+      }
       return;
     }
   }
+
+  const showForcedConnected = forceConnected && view === 'connected';
+  const showOnHome = onHome && homeOpened;
 
   if (
     !CONNECT_PROMPT_ENABLED
     || !email
     || authSessionLoading
     || guestPreview
-    || !onHome
-    || !homeOpened
     || !connection
     || dismissed
+    || (!showForcedConnected && !showOnHome)
   ) {
     return null;
   }
@@ -374,10 +434,12 @@ export default function ConnectInvestmentPrompt() {
         setDismissed(true);
         setView('connect');
         setConnectingAnother(false);
+        setForceConnected(false);
         returnResult.current = null;
       }}
       onConnectAnother={() => {
         setConnectingAnother(true);
+        setForceConnected(true);
         setView('connect');
         setDialogKey((value) => value + 1);
       }}

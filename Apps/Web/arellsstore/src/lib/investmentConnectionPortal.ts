@@ -1,6 +1,13 @@
 /** postMessage source for the SnapTrade portal return popup. */
 export const INVESTMENT_CONNECTION_MESSAGE = 'arells-investment-connection';
 
+/** Fired after a successful Settings (or off-Home) portal connect so the Account Connected modal can open. */
+export const INVESTMENT_CONNECTED_EVENT = 'arells:investment-connected';
+
+export function announceInvestmentConnected() {
+  window.dispatchEvent(new Event(INVESTMENT_CONNECTED_EVENT));
+}
+
 export type InvestmentPortalResult =
   | 'connected'
   | 'pending'

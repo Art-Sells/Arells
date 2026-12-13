@@ -10,6 +10,8 @@ export type PublicDraftFacts = {
   ownerProfitableAssets: string[];
   peerSymbols: string[];
   clarification: boolean;
+  /** When true, the decision line must carry exactly one of {{history}} / {{basis}}. */
+  peerHasHistory?: boolean;
   moves?: Partial<Record<'opener' | 'returns', FeedAssetMove[]>>;
 };
 export type FeedTextContext = {

@@ -291,7 +291,7 @@ function memoryS3() {
   return { entries, io, failLatestOnce: (handle) => { failLatestFor = handle; } };
 }
 
-test('S3 scheduler completes the hourly vault and fund roster, then retired agents, repairs a partial write and suppresses duplicate provider runs', async () => {
+test('S3 scheduler completes the hourly vault and fund roster, repairs a partial write and suppresses duplicate provider runs', async () => {
   const s3 = memoryS3();
   const load = loader({
     '../awsS3': { getServerS3: () => s3.io, isMissingS3Object: (err) => err?.statusCode === 404 },
@@ -302,15 +302,14 @@ test('S3 scheduler completes the hourly vault and fund roster, then retired agen
   const roster = api.listPublicPortfolioAgents();
   const stable = roster[0].handle;
   const everyone = [...sources, ...retiredRoster].map(({ profile }) => profile);
-  assert.equal(roster.length, 50);
-  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [7, 43]);
+  assert.equal(roster.length, 63);
+  assert.equal(retiredRoster.length, 0);
+  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [20, 43]);
   assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 63);
   assert.equal(new Set(everyone.map((p) => p.handle)).size, 63);
   assert.ok(everyone.every((p) => p.handle.startsWith('market-') && fs.existsSync(path.resolve(__dirname, '../../../../public', '.' + p.avatarUrl))));
   assert.equal(api.getPublicPortfolioAgentByHandle(stable.toUpperCase()), roster[0]);
-  const retired = retiredRoster[0].profile;
-  assert.equal(api.getPublicPortfolioAgentByHandle(retired.handle), retired);
-  assert.ok(!roster.includes(retired));
+  assert.ok(roster.some((agent) => agent.handle === 'market-kite-9'));
   assert.equal(api.getPublicPortfolioAgentByHandle('missing'), null);
   const fund = sources.find((source) => source.kind === 'fund' && source.fund !== 'ARKK').profile.handle;
   const ark = sources.find((source) => source.kind === 'fund' && source.fund === 'ARKK').profile.handle;
@@ -365,29 +364,27 @@ test('S3 scheduler completes the hourly vault and fund roster, then retired agen
     assert.equal(results.filter((r) => r.status === 'busy' || r.status === 'cooled-down').length, 1);
     assert.equal(portfolioRequests, 4);
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
-    let sawActiveFundsDone = false;
+    let sawFundsDone = false;
     // Stay inside the same UTC hour: cooldown is ~110s, and 63 agents need ~16 ticks.
     for (let i = 0; i < 20; i++) {
       clock += 2 * 60_000;
       const status = (await api.syncPublicPortfolioSnapshots()).status;
-      // Active list is 7 vaults then 43 funds (50 total). The last chunk can spill 2 retired
-      // vaults into the same tick, so portfolioRequests may already be 7–9 here.
-      if (!sawActiveFundsDone && priceRequests === 43) {
-        sawActiveFundsDone = true;
-        assert.ok(portfolioRequests >= 7 && portfolioRequests < 20,
-          'active funds finish before the retired vault pass completes');
+      // Active list is 20 vaults then 43 funds. Funds finish after the vault pass.
+      if (!sawFundsDone && priceRequests === 43) {
+        sawFundsDone = true;
+        assert.equal(portfolioRequests, 20, 'all vaults sync before the fund pass completes');
       }
       if (status === 'complete') break;
       assert.equal(status, 'synced');
     }
     clock += 2 * 60_000;
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'complete');
-    assert.ok(sawActiveFundsDone, 'all active funds refresh before the hour completes');
+    assert.ok(sawFundsDone, 'all funds refresh before the hour completes');
     assert.equal(portfolioRequests, 20);
     assert.equal(priceRequests, 43);
     assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 63);
     assert.ok([...s3.entries.keys()].some((key) => key.endsWith(`/${ark}/etf-arkk/latest.json`)));
-    assert.equal((await api.readPublicPortfolioSnapshot(retired.handle)).pnlUsd['24hr'], 1);
+    assert.equal((await api.readPublicPortfolioSnapshot('market-kite-9')).pnlUsd['24hr'], 1);
     const snapshot = await api.readPublicPortfolioSnapshot(stable);
     assert.equal(snapshot.pnlUsd['24hr'], 1);
     assert.equal(snapshot.trades.length, 1);

@@ -9,7 +9,13 @@ const source = readFileSync(filename, 'utf8');
 const FEED_MS = 5_000;
 const SYNC_MS = 5 * 60_000;
 
-function run({ missingKey = false, failFirstSync = false, publicationStatuses = [], generationMs = 0 } = {}) {
+function run({
+  missingKey = false,
+  failFirstSync = false,
+  publicationStatuses = [],
+  generationMs = 0,
+  syncMs = 0,
+} = {}) {
   const calls = [];
   const publishStarts = [];
   const pauses = [];
@@ -30,7 +36,18 @@ function run({ missingKey = false, failFirstSync = false, publicationStatuses = 
     '../src/lib/server/publicPortfolios': {
       async syncPublicPortfolioSnapshots() {
         calls.push('sync');
-        if (failFirstSync && calls.length === 1) throw Object.assign(new Error(), { code: 'TimeoutError' });
+        if (failFirstSync && calls.filter((call) => call === 'sync').length === 1) {
+          throw Object.assign(new Error(), { code: 'TimeoutError' });
+        }
+        if (syncMs) {
+          await new Promise((resolve) => {
+            pauses.push({
+              ms: syncMs,
+              kind: 'sync',
+              resume: () => { now += syncMs; resolve(); },
+            });
+          });
+        }
         return { status: 'synced' };
       },
     },
@@ -76,13 +93,12 @@ test('local watch syncs every five minutes and checks the feed every five second
 test('local watch keeps the five-second cadence after publication and generation failure', async () => {
   const { calls, pauses } = run({ publicationStatuses: ['published', 'generation-unavailable', 'no-new-posts', 'daily-cap'] });
   await flush();
-  for (let tick = 0; tick < 3; tick++) {
+  for (let tick = 0; tick < 4; tick++) {
     assert.equal(pauses[tick].ms, FEED_MS);
     pauses[tick].resume();
     await flush();
   }
-  assert.deepEqual(calls, ['sync', 'publish', 'publish', 'publish', 'publish']);
-  assert.equal(pauses[3].ms, SYNC_MS - 3 * FEED_MS);
+  assert.deepEqual(calls, ['sync', 'publish', 'publish', 'publish', 'publish', 'publish']);
 });
 
 test('a slow run does not overlap another generation', async () => {
@@ -94,14 +110,32 @@ test('a slow run does not overlap another generation', async () => {
   assert.deepEqual(publishStarts, [0, 16_000]);
 });
 
+test('local watch keeps publishing while portfolio sync is still running', async () => {
+  const { calls, pauses, publishStarts } = run({ syncMs: 45_000 });
+  await flush();
+  assert.equal(calls.filter((call) => call === 'sync').length, 1);
+  assert.equal(calls.filter((call) => call === 'publish').length, 1);
+  assert.equal(publishStarts[0], 0);
+  // Feed delay is 5s even though sync is still in flight for 45s.
+  const feedPause = pauses.find((pause) => pause.kind !== 'sync' && pause.ms === FEED_MS);
+  assert.ok(feedPause);
+  feedPause.resume();
+  await flush();
+  assert.equal(calls.filter((call) => call === 'publish').length, 2);
+  assert.equal(publishStarts[1], FEED_MS);
+});
+
 test('local watch can publish from cached data after a sync failure and still syncs without a key', async () => {
   const retry = run({ failFirstSync: true });
   const noKey = run({ missingKey: true });
   await flush();
-  assert.deepEqual(retry.calls, ['sync', 'TimeoutError', 'publish']);
+  // Sync is backgrounded, so the first publish can land before the sync error is reported.
+  assert.equal(retry.calls.filter((call) => call === 'sync').length, 1);
+  assert.equal(retry.calls.filter((call) => call === 'publish').length, 1);
+  assert.ok(retry.calls.includes('TimeoutError'));
   assert.deepEqual(noKey.calls, ['sync', 'Configure a server-side Grok API key to publish discussions.']);
   retry.pauses[0].resume();
   await flush();
-  assert.deepEqual(retry.calls, ['sync', 'TimeoutError', 'publish', 'publish']);
+  assert.equal(retry.calls.filter((call) => call === 'publish').length, 2);
   assert.equal(noKey.pauses[0].ms, SYNC_MS);
 });

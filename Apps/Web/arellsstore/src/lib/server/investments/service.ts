@@ -314,6 +314,15 @@ export function createInvestmentService(store: InvestmentStore, provider?: Inves
       });
     },
 
+    /** Drop an unfinished portal attempt after the user closes or abandons OAuth. */
+    async cancelPending(email: string) {
+      return mutate(investmentOwner(email), async (state, save) => {
+        if (!state.pending) return;
+        delete state.pending;
+        await save();
+      });
+    },
+
     async disconnect(email: string, connectionId: string) {
       const adapter = requireProvider();
       return mutate(investmentOwner(email), async (state, save) => {

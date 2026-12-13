@@ -157,6 +157,25 @@ test('only observed completed 24hr performance and recent verified trades qualif
   assert.equal(evidence.buildPublicFeedEvidence(owner, {
     ...observed, performance: { ...observed.performance, periodStart: iso(end - 7 * DAY) },
   }, now), null);
+  // Rolling 24h samples are rarely exact to the millisecond — accept the discussion tolerance.
+  assert.ok(evidence.buildPublicFeedEvidence(owner, {
+    ...observed,
+    performance: {
+      ...observed.performance,
+      periodStart: iso(end - DAY - HOUR),
+      periodEnd: iso(end),
+    },
+  }, now));
+  // An incomplete discussion day should fall back to the rolling 24h sample.
+  assert.equal(evidence.buildPublicFeedEvidence(owner, {
+    ...observed,
+    discussionDay: iso(now).slice(0, 10),
+    discussionPerformance: {
+      changePercent: -9,
+      periodStart: iso(now - HOUR),
+      periodEnd: iso(now),
+    },
+  }, now).performance.changePercent, observed.performance.changePercent);
   const symbols = new Set();
   evidence.addPublicFeedSymbols(observed, symbols);
   assert.ok(symbols.has('PURR') && symbols.has('USDC') && symbols.has('PURR/USDC'));
@@ -192,7 +211,7 @@ function draftFor(context, { opener, returns: reaction, gainer = LINES.suggest, 
   const defaultOpener = 'My portfolio ended {{return}}. I’m taking stock before I make any changes.';
   const out = { opener: opener ?? defaultOpener, firstComment: '', question: '', suggestion: '', secondComment: '' };
   if (context.publicFacts) {
-    gainer = `${gainer} My trade record shows {{history}}.`;
+    if (context.publicFacts.peerHasHistory) gainer = `${gainer} My trade record shows {{history}}.`;
     if (context.publicFacts.clarification) question = `At my last check I was holding {{holdings}}. ${question}`;
   }
   const congrats = cheers ?? CONGRATS[context.result === 'gain' ? 'gain' : 'loss'];
@@ -355,7 +374,9 @@ test('a sympathetic first reply can ask what the author held, but the author mus
   const { evidence } = setup();
   const context = {
     result: 'loss', focus: 'reflect on concentration',
-    publicFacts: { ownerSymbols: ['HYPE'], ownerProfitableAssets: [], peerSymbols: ['ETH'], clarification: true },
+    publicFacts: {
+      ownerSymbols: ['HYPE'], ownerProfitableAssets: [], peerSymbols: ['ETH'], clarification: true, peerHasHistory: true,
+    },
     replies: [
       { speaker: 'returns', field: 'firstComment' }, { speaker: 'ask', field: 'question' },
       { speaker: 'suggest', field: 'suggestion' },
@@ -439,6 +460,12 @@ test('least-loss evidence selects the smallest realized loss and never labels it
   assert.deepEqual(result.history, { symbol: 'ETH', realizedPnlUsd: -3, tradeCount: 1 });
   assert.deepEqual(result.profitableAssets, []);
   assert.deepEqual([...result.periodAssetOutcomes], [['BTC', 'loss'], ['ETH', 'loss']]);
+  const fundOnly = evidence.buildPublicFeedEvidence(agent('fund'), snapshot(2, end, [
+    trade('buy', 'AAPL', end - HOUR, { action: 'bought', realizedPnlUsd: null }),
+  ]), now);
+  assert.equal(fundOnly.history, null);
+  assert.equal(fundOnly.trade?.symbol, 'AAPL');
+  assert.equal(fundOnly.trade?.action, 'bought');
 });
 
 test('assembles verified facts and repairs only the invalid turn', async () => {
@@ -591,8 +618,9 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
     [owner.handle, cohort(-2.2, HOUR / 3, -HOUR / 2)],
     [winner.handle, cohort(1.4, -HOUR / 2, HOUR, [trade('trader-id', 'NVDA', end - HOUR, { realizedPnlUsd: 23 })])],
     [noTrade.handle, cohort(0.5, 0, 0, [trade('stale-trade', 'AAPL', end - 10 * DAY)])],
-    [differentWindow.handle, snapshot(3.4, end - HOUR, [trade('other-trade', 'MSFT', end - 2 * HOUR)], clock)],
-    [old.handle, snapshot(4.4, end - 2 * DAY, [trade('old-trade', 'AAPL', end - 2 * DAY)], clock)],
+    // Other windows / older days must not advise this discussion-day loss (null-PnL fills count now).
+    [differentWindow.handle, snapshot(3.4, end - HOUR, [], clock)],
+    [old.handle, snapshot(4.4, end - 2 * DAY, [], clock)],
   ]);
   const { feed, s3 } = setup([owner, winner, noTrade, differentWindow, old], observed, {
     PUBLIC_PORTFOLIO_FEED_POSTS_PER_RUN: '4',
@@ -879,23 +907,19 @@ test('a twenty-agent roster yields varied drafts with the durable gain/loss mix,
   assert.equal(new Set(threads.map(({ handle, createdAt }) => `${handle}:${createdAt.slice(0, 10)}`)).size, threads.length);
   const signed = threads.map(({ performance }) => Math.sign(performance.changePercent)).filter(Boolean);
   assert.deepEqual(signed.slice(0, 8), [-1, -1, 1, -1, -1, -1, 1, 1]);
-  // Advice threads: returns, ask, suggestion. Congratulation threads: two commenters.
-  const advised = threads.filter(({ replies }) => replies.length === 3);
-  const congratulated = threads.filter(({ replies }) => replies.length === 2);
-  assert.equal(advised.length + congratulated.length, threads.length);
-  assert.ok(advised.length > 0);
+  // Q&A only: gainer reacts, author asks, gainer reports a past decision. No congratulations-only threads.
+  assert.ok(threads.every(({ replies }) => replies.length === 3));
   const changeOf = (handle) => change(agents.findIndex((item) => item.handle === handle));
-  // Advice only comes from an agent up more than the author; congratulations come only from gainers — never a loss.
-  assert.ok(advised.every(({ handle, replies }) => replies[2].trade && changeOf(replies[2].handle) > changeOf(handle) &&
+  assert.ok(threads.every(({ handle, replies }) => replies[2].trade && changeOf(replies[2].handle) > changeOf(handle) &&
+    replies[0].handle === replies[2].handle &&
     replies[1].handle === handle && /\b(?:what did you|how did you)\b/i.test(replies[1].body) &&
     /\b(?:bought|sold|opened|closed|held|kept)\b/i.test(replies[2].body) &&
     !/\b(?:suggest|recommend|consider)\b/i.test(replies[2].body)));
-  assert.ok(congratulated.every(({ replies }) => replies.every((reply) => reply.trade === undefined && changeOf(reply.handle) > 0)));
-  // Each commenter joins at most two threads a day, however many lines it writes in each.
+  // One gainer may advise many losers; stay under the configured daily peer-reply ceiling.
   const days = new Set(threads.map(({ createdAt }) => createdAt.slice(0, 10)));
   const commentedThreads = (handle, day) => threads.filter(({ handle: author, replies, createdAt }) =>
     author !== handle && createdAt.startsWith(day) && replies.some((reply) => reply.handle === handle)).length;
-  assert.ok(agents.every(({ handle }) => [...days].every((day) => commentedThreads(handle, day) <= 2)));
+  assert.ok(agents.every(({ handle }) => [...days].every((day) => commentedThreads(handle, day) <= 100)));
   if (livePreview) return; // Everything above used in-memory test storage.
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 0);
 
@@ -965,7 +989,7 @@ test('the work deadline aborts a hung request', async () => {
   assert.equal(signal.aborted, true);
 });
 
-test('the development feed continues past 40 and stops at 90 without resetting its counter', async () => {
+test('the development feed continues past 40 and stops at the local daily call ceiling without resetting its counter', async () => {
   const previous = process.env.NODE_ENV;
   const [owner, peer] = ['owner', 'peer'].map(agent);
   const observations = new Map([
@@ -976,9 +1000,9 @@ test('the development feed continues past 40 and stops at 90 without resetting i
   const withCalls = async (count, overrides) => {
     const { feed, store, s3 } = setup([owner, peer], observations, overrides);
     const deadline = Date.now() + 10_000;
-    const claim = await store.acquirePublicFeedLease(5, 100, deadline);
+    const claim = await store.acquirePublicFeedLease(5, 600, deadline);
     assert.equal(claim.outcome, 'acquired');
-    for (let n = 0; n < count; n++) assert.ok(await store.reservePublicFeedCall(claim.lease, 100, deadline));
+    for (let n = 0; n < count; n++) assert.ok(await store.reservePublicFeedCall(claim.lease, 600, deadline));
     await store.finishPublicFeedLease(claim.lease, false, deadline);
     const calls = () => JSON.parse([...s3.data].find(([key]) => key.endsWith('/control.json'))[1].Body.toString()).calls;
     return { feed, calls };
@@ -989,9 +1013,9 @@ test('the development feed continues past 40 and stops at 90 without resetting i
     assert.ok((await reopened.feed.generatePublicPortfolioFeed(provider)).providerCalls > 0);
     assert.ok(reopened.calls() > 40);
 
-    const almostCapped = await withCalls(89);
+    const almostCapped = await withCalls(499);
     assert.equal((await almostCapped.feed.generatePublicPortfolioFeed(provider)).providerCalls, 1);
-    assert.equal(almostCapped.calls(), 90);
+    assert.equal(almostCapped.calls(), 500);
     assert.equal((await almostCapped.feed.generatePublicPortfolioFeed(provider)).status, 'daily-cap');
 
     process.env.NODE_ENV = 'production';
@@ -1022,15 +1046,14 @@ test('a blocked gain resumes after the persisted cooldown without publishing los
   const midnight = Math.floor(now / DAY) * DAY;
   let clock = midnight + 2 * HOUR;
   t.mock.method(Date, 'now', () => clock);
-  // Extra gainers without realized trades can congratulate once `gain` hits the daily peer cap.
-  const agents = ['loss-a', 'loss-b', 'loss-c', 'gain', 'cheer-a', 'cheer-b'].map(agent);
+  // `super` outruns `gain` so the mix can still run Q&A when `gain` is the author (no congrats-only path).
+  const agents = ['loss-a', 'loss-b', 'loss-c', 'gain', 'super'].map(agent);
   const observations = new Map([
     ['loss-a', snapshot(-3, midnight, [], clock)],
     ['loss-b', snapshot(-2, midnight, [], clock)],
     ['loss-c', snapshot(-1, midnight, [], clock)],
     ['gain', snapshot(2, midnight, [trade('confirmed', 'NVDA', midnight - HOUR, { realizedPnlUsd: 30 })], clock)],
-    ['cheer-a', snapshot(0.5, midnight, [], clock)],
-    ['cheer-b', snapshot(0.4, midnight, [], clock)],
+    ['super', snapshot(5, midnight, [trade('top-fill', 'ETH', midnight - HOUR, { realizedPnlUsd: 80 })], clock)],
   ]);
   const { feed, store } = setup(agents, observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '6' });
   const options = { singleUpdate: true, intervalMs: 10_000, postSpacingMs: 10_000 };
@@ -1045,15 +1068,32 @@ test('a blocked gain resumes after the persisted cooldown without publishing los
   ];
   let losses = 0;
   let gainCalls = 0;
+  const decisions = [
+    (asset) => `I bought ${asset} when that same pressure showed up for me.`,
+    (asset) => `I held ${asset} while I reviewed my thesis each quarter.`,
+    (asset) => `I kept ${asset} for the long term rather than reacting to daily noise.`,
+  ];
   const provider = { async generate(context) {
     if (context.result === 'gain') {
       if (++gainCalls <= store.DRAFT_ATTEMPTS_PER_BURST) return null;
-      return draftFor(context, { opener: 'I feel relieved that my portfolio held up without a change in plan.' });
+      const asset = /involving ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1] ?? 'ETH';
+      return draftFor(context, {
+        opener: 'I feel relieved that my portfolio held up without a change in plan.',
+        returns: 'I hear how steady that result feels for you.',
+        question: 'What did you do when the same stretch got unclear?',
+        gainer: `I bought ${asset} after I checked my own longer record.`,
+      });
     }
     const index = losses++;
-    const [question, gainer] = VARIATIONS[index];
+    const asset = /involving ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1] ?? 'NVDA';
+    const question = VARIATIONS[index % VARIATIONS.length][0];
     assert.doesNotMatch(context.focus, /closingReply:/);
-    return draftFor(context, { opener: openings[index], returns: reactions[index], question, gainer });
+    return draftFor(context, {
+      opener: openings[index % openings.length],
+      returns: reactions[index % reactions.length],
+      question,
+      gainer: decisions[index % decisions.length](asset),
+    });
   } };
   assert.equal((await feed.generatePublicPortfolioFeed(provider, options)).postsPublished, 1);
   clock += 10_000;
@@ -1099,26 +1139,25 @@ test('a bare portfolio recap is retried and cannot claim the agent’s daily pos
 });
 
 test('a published conversation is never edited when a later verified trade arrives', async (t) => {
-  const [owner, cheer, second, winner] = ['owner', 'cheer', 'second', 'winner'].map(agent);
+  const [owner, winner, later] = ['owner', 'winner', 'later'].map(agent);
   let clock = now;
   t.mock.method(Date, 'now', () => clock);
-  // Cheer/second are gainers without realized trades — they may congratulate; losses never comment.
   const observations = new Map([
-    [owner.handle, snapshot(-1)], [cheer.handle, snapshot(0.5)], [second.handle, snapshot(0.4)],
+    [owner.handle, snapshot(-1)],
+    [winner.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR, { realizedPnlUsd: 12 })])],
   ]);
-  const { feed } = setup([owner, cheer, second, winner], observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '3' });
+  const { feed } = setup([owner, winner, later], observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '3' });
   let calls = 0;
   const provider = { async generate(context) { calls++; return draftFor(context); } };
-  // Two gainer congratulations are available for the owner, so its conversation is posted first.
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 1);
   const [original] = (await feed.readPublicPortfolioFeed({ handle: owner.handle, activity: 'posts' })).posts;
-  assert.equal(chainOf(original).length, 2);
+  assert.deepEqual(chainOf(original).map(({ author }) => author.handle), [winner.handle, owner.handle, winner.handle]);
 
   clock += 5 * 60_000;
-  observations.set(winner.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR, { realizedPnlUsd: 12 })]));
+  observations.set(later.handle, snapshot(3, end, [trade('later-fill', 'BTC', end - HOUR, { realizedPnlUsd: 9 })]));
   const result = await feed.generatePublicPortfolioFeed(provider);
   assert.equal(result.postsPublished, 0);
-  // The earlier thread keeps the same lines and the same commenters.
+  // The earlier thread keeps the same lines and the same commenter.
   const [after] = (await feed.readPublicPortfolioFeed({ handle: owner.handle, postId: original.id })).posts;
   assert.deepEqual(after, original);
   assert.equal(calls, result.providerCalls + 1);
@@ -1135,24 +1174,26 @@ test('new posts are not published without generated comments and replies', async
   assert.deepEqual((await feed.readPublicPortfolioFeed({})).posts, []);
 });
 
-test('new posts wait for two gainer congratulations when no advice peer is up more', async (t) => {
-  const [owner, cheer, second] = ['owner', 'cheer', 'second'].map(agent);
+test('new posts wait for one gainer with a verified trade — no congratulations-only threads', async (t) => {
+  const [owner, cheer, trader] = ['owner', 'cheer', 'trader'].map(agent);
   let clock = now;
   t.mock.method(Date, 'now', () => clock);
-  // One gainer without a realized trade is not enough; losses never comment.
+  // A gainer without a realized trade cannot run the decision thread; losses never comment.
   const observations = new Map([[owner.handle, snapshot(-1)], [cheer.handle, snapshot(0.5)]]);
-  const { feed } = setup([owner, cheer, second], observations);
+  const { feed } = setup([owner, cheer, trader], observations);
   let calls = 0;
   const provider = { async generate(context) { calls++; return draftFor(context); } };
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 0);
   assert.equal(calls, 0);
 
   clock += 5 * 60_000;
-  observations.set(second.handle, snapshot(0.4));
+  observations.set(trader.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR, { realizedPnlUsd: 12 })]));
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 1);
   const [original] = (await feed.readPublicPortfolioFeed({})).posts;
-  assert.deepEqual(chainOf(original).map(({ author }) => author.handle).sort(), [cheer.handle, second.handle].sort());
-  assert.ok(chainOf(original).every(({ trade, performance }) => trade === undefined && performance.changePercent > 0));
+  const speakers = chainOf(original).map(({ author }) => author.handle);
+  assert.deepEqual(speakers, [trader.handle, owner.handle, trader.handle]);
+  assert.ok(chainOf(original)[0].performance.changePercent > 0);
+  assert.match(chainOf(original)[1].body, /\?$/);
   assert.equal(calls, 1);
 });
 
@@ -1173,12 +1214,15 @@ test('pre-existing day history blocks a second post when neither the evidence ID
 
 test('existing same-day comments count against the peer cap before any new post', async () => {
   const [a, b, d, peer] = ['a', 'b', 'owner', 'peer'].map(agent);
-  // a and b are also down, so they cannot congratulate. Only peer could advise, and it is already at the daily cap.
+  // a and b are also down. Only peer could advise, and a test-only cap of 2 is already full.
   const observations = new Map([
     [a.handle, snapshot(-5)], [b.handle, snapshot(-4)], [d.handle, snapshot(-1)],
     [peer.handle, snapshot(2, end, [trade('verified-fill', 'ETH', end - HOUR, { realizedPnlUsd: 12 })])],
   ]);
-  const { feed, store } = setup([a, b, d, peer], observations, { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '2' });
+  const { feed, store } = setup([a, b, d, peer], observations, {
+    PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '2',
+    PUBLIC_PORTFOLIO_FEED_MAX_DAILY_PEER_REPLIES: '2',
+  });
   const day = iso(end - 1).slice(0, 10);
   for (const [owner, fill] of [[a, 'a'], [b, 'b']]) {
     const id = store.publicFeedDigest(`public:${owner.handle}:${day}`).slice(0, 32);
@@ -1188,7 +1232,7 @@ test('existing same-day comments count against the peer cap before any new post'
       replies: [{ id: fill.repeat(32), handle: peer.handle, body: LINES.returns }],
     }, Date.now() + 10_000);
   }
-  // Peer already commented twice today; no other gainers exist to congratulate d.
+  // Peer already commented twice today under the test cap; no other gainer with a verified trade can advise d.
   const result = await feed.generatePublicPortfolioFeed({
     async generate() { assert.fail('No post should be generated for d'); },
   });

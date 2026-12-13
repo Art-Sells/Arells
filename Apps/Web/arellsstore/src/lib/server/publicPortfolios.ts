@@ -75,7 +75,7 @@ const handles = [...sources.keys()];
 const MAX_SNAPSHOT_AGE = 6 * HOUR;
 const FETCH_BUDGET = 14_000;
 
-/** The agents that write discussions; retired agents are synced but never post. */
+/** The agents that write discussions. */
 export function listPublicPortfolioAgents(): readonly PublicPortfolioAgent[] {
   return profiles;
 }

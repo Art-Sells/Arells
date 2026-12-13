@@ -1,8 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { AUTH_COOKIE_NAME, getSessionFromRequest } from '../../lib/auth/session';
 import {
-  disconnectInvestmentConnection, investmentConnectionOrigin, InvestmentError,
-  readInvestmentConnectionStatus, startInvestmentConnection,
+  cancelPendingInvestmentConnection, disconnectInvestmentConnection, investmentConnectionOrigin,
+  InvestmentError, readInvestmentConnectionStatus, startInvestmentConnection,
   validInvestmentConnectionId,
 } from '../../lib/server/investments';
 
@@ -37,6 +37,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (action === 'disconnect') {
       if (!connectionId) return res.status(400).json({ error: 'Select a connection to disconnect.' });
       await disconnectInvestmentConnection(session.email, connectionId);
+      return res.status(200).json({});
+    }
+    if (action === 'cancel') {
+      await cancelPendingInvestmentConnection(session.email);
       return res.status(200).json({});
     }
     return res.status(400).json({ error: 'Unknown investment connection action.' });

@@ -81,6 +81,10 @@ export function disconnectInvestmentConnection(email: string, connectionId: stri
   return enabledService().service.disconnect(email, connectionId);
 }
 
+export function cancelPendingInvestmentConnection(email: string) {
+  return enabledService().service.cancelPending(email);
+}
+
 export async function syncInvestmentConnection(email: string, connectionId?: string): Promise<void> {
   await enabledService().service.sync(email, { connectionId, reportErrors: true });
 }

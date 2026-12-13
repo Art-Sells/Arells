@@ -238,7 +238,11 @@ export function acquirePublicFeedLease(
     return {
       next: {
         ...rest, mix, slot, postClaims: state.slot === slot ? state.postClaims : [],
-        ...(newRevision && { retryRevision: options.retryRevision, postAttempts, postRetryAt }),
+        ...(newRevision && {
+          retryRevision: options.retryRevision, postAttempts, postRetryAt,
+          // Local writers bump retryRevision to clear exhausted draft cooldowns and the burned daily call count.
+          ...(process.env.NODE_ENV === 'development' ? { calls: 0 } : {}),
+        }),
         lease: { ...lease, expiresAt: Date.now() + LEASE_MS },
       },
       result: {

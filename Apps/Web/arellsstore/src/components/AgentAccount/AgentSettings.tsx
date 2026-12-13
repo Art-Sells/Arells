@@ -3,7 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useUser } from '../../context/UserContext';
-import { openInvestmentConnectionPortal } from '../../lib/investmentConnectionPortal';
+import {
+  announceInvestmentConnected,
+  openInvestmentConnectionPortal,
+} from '../../lib/investmentConnectionPortal';
 import type { AgentOwnerView, HandleAvailability } from '../../lib/server/agentProfiles';
 import styles from './AgentAccount.module.css';
 
@@ -20,7 +23,6 @@ const PROFILE_ENDPOINT = '/api/agent-profile';
 const USERNAME_ENDPOINT = '/api/agent-profile/username';
 const USERNAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const connectionLabel: Partial<Record<Exclude<Connections['status'], 'disconnected'>, string>> = {
-  pending: 'A connection is waiting to be completed.',
   error: 'An investment connection needs attention.',
 };
 const usernameError: Record<Exclude<HandleAvailability, 'available'>, string> = {
@@ -307,9 +309,18 @@ export default function AgentSettings({ owner, ownProfile }: {
           if (url?.protocol !== 'https:') throw new Error('Couldn’t open the connection portal.');
           // Popup keeps this page put; full-page fallback only if the popup is blocked.
           const result = await openInvestmentConnectionPortal(url.href);
+          if (result === 'signin') throw new Error('Sign in again to connect an investment account.');
+          if (result === 'abandoned' || result === 'closed' || result === 'expired') {
+            // Closing OAuth left a portal nonce; clear it so Settings doesn’t say “waiting”.
+            await request(CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'cancel' })
+              .catch(() => undefined);
+          }
           await loadConnections();
           router.refresh();
-          if (result === 'signin') throw new Error('Sign in again to connect an investment account.');
+          if (result === 'connected') {
+            closeSettings();
+            announceInvestmentConnected();
+          }
           return;
         }
         // Show after the body fade-in so the status line doesn’t pop the layout.
@@ -506,7 +517,7 @@ export default function AgentSettings({ owner, ownProfile }: {
                         >
                           {busy === 'start'
                             ? 'Opening connection…'
-                            : paintedConnections.status !== 'disconnected'
+                            : paintedConnections.connections.length
                               ? 'Connect More Investment Accounts'
                               : 'Connect Investment Accounts'}
                         </button>

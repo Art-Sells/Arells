@@ -6,7 +6,7 @@ const ts = require('typescript');
 
 const SYNC_INTERVAL_MS = 5 * 60_000;
 const FEED_INTERVAL_MS = 5_000;
-const RETRY_REVISION = 'past-decision-gainer-only-v3';
+const RETRY_REVISION = 'qa-agents-active-v8';
 
 async function main() {
   if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
@@ -48,14 +48,14 @@ async function main() {
   if (process.argv.includes('--watch')) {
     let nextSync = 0;
     let nextFeed = 0;
+    let syncInFlight = null;
     for (;;) {
-      if (Date.now() >= nextSync) {
+      // Never await sync here — a multi-minute portfolio sync was swallowing the 5s feed ticks.
+      if (Date.now() >= nextSync && !syncInFlight) {
         nextSync = Date.now() + SYNC_INTERVAL_MS;
-        try {
-          await syncPortfolios();
-        } catch (error) {
-          reportError(error);
-        }
+        syncInFlight = syncPortfolios()
+          .catch(reportError)
+          .finally(() => { syncInFlight = null; });
       }
 
       if (Date.now() >= nextFeed) {
@@ -63,9 +63,10 @@ async function main() {
         nextFeed = Date.now() + FEED_INTERVAL_MS;
         try {
           const result = await updateFeed({ intervalMs: FEED_INTERVAL_MS, maxWorkMs: 50_000, singleUpdate: true });
-          if (result.status === 'daily-cap') nextFeed = nextSync;
+          // Keep the five-second cadence even after a cap miss; a new local retryRevision clears calls.
+          if (result.status === 'daily-cap') nextFeed = Date.now() + FEED_INTERVAL_MS;
         } catch (error) {
-          if (!provider) nextFeed = nextSync;
+          if (!provider) nextFeed = Math.max(nextFeed, nextSync);
           reportError(error);
         }
       }

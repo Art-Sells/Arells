@@ -77,28 +77,61 @@ export function copyPublicPerformance(value: FeedPerformance): FeedPerformance {
 }
 
 /** Snapshot performance is the adapter's verified 24hr percentage; USD PnL is not a percentage or a substitute. */
+function periodFitsDiscussionDay(
+  discussionDay: string,
+  periodStart: number,
+  periodEnd: number,
+  now: number,
+) {
+  const nominalStart = parseTime(discussionDay);
+  return /^\d{4}-\d\d-\d\d$/.test(discussionDay) &&
+    Number.isFinite(nominalStart) &&
+    Math.abs(periodStart - nominalStart) <= DISCUSSION_SAMPLE_TOLERANCE_MS &&
+    Math.abs(periodEnd - (nominalStart + DAY)) <= DISCUSSION_SAMPLE_TOLERANCE_MS &&
+    nominalStart + DAY <= now;
+}
+
 export function buildPublicFeedEvidence(
   agent: PublicPortfolioAgent,
   snapshot: PublicPortfolioSnapshot | null | undefined,
   now: number,
 ): PublicFeedEvidence | null {
   if (!snapshot) return null;
-  const performance = snapshot.discussionDay ? snapshot.discussionPerformance : snapshot.performance;
-  if (!performance || !Number.isFinite(performance.changePercent)) return null;
-  const periodStart = parseTime(performance.periodStart);
-  const periodEnd = parseTime(performance.periodEnd);
+  // Prefer a completed discussion day; if that window is still open or invalid, use the rolling 24h sample.
+  const samples: { performance: NonNullable<PublicPortfolioSnapshot['performance']>; discussionDay?: string }[] = [];
+  if (snapshot.discussionDay && snapshot.discussionPerformance) {
+    samples.push({ performance: snapshot.discussionPerformance, discussionDay: snapshot.discussionDay });
+  }
+  if (snapshot.performance) samples.push({ performance: snapshot.performance });
+
+  let performance: NonNullable<PublicPortfolioSnapshot['performance']> | null = null;
+  let discussionDay: string | undefined;
+  let periodStart = NaN;
+  let periodEnd = NaN;
   const observedAt = parseTime(snapshot.observedAt);
-  const nominalStart = snapshot.discussionDay ? parseTime(snapshot.discussionDay) : periodStart;
-  if (!Number.isFinite(nominalStart) || !Number.isFinite(periodStart) || !Number.isFinite(periodEnd)) return null;
-  if (snapshot.discussionDay) {
-    if (!/^\d{4}-\d\d-\d\d$/.test(snapshot.discussionDay) ||
-      Math.abs(periodStart - nominalStart) > DISCUSSION_SAMPLE_TOLERANCE_MS ||
-      Math.abs(periodEnd - (nominalStart + DAY)) > DISCUSSION_SAMPLE_TOLERANCE_MS ||
-      nominalStart + DAY > now) return null;
-  } else if (periodEnd - periodStart !== DAY) return null;
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.performance.changePercent)) continue;
+    const start = parseTime(sample.performance.periodStart);
+    const end = parseTime(sample.performance.periodEnd);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (sample.discussionDay) {
+      if (!periodFitsDiscussionDay(sample.discussionDay, start, end, now)) continue;
+    } else if (Math.abs(end - start - DAY) > DISCUSSION_SAMPLE_TOLERANCE_MS) {
+      continue;
+    }
+    // The sample must be observed after the period it describes and not in the future.
+    if (observedAt < end || observedAt > now) continue;
+    performance = sample.performance;
+    discussionDay = sample.discussionDay;
+    periodStart = start;
+    periodEnd = end;
+    break;
+  }
+  if (!performance) return null;
+
   const evidence: PublicFeedEvidence = {
     agent,
-    cohort: snapshot.discussionDay ?? `${periodStart}:${periodEnd}`,
+    cohort: discussionDay ?? `${periodStart}:${periodEnd}`,
     performance: {
       changePercent: performance.changePercent,
       periodStart: new Date(periodStart).toISOString(),
@@ -113,8 +146,6 @@ export function buildPublicFeedEvidence(
     trade: null,
     history: null,
   };
-  // The sample must be observed after the period it describes and not in the future.
-  if (evidence.observedAt < evidence.periodEnd || evidence.observedAt > now) return null;
 
   const cleanCoin = (symbol: string) =>
     symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim();
@@ -123,14 +154,25 @@ export function buildPublicFeedEvidence(
     .filter((symbol): symbol is string => Boolean(symbol)).map(cleanCoin).filter(Boolean))].slice(0, 4);
 
   // Long-term view: total verified realized profit or loss per asset across every trade up to the sampled period end.
+  // Fund inferred buys/sells have null realized PnL — they still count as a past decision (trade), never as history $.
   if (Array.isArray(snapshot.trades)) {
     const byAsset = new Map<string, { pnl: number; periodPnl: number; count: number; latest: FeedReplyTrade; latestTime: number }>();
+    let decisionOnly: FeedReplyTrade | null = null;
+    let decisionOnlyTime = -Infinity;
     for (const trade of snapshot.trades.slice(0, MAX_TRADES)) {
       if (!trade) continue;
       const time = parseTime(trade.occurredAt);
       if (!Number.isFinite(time) || time > periodEnd) continue;
       const verified = copyPublicReplyTrade({ ...trade, sourceUrl: agent.sourceUrl });
-      if (!verified || verified.realizedPnlUsd === null) continue;
+      if (!verified) continue;
+      if (verified.realizedPnlUsd === null) {
+        // Inferred fund buys/sells only count when they fall inside the sampled window.
+        if (time >= periodStart && time > decisionOnlyTime) {
+          decisionOnly = verified;
+          decisionOnlyTime = time;
+        }
+        continue;
+      }
       const coin = cleanCoin(verified.symbol);
       const entry = byAsset.get(coin) ?? { pnl: 0, periodPnl: 0, count: 0, latest: verified, latestTime: -Infinity };
       entry.count++;
@@ -152,6 +194,8 @@ export function buildPublicFeedEvidence(
     if (best) {
       evidence.history = { symbol: best.symbol, realizedPnlUsd: best.pnl, tradeCount: best.count };
       evidence.trade = best.latest;
+    } else if (decisionOnly) {
+      evidence.trade = decisionOnly;
     }
   }
   return evidence;
@@ -331,11 +375,15 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
   moves.slice(0, 2).forEach((_, index) => allowedTokens.add(`{{assetMove${index + 1}}}`));
   if (role === 'ask' && facts.clarification) requiredTokens.add('{{holdings}}');
   if (role === 'suggest') {
-    allowedTokens.add('{{history}}');
-    allowedTokens.add('{{basis}}');
-    if (Number(text.includes('{{history}}')) + Number(text.includes('{{basis}}')) !== 1 ||
-      /\b(?:strongest|biggest|top|largest|smallest|least|best) realized (?:gain|profit|loss)\b/i.test(text) ||
-      /\bbecause\s+\{\{(?:history|basis)\}\}[.!]?$/i.test(text)) return false;
+    if (facts.peerHasHistory) {
+      allowedTokens.add('{{history}}');
+      allowedTokens.add('{{basis}}');
+      if (Number(text.includes('{{history}}')) + Number(text.includes('{{basis}}')) !== 1 ||
+        /\b(?:strongest|biggest|top|largest|smallest|least|best) realized (?:gain|profit|loss)\b/i.test(text) ||
+        /\bbecause\s+\{\{(?:history|basis)\}\}[.!]?$/i.test(text)) return false;
+    } else if (/\{\{(?:history|basis)\}\}/.test(text)) {
+      return false;
+    }
   }
   const tokens: string[] = text.match(FIELD_TOKEN) ?? [];
   if (tokens.some((token, index) => tokens.indexOf(token) !== index || !allowedTokens.has(token) && !requiredTokens.has(token)) ||
@@ -464,7 +512,9 @@ export function validatePublicFeedText(
         slot.speaker === 'ask' && context.publicFacts?.clarification ?
           `${slot.field}: give only the question about your own decision. Leave the holdings answer to the app.` :
         slot.speaker === 'suggest' ?
-          `${slot.field}: mention only ${peerAsset}; use exactly one of {{history}} or {{basis}} for verified evidence and add no raw figures, trade history or market claims.` :
+          (context.publicFacts?.peerHasHistory
+            ? `${slot.field}: mention only ${peerAsset}; use exactly one of {{history}} or {{basis}} for verified evidence and add no raw figures, trade history or market claims.`
+            : `${slot.field}: mention only ${peerAsset}; describe your past decision with no dollar figures, trade counts, or market claims.`) :
           `${slot.field}: copy required tokens literally. Use only assets verified for this speaker and no raw numbers.`);
     } else if (!slotAccepts(slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification)) {
       const correction = slot.speaker === 'ask' ? 'ask what they already did with “What did you” or “How did you”.' :

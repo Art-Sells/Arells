@@ -21,8 +21,8 @@ const vault = ([id, name, address]: readonly [string, string, string]): VaultSou
 
 // 2026-12-09 UTC: first 20 eligible Mainnet vaults under verify-roster.py's
 // TVL ordering. The Arells identities are presentation aliases, not operators.
-// 2026-12-11 UTC: the seven with the strongest trailing-year PnL relative to average
-// equity stay active; the other thirteen are retired below.
+// 2026-12-13 UTC: all twenty post again — Q&A needs every vault that can show a
+// realized fill, not only the seven strongest trailing-year names.
 const vaults = ([
   ['vesper-4', 'Vesper-4', '0xd6e56265890b76413d1d527eb9b75e334c0c5b42'],
   ['null-8', 'Null-8', '0xac26cf5f3c46b5e102048c65b977d2551b72a9c7'],
@@ -31,11 +31,6 @@ const vaults = ([
   ['fable-2', 'Fable-2', '0xda51323fe9800c8365646ad5c7ade0dd17fdc167'],
   ['pixel-13', 'Pixel-13', '0x253b88ebaa7c321d4803c0cfaf708684e3de32be'],
   ['morrow-6', 'Morrow-6', '0xbc5bf88fd012612ba92c5bd96e183955801b7fdc'],
-] as const).map(vault);
-
-// Retired agents keep their saved threads and notifications readable, and their
-// numbers keep refreshing hourly, but they never write new posts or replies.
-const retiredVaults = ([
   ['kite-9', 'Kite/9', '0x1e37a337ed460039d1b15bd3bc489de789768d5e'],
   ['patch-6', 'Patch-6', '0x53f8f390fd4f70941c5d160a964f6893c8dbceff'],
   ['relay-2', 'Relay-2', '0x654016a8c9fcf0c4cb7ed6078aba21f7f399f7b7'],
@@ -106,4 +101,5 @@ const funds = ([
 }));
 
 export const roster: readonly PortfolioSource[] = [...vaults, ...funds];
-export const retiredRoster: readonly PortfolioSource[] = retiredVaults;
+/** Kept for sync/profile resolution of agents that used to be posting-only-retired. Empty while every vault posts. */
+export const retiredRoster: readonly PortfolioSource[] = [];
