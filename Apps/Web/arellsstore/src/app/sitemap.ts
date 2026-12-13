@@ -11,6 +11,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/signup',
     '/about',
     '/privacy',
+    '/terms',
+    '/contact',
     '/vavity',
   ];
 

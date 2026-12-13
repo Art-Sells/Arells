@@ -520,6 +520,15 @@ body {
 	font-weight: 400;
 }
 
+.privacy-updated {
+	margin: 6px 0 0;
+	color: #888;
+	font-size: 10px;
+	font-weight: 400;
+	line-height: 1.3;
+	text-align: center;
+}
+
 .privacy-list {
 	margin: 0 0 10px;
 	padding-left: 1.15em;
@@ -533,15 +542,151 @@ body {
 	margin-top: 6px;
 }
 
-.privacy-link {
-	color: var(--myinv-accent-color);
-	font-weight: 800;
-	text-decoration: underline;
-	text-underline-offset: 2px;
+.privacy-page .privacy-contact-actions {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	width: 100%;
+	gap: 2px;
+	margin-top: 4px;
+	font-size: 13px;
+	line-height: 1.3;
 }
 
-.privacy-link:hover {
+.privacy-page .privacy-contact-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 4px 10px;
+	border: 1px solid var(--myinv-accent-color);
+	border-radius: 5px;
+	background: transparent;
+	color: var(--myinv-accent-color);
+	-webkit-text-fill-color: var(--myinv-accent-color);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 800;
+	letter-spacing: -0.2px;
+	line-height: 1.2;
+	cursor: pointer;
+}
+
+.privacy-page .privacy-contact-button:hover,
+.privacy-page .privacy-contact-button:focus-visible {
 	opacity: 0.85;
+	outline: none;
+}
+
+.privacy-page .privacy-contact-actions + .privacy-body--muted {
+	margin-top: 8px;
+}
+
+.contact-form {
+	display: grid;
+	gap: 0;
+	margin-top: 12px;
+	text-align: left;
+}
+
+.contact-form .auth-label {
+	margin-top: 10px;
+}
+
+.contact-form .auth-label:first-of-type {
+	margin-top: 0;
+}
+
+.contact-form .auth-input {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.contact-form .contact-message {
+	min-height: 120px;
+	resize: vertical;
+	padding-top: 10px;
+	padding-bottom: 10px;
+	line-height: 1.4;
+	font-family: Arial, sans-serif;
+}
+
+.contact-form .contact-status-slot {
+	margin-left: 0;
+	margin-right: 0;
+	text-align: center;
+}
+
+.contact-form .contact-status-slot .auth-message {
+	width: auto;
+	max-width: 100%;
+}
+
+.contact-form .contact-status--ok {
+	color: var(--myinv-accent-color);
+	-webkit-text-fill-color: var(--myinv-accent-color);
+	font-weight: 800;
+}
+
+.contact-form .auth-submit {
+	width: 100%;
+	margin-top: 8px;
+}
+
+/* Stack mark under the card (about-page is a row flex by default). */
+.contact-page.about-page {
+	flex-direction: column;
+	align-items: center;
+}
+
+.contact-page .contact-below-card {
+	width: 350px;
+	max-width: calc(100% - 20px);
+	margin-top: 0;
+}
+
+.contact-page .contact-success-sent {
+	padding: 8px 4px 12px;
+	text-align: center;
+}
+
+.contact-page .contact-success-sent .auth-verify-sent-title {
+	margin: 0 auto;
+	max-width: min(100%, 220px);
+	font-size: 15px;
+	line-height: 1.25;
+	letter-spacing: -0.35px;
+}
+
+.contact-page .contact-success-sent-sub {
+	margin: 8px auto 0;
+	max-width: min(100%, 220px);
+	font-weight: 800;
+	font-size: 13px;
+	line-height: 1.25;
+	letter-spacing: -0.3px;
+	color: var(--myinv-accent-color);
+}
+
+/* Same Arells mark sizing as auth success (outside `.auth-page`). */
+.contact-page .auth-success-arells-mark .home-loader-icon-wrap.auth-success-arells-icon-wrap {
+	width: 49px;
+	height: 50px;
+}
+
+.contact-page .auth-success-arells-mark .home-loader-icon-img,
+.contact-page .auth-success-arells-mark .home-loader-icon-wrap img {
+	width: 49px;
+	height: 50px;
+	max-width: 49px;
+}
+
+.contact-page .auth-success-arells-mark .home-loader-icon-tint {
+	animation: none !important;
+	background: var(--myinv-accent-color);
+	opacity: 1;
 }
 
 .home-loader-overlay {
