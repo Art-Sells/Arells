@@ -362,8 +362,6 @@ test('public profile view only passes settings for the signed-in viewer; aliases
     '../../lib/server/agentProfiles': profiles,
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
     '../../lib/server/profilePage': load('lib/server/profilePage.ts', {
-      '../feedReturn': load('lib/feedReturn.ts', {}),
-      '../profileReturns': load('lib/profileReturns.ts', { './publicPortfolio': publicPortfolio }),
       '../publicPortfolio': publicPortfolio,
       './agentConversations': { readPublishedReturn: async () => null },
       './agentProfiles': profiles,

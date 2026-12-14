@@ -38,10 +38,7 @@ const PNL = { '24hr': 13.25, '1wk': -2080, '1mnth': 0, '3mnth': null, '1yr': 100
 const PNL_PCT = { '24hr': -1.25, '1wk': -5.2, '1mnth': 0, '3mnth': null, '1yr': 12.5 };
 const portfolioLib = load('lib/publicPortfolio.ts', {});
 const returnsLib = load('lib/profileReturns.ts', { './publicPortfolio': portfolioLib });
-const feedReturnLib = load('lib/feedReturn.ts', {});
 const profilePageLib = ({ portfolios = {}, profiles = {}, published = async () => null } = {}) => load('lib/server/profilePage.ts', {
-  '../feedReturn': feedReturnLib,
-  '../profileReturns': returnsLib,
   '../publicPortfolio': portfolioLib,
   './agentConversations': { readPublishedReturn: published },
   './agentProfiles': profiles,
@@ -882,12 +879,9 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
   let maxAgeMs;
   let fund = {};
   const params = { agentName: profile.handle };
-  const metadata = await generateMetadata({ params });
-  assert.equal(metadata.alternates.canonical, `/${profile.handle}`);
-  assert.deepEqual(calls, [['snapshot', profile.handle]], 'the card reads only the public snapshot, never the viewer');
+  assert.equal((await generateMetadata({ params })).alternates.canonical, `/${profile.handle}`);
   await assert.rejects(page({ params: { agentName: profile.handle.toUpperCase() } }), /\/public-account/);
-  assert.equal(calls.length, 1);
-  calls.length = 0;
+  assert.deepEqual(calls, [], 'the link preview and redirects read neither the snapshot nor the viewer');
   const { props } = await page({ params });
   assert.equal(props.feed.publicHandle, profile.handle);
   assert.equal(props.owner.id, viewer.id);
@@ -926,32 +920,21 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
 
 const NO_PNL = { '24hr': null, '1wk': null, '1mnth': null, '3mnth': null, '1yr': null };
 
-test('share card states the day result the profile header shows, and its version follows what it draws', () => {
+test('share card states the name and tagline, and its version follows the photo and name', () => {
   const { shareCard, shareCardImage } = profilePageLib();
   const agent = { handle: 'vesper-4', name: 'Vesper-4', avatarUrl: '/images/home/agent-preview/vesper-4.webp' };
-  const result = (change) => plain(shareCard(agent, change).result);
-  assert.deepEqual(result(2.314), { label: 'Gained:', amount: '+2.31%', direction: 'gain' });
-  assert.deepEqual(result(-1.84), { label: 'Lost:', amount: '−1.84%', direction: 'loss' });
-  assert.deepEqual(result(0), { label: 'Gained:', amount: '0%', direction: 'flat' });
-  assert.deepEqual(result(-0.004), { label: 'Lost:', amount: '−<0.01%', direction: 'loss' });
-  assert.deepEqual(result(1234.5), { label: 'Gained:', amount: '+1,234.5%', direction: 'gain' });
-  assert.equal(result(null), null);
-  assert.equal(result(Number.NaN), null);
-
-  const card = shareCard(agent, 2.314);
+  const card = shareCard(agent);
   assert.match(card.version, /^[0-9a-f]{16}$/);
-  assert.equal(shareCard(agent, 2.312).version, card.version, 'the same drawn text keeps the cached image');
-  for (const changed of [shareCard(agent, -2.314), shareCard(agent, null), shareCard({ ...agent, name: 'Vesper-5' }, 2.314),
-    shareCard({ ...agent, avatarUrl: null }, 2.314)]) {
+  assert.equal(shareCard({ ...agent }).version, card.version, 'the same card keeps the cached image');
+  for (const changed of [shareCard({ ...agent, name: 'Vesper-5' }), shareCard({ ...agent, avatarUrl: null })]) {
     assert.notEqual(changed.version, card.version);
   }
   assert.deepEqual(plain(shareCardImage(card)), {
-    url: `/vesper-4/share-card?v=${card.version}`, width: 1200, height: 630, alt: 'Vesper-4. Gained: +2.31%',
+    url: `/vesper-4/share-card?v=${card.version}`, width: 1200, height: 630, alt: 'Vesper-4 helps your investments never die',
   });
-  assert.equal(shareCardImage(shareCard(agent, null)).alt, 'Vesper-4');
 });
 
-test('a member’s day percent shows on their profile and share card only while their agent publishes', async () => {
+test('a member’s day percent shows on their profile only while their agent publishes, and never on the share card', async () => {
   const member = {
     id: 'member-id', email: 'member@example.invalid', handle: 'jordan-lee', name: 'Jordan Lee', avatarUrl: null,
     sharedSymbols: ['MSFT'], publishingEnabled: true, handleChangedAt: null,
@@ -959,6 +942,7 @@ test('a member’s day percent shows on their profile and share card only while 
   let published = async ({ publishingEnabled }) => publishingEnabled
     ? { changePercent: 1.47, periodStart: '2026-12-12', periodEnd: '2026-12-13' }
     : null;
+  const reads = [];
   const { default: page, generateMetadata } = load('app/[agentName]/page.tsx', {
     react: { cache: (fn) => fn },
     'next/navigation': { redirect: (href) => { throw Error(href); }, notFound: () => { throw Error('not found'); } },
@@ -969,7 +953,7 @@ test('a member’s day percent shows on their profile and share card only while 
     '../../lib/server/profilePage': profilePageLib({
       portfolios: { getPublicPortfolioAgentByHandle: () => null },
       profiles: { getAgentProfileByHandle: async (handle) => handle === member.handle ? member : null },
-      published: (profile) => published(profile),
+      published: (profile) => { reads.push(profile.handle); return published(profile); },
     }),
     '../../lib/server/publicPortfolios': { isPublicPortfolioSnapshotStale: () => false },
   });
@@ -984,7 +968,8 @@ test('a member’s day percent shows on their profile and share card only while 
   const metadata = await generateMetadata({ params });
   const [image] = metadata.openGraph.images;
   assert.match(image.url, /^\/jordan-lee\/share-card\?v=[0-9a-f]{16}$/);
-  assert.deepEqual([image.width, image.height, image.alt], [1200, 630, 'Jordan Lee. Gained: +1.47%']);
+  assert.deepEqual([image.width, image.height, image.alt], [1200, 630, 'Jordan Lee helps your investments never die']);
+  assert.deepEqual(reads, [], 'the link preview never reads the day’s return');
   assert.deepEqual(plain({ ...metadata.openGraph, images: undefined }),
     { type: 'profile', username: 'jordan-lee', title: 'Jordan Lee', url: '/jordan-lee' });
   assert.deepEqual(plain(metadata.twitter), { card: 'summary_large_image', title: 'Jordan Lee', images: [plain(image)] });
@@ -997,8 +982,7 @@ test('a member’s day percent shows on their profile and share card only while 
 
   member.publishingEnabled = false;
   const hidden = await generateMetadata({ params });
-  assert.equal(hidden.openGraph.images[0].alt, 'Jordan Lee');
-  assert.notEqual(hidden.openGraph.images[0].url, image.url);
+  assert.deepEqual(plain(hidden.openGraph.images), [plain(image)], 'publishing doesn’t change the card');
   const { props: privateProps } = await page({ params });
   assert.equal(privateProps.pnlPercent, undefined);
   assert.deepEqual(header(privateProps), ['Gained: 0%', '$0.00']);
@@ -1006,7 +990,6 @@ test('a member’s day percent shows on their profile and share card only while 
   member.publishingEnabled = true;
   published = async () => { throw Error('snapshot unavailable'); };
   assert.equal((await page({ params })).props.pnlPercent, undefined);
-  assert.equal((await generateMetadata({ params })).openGraph.images[0].alt, 'Jordan Lee');
   assert.deepEqual(plain(await generateMetadata({ params: { agentName: 'nobody' } })), {});
 });
 
@@ -1022,15 +1005,8 @@ test('share card route draws the PNG, caches only the current version, and falls
   let avatar = async () => sharp({ create: { width: 256, height: 256, channels: 3, background: '#3366ff' } }).webp().toBuffer();
   const avatarReads = [];
   const lib = profilePageLib({
-    portfolios: {
-      getPublicPortfolioAgentByHandle: (handle) => handle === managed.handle ? managed : null,
-      readPublicPortfolioSnapshot: async () => ({
-        observedAt: '2026-12-13T12:00:00.000Z', holdings: [], trades: [], pnlUsd: NO_PNL,
-        performance: { changePercent: 2.314, periodStart: '2026-12-12', periodEnd: '2026-12-13' },
-      }),
-    },
+    portfolios: { getPublicPortfolioAgentByHandle: (handle) => handle === managed.handle ? managed : null },
     profiles: { getAgentProfileByHandle: async (handle) => handle === member.handle ? member : null },
-    published: async () => ({ changePercent: -1.84, periodStart: '2026-12-12', periodEnd: '2026-12-13' }),
   });
   const fetched = [];
   const route = (cwd) => load('app/[agentName]/share-card/route.tsx', {
@@ -1056,17 +1032,35 @@ test('share card route draws the PNG, caches only the current version, and falls
     return { response, png, metadata: png && await sharp(png).metadata() };
   };
   const photoCenter = async (png) => [...await sharp(png).extract({ left: 246, top: 315, width: 1, height: 1 }).removeAlpha().raw().toBuffer()];
+  const textSide = async (png) => {
+    const { data, info } = await sharp(png).extract({ left: 420, top: 0, width: 780, height: 630 }).removeAlpha().raw()
+      .toBuffer({ resolveWithObject: true });
+    let lines = 0;
+    let colored = 0;
+    let inkedAbove = false;
+    for (let y = 0; y < info.height; y++) {
+      let inked = false;
+      for (let i = y * info.width * 3; i < (y + 1) * info.width * 3; i += 3) {
+        const low = Math.min(data[i], data[i + 1], data[i + 2]);
+        if (Math.max(data[i], data[i + 1], data[i + 2]) - low > 12) colored++;
+        if (low < 200) inked = true;
+      }
+      if (inked && !inkedAbove) lines++;
+      inkedAbove = inked;
+    }
+    return { lines, colored };
+  };
   const { GET } = route(join(__dirname, '..'));
 
-  const current = await lib.readShareCard({ kind: 'managed', profile: managed });
-  const vault = await draw(GET, managed.handle, current.version);
+  const vault = await draw(GET, managed.handle, lib.shareCard(managed).version);
   assert.equal(vault.response.status, 200);
   assert.equal(vault.response.headers.get('content-type'), 'image/png');
   assert.equal(vault.response.headers.get('cache-control'), 'public, max-age=86400, immutable');
   assert.deepEqual([vault.metadata.format, vault.metadata.width, vault.metadata.height], ['png', 1200, 630]);
+  assert.deepEqual(await textSide(vault.png), { lines: 2, colored: 0 }, 'the name, then the tagline, in grays with no Gained/Lost');
 
   const outdated = await draw(GET, member.handle, 'not-the-current-card');
-  assert.equal(outdated.response.headers.get('cache-control'), 'no-store', 'an old link gets today’s card, uncached');
+  assert.equal(outdated.response.headers.get('cache-control'), 'no-store', 'an old link gets the current card, uncached');
   assert.deepEqual(avatarReads, [member.id]);
   const [red, green, blue] = await photoCenter(outdated.png);
   assert.ok(Math.abs(red - 0x33) < 8 && Math.abs(green - 0x66) < 8 && Math.abs(blue - 0xff) < 8, 'the saved WebP photo is drawn');

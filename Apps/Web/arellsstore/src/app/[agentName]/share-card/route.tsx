@@ -4,7 +4,7 @@ import { ImageResponse } from 'next/og';
 import sharp from 'sharp';
 import { readAgentAvatar } from '../../../lib/server/agentProfiles';
 import {
-  findAgentProfile, readShareCard, SHARE_CARD_SIZE, type FoundAgentProfile, type ShareCard,
+  findAgentProfile, shareCard, SHARE_CARD_SIZE, SHARE_CARD_TAGLINE, type FoundAgentProfile, type ShareCard,
 } from '../../../lib/server/profilePage';
 import { getSiteMetadataBase } from '../../../lib/siteMetadataBase';
 
@@ -13,9 +13,7 @@ export const runtime = 'nodejs';
 
 const FONT = 'Liberation Sans';
 const INK = '#232322';
-const MUTED = '#54504f';
 const SILVER = '#c0c0c0';
-const RESULT_COLORS = { gain: '#246145', loss: '#a3213d', flat: MUTED } as const;
 const PHOTO = 300;
 const RING = 8;
 const PHOTO_PIXELS = 460;
@@ -113,19 +111,9 @@ function Card({ card, photo }: { card: ShareCard; photo: string }) {
         }}>
           {card.name}
         </div>
-        {card.result && (
-          <div style={{
-            display: 'flex', justifyContent: 'center', marginTop: 26, padding: '26px 32px', borderRadius: 22,
-            border: `2px solid ${SILVER}`, background: '#f2f2f2',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', fontSize: 52, color: MUTED }}>
-              <span style={{ marginRight: 15 }}>{card.result.label}</span>
-              <span style={{ fontWeight: 700, letterSpacing: -1, color: RESULT_COLORS[card.result.direction] }}>
-                {card.result.amount}
-              </span>
-            </div>
-          </div>
-        )}
+        <div style={{ display: 'flex', marginTop: 18, fontSize: 40, lineHeight: 1.2, color: INK }}>
+          {SHARE_CARD_TAGLINE}
+        </div>
       </div>
     </div>
   );
@@ -134,9 +122,10 @@ function Card({ card, photo }: { card: ShareCard; photo: string }) {
 export async function GET(request: Request, { params }: Params) {
   const found = await findAgentProfile(params.agentName);
   if (!found) return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
-  const [card, fonts, photo] = await Promise.all([readShareCard(found), loadFonts(), photoSource(found)]);
+  const card = shareCard(found.profile);
+  const [fonts, photo] = await Promise.all([loadFonts(), photoSource(found)]);
   const image = new ImageResponse(<Card card={card} photo={photo} />, { ...SHARE_CARD_SIZE, fonts });
-  // A versioned link always draws the same card; anything else is today's card and isn't cached.
+  // A versioned link always draws the same card; anything else is the current card and isn't cached.
   const current = new URL(request.url).searchParams.get('v') === card.version;
   image.headers.set('cache-control', current ? 'public, max-age=86400, immutable' : 'no-store');
   return image;

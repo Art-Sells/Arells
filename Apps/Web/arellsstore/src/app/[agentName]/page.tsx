@@ -8,8 +8,7 @@ import {
 } from '../../lib/server/agentProfiles';
 import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import {
-  findAgentProfile, memberReturns, readMemberDayChange, readProfileSnapshot, readShareCard, shareCardImage,
-  type FoundAgentProfile,
+  findAgentProfile, memberReturns, readMemberDayChange, readProfileSnapshot, shareCard, shareCardImage,
 } from '../../lib/server/profilePage';
 import { isPublicPortfolioSnapshotStale } from '../../lib/server/publicPortfolios';
 
@@ -18,8 +17,6 @@ export const runtime = 'nodejs';
 
 type Props = { params: { agentName: string } };
 const findProfile = cache(findAgentProfile);
-const readSnapshot = cache(readProfileSnapshot);
-const readMemberDay = cache(readMemberDayChange);
 
 async function getViewerOwnerView(session: { email: string } | null, viewed?: AgentProfile) {
   if (!session) return undefined;
@@ -33,15 +30,11 @@ function accountHandleFor(owner?: ReturnType<typeof agentOwnerView>) {
   return owner?.handle ?? null;
 }
 
-function shareCardFor(found: FoundAgentProfile) {
-  return readShareCard(found, { snapshot: readSnapshot, member: readMemberDay });
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const result = await findProfile(params.agentName);
   if (!result) return {};
   const { handle, name } = result.profile;
-  const images = [shareCardImage(await shareCardFor(result))];
+  const images = [shareCardImage(shareCard(result.profile))];
   return {
     title: name,
     alternates: { canonical: `/${handle}` },
@@ -60,7 +53,7 @@ export default async function AgentProfilePage({ params }: Props) {
 
   if (result.kind === 'managed') {
     const [snapshot, owner] = await Promise.all([
-      readSnapshot(profile.handle),
+      readProfileSnapshot(profile.handle),
       getViewerOwnerView(session),
     ]);
     const preview = getLocalAgentPreview(session?.email);
@@ -79,7 +72,7 @@ export default async function AgentProfilePage({ params }: Props) {
   const [badges, owner, dayChange] = await Promise.all([
     getPublicAgentBadges(result.profile),
     getViewerOwnerView(session, result.profile),
-    readMemberDay(result.profile),
+    readMemberDayChange(result.profile),
   ]);
   // User balances and dollar performance are private, including on the owner's public profile.
   // Only the day percent their agent already publishes in posts is shown.
