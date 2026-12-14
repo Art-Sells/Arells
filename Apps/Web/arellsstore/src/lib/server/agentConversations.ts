@@ -51,6 +51,14 @@ function publicPerformance(data: FeedPerformance): FeedPerformance {
   };
 }
 
+/** The confirmed return a member's next post would state. Private until their agent publishes. */
+export async function readPublishedReturn(profile: AgentProfile): Promise<FeedPerformance | null> {
+  if (!profile.publishingEnabled) return null;
+  const snapshot = await readInvestmentSnapshot(profile.email).catch(() => null);
+  const evidence = buildFeedEvidence(snapshot, profile.sharedSymbols, Date.now(), generationSettings().maxAge);
+  return evidence && publicPerformance(evidence.performance);
+}
+
 async function projectThread(
   thread: SavedThread,
   getProfile: (id: string) => Promise<AgentProfile | null>,

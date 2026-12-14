@@ -4,6 +4,9 @@ export const INVESTMENT_CONNECTION_MESSAGE = 'arells-investment-connection';
 /** Fired after a successful Settings (or off-Home) portal connect so the Account Connected modal can open. */
 export const INVESTMENT_CONNECTED_EVENT = 'arells:investment-connected';
 
+const POPUP_FEATURES = 'popup=yes,width=520,height=780';
+const POPUP_NAME = 'arells-investment-connection';
+
 export function announceInvestmentConnected() {
   window.dispatchEvent(new Event(INVESTMENT_CONNECTED_EVENT));
 }
@@ -24,11 +27,32 @@ function isPortalResult(value: unknown): value is Exclude<InvestmentPortalResult
 }
 
 /**
- * Opens the SnapTrade portal in a popup so the current page is not navigated away.
- * Falls back to a full-page assign if the popup is blocked.
+ * Open the portal popup during the click gesture (before any await).
+ * Callers that fetch a URL first must use this so the popup isn’t blocked.
  */
-export function openInvestmentConnectionPortal(url: string): Promise<InvestmentPortalResult> {
-  const popup = window.open(url, 'arells-investment-connection', 'popup=yes,width=520,height=780');
+export function openInvestmentConnectionPopupShell(): Window | null {
+  return window.open('about:blank', POPUP_NAME, POPUP_FEATURES);
+}
+
+/**
+ * Opens the SnapTrade portal in a popup so the current page is not navigated away.
+ * Pass a shell from `openInvestmentConnectionPopupShell` when the URL is fetched after click.
+ * Falls back to a full-page assign if the popup is blocked and no shell was provided.
+ */
+export function openInvestmentConnectionPortal(
+  url: string,
+  shell?: Window | null,
+): Promise<InvestmentPortalResult> {
+  let popup: Window | null = null;
+  if (shell && !shell.closed) {
+    try {
+      shell.location.href = url;
+      popup = shell;
+    } catch {
+      popup = null;
+    }
+  }
+  if (!popup) popup = window.open(url, POPUP_NAME, POPUP_FEATURES);
   if (!popup) {
     window.location.assign(url);
     return new Promise(() => {});

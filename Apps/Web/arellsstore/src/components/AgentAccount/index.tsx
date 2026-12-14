@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { FeedPerformance } from '../../lib/agentFeed';
+import { periodPercent } from '../../lib/profileReturns';
 import { displaySymbol, PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
 import AboutButton from '../AboutButton';
@@ -72,66 +73,6 @@ function displayBadges(badges: Props['badges']) {
     if (!shown.has(symbol)) shown.set(symbol, { ...badge, symbol });
   }
   return [...shown.values()];
-}
-
-function rangePercent(
-  range: PortfolioRange,
-  pnlPercent: Props['pnlPercent'],
-  performance: Props['performance'],
-) {
-  const listed = pnlPercent?.[range];
-  if (listed != null && Number.isFinite(listed)) return listed;
-  if (range !== '24hr') return null;
-  const daily = performance?.changePercent;
-  return daily != null && Number.isFinite(daily) ? daily : null;
-}
-
-/** Recover account equity from any period that published both $ and a non-zero %. */
-function equityBase(
-  pnlPercent: Props['pnlPercent'],
-  pnlUsd: Props['pnlUsd'],
-  performance: Props['performance'],
-  pnlEquity: Props['pnlEquity'],
-) {
-  const stored = pnlEquity && PORTFOLIO_RANGES.map((key) => pnlEquity[key]).find((value) => value != null && value > 0);
-  if (stored != null && Number.isFinite(stored)) return stored;
-  for (const key of PORTFOLIO_RANGES) {
-    const dollars = pnlUsd?.[key];
-    const percent = rangePercent(key, pnlPercent, performance);
-    if (dollars == null || percent == null || percent === 0) continue;
-    if (!Number.isFinite(dollars) || !Number.isFinite(percent)) continue;
-    const equity = dollars / (percent / 100);
-    if (Number.isFinite(equity) && equity !== 0) return equity;
-  }
-  return null;
-}
-
-function periodPercent(
-  range: PortfolioRange,
-  pnlPercent: Props['pnlPercent'],
-  pnlUsd: Props['pnlUsd'],
-  performance: Props['performance'],
-  pnlEquity: Props['pnlEquity'],
-) {
-  const dollars = pnlUsd?.[range];
-  const opening = pnlEquity?.[range];
-  // Vaults: % is always $ over that period's opening equity so Lost/Gained tracks the dollar line.
-  if (dollars != null && Number.isFinite(dollars) && opening != null && opening > 0) {
-    const fromEquity = (dollars / opening) * 100;
-    if (Number.isFinite(fromEquity)) return fromEquity;
-  }
-
-  const listed = rangePercent(range, pnlPercent, performance);
-  // A stored 0% with non-zero dollars is stale/wrong — fall through and recover.
-  if (listed != null && !(listed === 0 && dollars != null && dollars !== 0)) return listed;
-
-  if (dollars == null || !Number.isFinite(dollars)) return null;
-  if (dollars === 0) return 0;
-
-  const equity = equityBase(pnlPercent, pnlUsd, performance, pnlEquity);
-  if (equity == null) return null;
-  const estimated = (dollars / equity) * 100;
-  return Number.isFinite(estimated) ? estimated : null;
 }
 
 function DailyPerformance({ change }: { change?: number | null }) {

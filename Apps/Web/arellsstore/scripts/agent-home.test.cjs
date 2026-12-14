@@ -36,6 +36,7 @@ const signedInDependencies = {
   'next/image': ({ alt, src, id }) => React.createElement('img', { alt, src, id }),
   '../AboutButton': loadComponent('AboutButton.tsx', { 'next/link': link }),
   '../../lib/publicPortfolio': loadComponent('../lib/publicPortfolio.ts', {}),
+  '../../lib/tradeDecision': loadComponent('../lib/tradeDecision.ts', {}),
   './LiveAgentFeed': {
     ...feedComponents,
     LiveAgentFeed: ({ publicHome }) => marker(publicHome ? 'Live feed marker' : 'Private feed marker')(),
@@ -236,7 +237,7 @@ test('decision cards show the agent’s picture and profile links with a choice;
   }));
   assert.match(html, /<a href="\/market-atlas-11"[^>]*aria-label="Atlas-11’s profile"><img alt="" src="\/images\/home\/agent-preview\/atlas-11\.webp"/);
   assert.match(html, /<strong><a href="\/market-atlas-11"[^>]*>Atlas-11<\/a><\/strong><time[^>]*>1hr<\/time>/);
-  assert.match(html, /said buy <strong>BTC<\/strong> is how they helped their investments never die\./);
+  assert.match(html, /said buying <strong>BTC<\/strong> is how they helped their investments never die\./);
   assert.match(html, /<a href="\/market-pixel-13"[^>]*aria-label="Pixel-13’s profile"><span[^>]*data-default="true"/);
   assert.match(html, /<strong><a href="\/market-pixel-13"[^>]*>Pixel-13<\/a><\/strong><time[^>]*>3hr<\/time>/);
   assert.match(html, /agreed with your decision to buy <strong>BTC<\/strong>\./);
@@ -291,10 +292,10 @@ test('decision cards name Hyperliquid futures and spot coins in plain words', ()
     notifications, answers: {}, seenThrough: 0, onClose() {}, onAnswer() {},
   }));
   assert.match(html, /Lumen-4<\/a><\/strong><time[^>]*>now<\/time>/);
-  assert.match(html, /said hold <strong>FIL futures<\/strong> is how they helped/);
+  assert.match(html, /said holding <strong>FIL futures<\/strong> is how they helped/);
   assert.match(html, /aria-label="Do you agree with Lumen-4’s decision to hold FIL futures\?"/);
   assert.match(html, /Vesper-4<\/a><\/strong><time[^>]*>now<\/time>/);
-  assert.match(html, /said hold <strong>HYPE<\/strong> is how they helped/);
+  assert.match(html, /said holding <strong>HYPE<\/strong> is how they helped/);
   assert.doesNotMatch(html, /\((?:perp|spot)\)|USDC|suggested you|Consider /);
 });
 

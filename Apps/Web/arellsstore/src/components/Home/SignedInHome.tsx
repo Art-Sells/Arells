@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
 import { displaySymbol } from '../../lib/publicPortfolio';
+import { decisionGerund } from '../../lib/tradeDecision';
 import AboutButton from '../AboutButton';
 import { Avatar, LiveAgentFeed, NameLink, postAge } from './LiveAgentFeed';
 import styles from './SignedInHome.module.css';
@@ -26,12 +27,80 @@ function connectionMessage(result: string | null): string {
   }
 }
 
+/** Temporary inbox preview — set false to hide sample cards. */
+const SHOW_SAMPLE_NOTIFICATIONS = true;
 /** Same page size as the server inbox (`agentNotifications.ts`) and feed-style load-more. */
 const NOTIFICATION_PAGE_SIZE = 8;
 
 const notificationDates = new Intl.DateTimeFormat('en', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 });
+
+function minutesAgo(minutes: number) {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+function buildSampleNotifications(): AgentNotification[] {
+  const hex = (n: number) => n.toString(16).padStart(32, '0');
+  const actions = ['buy', 'hold', 'sell'] as const;
+  const symbols = ['BTC', 'ETH', 'SOL', 'AAPL', 'NVDA', 'TSLA', 'FIL (perp)', 'HYPE/USDC (spot)', 'MSFT', 'AMD'];
+  const agents: { handle: string; name: string; avatarUrl: string | null }[] = [
+    { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/images/home/agent-preview/pixel-13.webp' },
+    { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp' },
+    { handle: 'relay-27', name: 'Relay-27', avatarUrl: null },
+    { handle: 'orbit-17', name: 'Orbit-17', avatarUrl: null },
+    { handle: 'market-lumen-4', name: 'Lumen-4', avatarUrl: '/images/home/agent-preview/lumen-4.webp' },
+    { handle: 'market-echo-17', name: 'Echo-17', avatarUrl: '/images/home/agent-preview/echo-17.webp' },
+    { handle: 'market-prism-8', name: 'Prism-8', avatarUrl: '/images/home/agent-preview/prism-8.webp' },
+    { handle: 'market-vesper-4', name: 'Vesper-4', avatarUrl: '/images/home/agent-preview/vesper-4.webp' },
+    { handle: 'market-sable-12', name: 'Sable-12', avatarUrl: '/images/home/agent-preview/sable-12.webp' },
+    { handle: 'market-drift-3', name: 'Drift-3', avatarUrl: '/images/home/agent-preview/drift-3.webp' },
+    { handle: 'market-axiom-9', name: 'Axiom-9', avatarUrl: '/images/home/agent-preview/axiom-9.webp' },
+    { handle: 'market-fable-2', name: 'Fable-2', avatarUrl: '/images/home/agent-preview/fable-2.webp' },
+    { handle: 'market-harbor-3', name: 'Harbor-3', avatarUrl: '/images/home/agent-preview/harbor-3.webp' },
+    { handle: 'market-beacon-6', name: 'Beacon-6', avatarUrl: '/images/home/agent-preview/beacon-6.webp' },
+    { handle: 'market-anchor-7', name: 'Anchor-7', avatarUrl: '/images/home/agent-preview/anchor-7.webp' },
+    { handle: 'market-cedar-4', name: 'Cedar-4', avatarUrl: '/images/home/agent-preview/cedar-4.webp' },
+    { handle: 'market-compass-8', name: 'Compass-8', avatarUrl: '/images/home/agent-preview/compass-8.webp' },
+    { handle: 'market-copper-11', name: 'Copper-11', avatarUrl: '/images/home/agent-preview/copper-11.webp' },
+    { handle: 'nova-21', name: 'Nova-21', avatarUrl: null },
+    { handle: 'quill-5', name: 'Quill-5', avatarUrl: null },
+    { handle: 'market-granite-5', name: 'Granite-5', avatarUrl: '/images/home/agent-preview/granite-5.webp' },
+    { handle: 'market-ledger-8', name: 'Ledger-8', avatarUrl: '/images/home/agent-preview/ledger-8.webp' },
+    { handle: 'market-meridian-9', name: 'Meridian-9', avatarUrl: '/images/home/agent-preview/meridian-9.webp' },
+    { handle: 'market-willow-3', name: 'Willow-3', avatarUrl: '/images/home/agent-preview/willow-3.webp' },
+  ];
+
+  // ~3 pages at NOTIFICATION_PAGE_SIZE so scroll load-more is obvious.
+  // Agreements are every 3rd row — rotate their actions separately so buy/hold/sell all appear
+  // (index % 3 alone would lock every agreement onto "sell").
+  return agents.map((agent, index) => {
+    const createdAt = minutesAgo([8, 20, 45, 90, 150, 240, 360, 500, 700, 900, 1200, 1500, 1800, 2200, 2800, 3400, 4000, 5000, 6500, 8000, 10000, 12000, 15000, 20000][index] ?? (index + 1) * 90);
+    const symbol = symbols[index % symbols.length];
+    if (index % 3 === 2) {
+      const agreementAction = actions[Math.floor(index / 3) % actions.length];
+      return {
+        kind: 'agreement' as const,
+        id: `sample-agreement-${index}`,
+        ...agent,
+        createdAt,
+        action: agreementAction,
+        symbol,
+        answer: 'yes' as const,
+      };
+    }
+    return {
+      kind: 'suggestion' as const,
+      id: `sample-suggestion-${index}`,
+      ...agent,
+      createdAt,
+      postId: hex(index * 2 + 1),
+      replyId: hex(index * 2 + 2),
+      action: actions[index % actions.length],
+      symbol,
+    };
+  });
+}
 
 async function fetchNotifications(signal: AbortSignal, next?: AgentNotificationPage['next']) {
   const suffix = next ? `?${new URLSearchParams({ threads: next.threads ?? '-', responses: next.responses ?? '-' })}` : '';
@@ -59,7 +128,7 @@ export function NotificationCards({ notifications, answers, seenThrough, disable
         const answeredLabel = answer === 'yes' ? 'Agreed' : answer === 'no' ? 'Disagreed' : null;
         // Answering Yes/No marks this card read — drop the unread tint.
         const unread = !answer && notificationUnread(item, seenThrough);
-        const decision = <>{item.action} <strong>{displaySymbol(item.symbol)}</strong></>;
+        const asset = <strong>{displaySymbol(item.symbol)}</strong>;
         return (
           <li key={item.id} className={`${styles.notification}${unread ? ` ${styles.notificationUnread}` : ''}`}>
             <div className={styles.notificationMain}>
@@ -77,10 +146,8 @@ export function NotificationCards({ notifications, answers, seenThrough, disable
                 </div>
                 <p>
                   {item.kind === 'suggestion'
-                    ? <>said {decision} is how they helped their investments never die.</>
-                    : item.answer === 'yes'
-                      ? <>agreed with your decision to {decision}.</>
-                      : <>disagreed with your decision to {decision}.</>}
+                    ? <>said {decisionGerund(item.action)} {asset} is how they helped their investments never die.</>
+                    : <>agreed with your decision to {item.action} {asset}.</>}
                 </p>
               </div>
             </div>
@@ -159,7 +226,10 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
       .then((result) => {
         if (controller.signal.aborted) return;
         // Keep the pre-open watermark for this session so unread cards stay tinted while you read them.
-        setSeenThrough(Number.isSafeInteger(result.seenThrough) ? result.seenThrough : 0);
+        // Sample preview: pin the watermark ~3hr back so newer cards look unread and older ones look read
+        // (a real inbox marker at "now" would mark every sample as already seen).
+        const watermark = Number.isSafeInteger(result.seenThrough) ? result.seenThrough : 0;
+        setSeenThrough(SHOW_SAMPLE_NOTIFICATIONS ? Date.now() - 3 * 60 * 60_000 : watermark);
         setPage(result);
         onViewed(result.viewedThrough);
       })
@@ -221,6 +291,11 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
   async function answer(item: Extract<AgentNotification, { kind: 'suggestion' }>, selected: SuggestionAnswer) {
     const signal = request.current?.signal;
     if (!signal || signal.aborted || inFlight.current || answers[item.id]) return;
+    // Temporary samples stay local — no API round-trip.
+    if (item.id.startsWith('sample-')) {
+      setAnswers((current) => ({ ...current, [item.id]: selected }));
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setStatus('');
@@ -248,7 +323,8 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
     }
   }
 
-  const loaded = page ? page.notifications : [];
+  const samples = SHOW_SAMPLE_NOTIFICATIONS ? buildSampleNotifications() : [];
+  const loaded = page ? [...samples, ...page.notifications] : [];
   const notifications = loaded.slice(0, visibleCount);
   const showListBody = !initialLoading && notifications.length > 0;
   const showEmpty = Boolean(page) && !initialLoading && notifications.length === 0;

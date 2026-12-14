@@ -334,6 +334,11 @@ test('avatar write is owner-only and public reads serve only the current re-enco
   assert.equal(metadata.exif, undefined);
   assert.equal(metadata.width, 256);
   assert.equal(metadata.height, 256);
+  const { avatarUrl } = updated.body.profile;
+  assert.ok((await profiles.readAgentAvatar({ id: profile.id, avatarUrl })).equals(avatar.body), 'share cards read the same photo');
+  assert.equal(await profiles.readAgentAvatar({ id: profile.id, avatarUrl: null }), null);
+  assert.equal(await profiles.readAgentAvatar({ id: 'someone-else', avatarUrl }), null, 'only the profile’s own photo URL is read');
+  assert.equal(await profiles.readAgentAvatar({ id: profile.id, avatarUrl: `${avatarUrl}&x=1` }), null);
   const removed = await handler({ ...write, body: { id: profile.id, remove: true }, session: { email: alice } }, response());
   assert.equal(removed.statusCode, 200);
   assert.equal(removed.body.profile.avatarUrl, null);
@@ -348,6 +353,7 @@ test('public profile view only passes settings for the signed-in viewer; aliases
   const storedCount = stub.objects.size;
   const redirects = { redirect: (href) => { throw new Error(href); }, notFound: () => { throw new Error('not found'); } };
   let email;
+  const publicPortfolio = load('lib/publicPortfolio.ts', {});
   const { default: renderProfile } = load('app/[agentName]/page.tsx', {
     react: { cache: (fn) => fn },
     'next/navigation': redirects,
@@ -355,7 +361,15 @@ test('public profile view only passes settings for the signed-in viewer; aliases
     '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
     '../../lib/server/agentProfiles': profiles,
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
-    '../../lib/server/publicPortfolios': { getPublicPortfolioAgentByHandle: () => null },
+    '../../lib/server/profilePage': load('lib/server/profilePage.ts', {
+      '../feedReturn': load('lib/feedReturn.ts', {}),
+      '../profileReturns': load('lib/profileReturns.ts', { './publicPortfolio': publicPortfolio }),
+      '../publicPortfolio': publicPortfolio,
+      './agentConversations': { readPublishedReturn: async () => null },
+      './agentProfiles': profiles,
+      './publicPortfolios': { getPublicPortfolioAgentByHandle: () => null },
+    }),
+    '../../lib/server/publicPortfolios': {},
   });
   for (email of [undefined, 'no-profile@example.invalid']) {
     const { props } = await renderProfile({ params: { agentName: profile.handle } });

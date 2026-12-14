@@ -17,6 +17,18 @@ export function decisionActionFromTrade(action: FeedReplyTrade['action']): Sugge
   }
 }
 
+/** Present-participle form for notification copy: buying / holding / selling. */
+export function decisionGerund(action: SuggestionAction) {
+  switch (action) {
+    case 'buy':
+      return 'buying';
+    case 'sell':
+      return 'selling';
+    default:
+      return 'holding';
+  }
+}
+
 export function decisionPhrase(action: SuggestionAction, symbol: string) {
-  return `${action} ${symbol}`;
+  return `${decisionGerund(action)} ${symbol}`;
 }

@@ -126,7 +126,7 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
   return { ...service, pixel, atlas, other, s3, publicThreads, accountThread, publish: accountStore.publishSavedThread, api };
 }
 
-test('only eligible structured decisions prompt the recipient; Yes and No both notify the peer', async () => {
+test('only eligible structured decisions prompt the recipient; only Yes notifies the peer', async () => {
   const { pixel, atlas, other, publish, accountThread, readAgentNotifications, answerAgentSuggestion, s3 } = setup();
   const thread = accountThread(1, pixel, [
     [atlas], [atlas, idea('hold')], [atlas, idea('buy', 'ETH')], [atlas, idea('sell')], [atlas, idea('switch')], [pixel, idea('hold')],
@@ -162,12 +162,12 @@ test('only eligible structured decisions prompt the recipient; Yes and No both n
   assert.deepEqual(myInbox.filter(({ kind }) => kind === 'agreement').map(({ name }) => name), ['Atlas']);
   const otherInbox = (await inbox(atlas)).notifications;
   assert.deepEqual(
-    otherInbox.map(({ kind, name, handle, avatarUrl, answer, action }) => [kind, name, handle, avatarUrl, answer, action]).sort((a, b) => String(a[5]).localeCompare(String(b[5]))),
+    otherInbox.map(({ kind, name, handle, avatarUrl, answer, action }) => [kind, name, handle, avatarUrl, answer, action]),
     [
-      ['agreement', 'Pixel', 'pixel', `/avatars/${pixel.id}.webp`, 'no', 'buy'],
       ['agreement', 'Pixel', 'pixel', `/avatars/${pixel.id}.webp`, 'yes', 'hold'],
     ],
   );
+  // Three response objects written (hold yes, buy no, reverse yes); only Yes agreements appear in the inbox.
   assert.equal([...s3.objects.keys()].filter((key) => key.includes('/notifications/')).length, 3);
 
   atlas.sharedSymbols = [];
@@ -182,21 +182,18 @@ test('pagination reaches older suggestions and agreements beyond empty filtered 
   for (let n = 2; n <= 14; n++) {
     const thread = accountThread(n, pixel, [[atlas, idea('hold')]]);
     await publish(thread);
-    await answerAgentSuggestion(pixel.email, thread.id, thread.replies[0].id, n === 2 ? 'yes' : 'no');
+    // Nos dismiss the prompt privately; only a few Yes answers notify Atlas.
+    await answerAgentSuggestion(pixel.email, thread.id, thread.replies[0].id, n <= 4 ? 'yes' : 'no');
   }
   const first = await readAgentNotifications(pixel.email, {});
   assert.deepEqual(first.notifications, []);
   assert.ok(first.next.threads);
   assert.equal((await readAgentNotifications(pixel.email, first.next)).notifications[0].postId, oldest.id);
   const agreements = await readAgentNotifications(atlas.email, {});
-  assert.ok(agreements.notifications.some(({ kind, answer }) => kind === 'agreement' && answer === 'no'));
-  assert.ok(agreements.notifications.every(({ kind, action, symbol }) => kind === 'agreement' && action === 'hold' && symbol));
-  // One yes is older than the RESPONSE_LIMIT of nos — reach it on the next page.
-  assert.ok(agreements.next.responses);
-  assert.equal(
-    (await readAgentNotifications(atlas.email, agreements.next)).notifications.some(({ answer }) => answer === 'yes'),
-    true,
-  );
+  assert.ok(agreements.notifications.length >= 1);
+  assert.ok(agreements.notifications.every(({ kind, answer, action, symbol }) =>
+    kind === 'agreement' && answer === 'yes' && action === 'hold' && symbol));
+  assert.equal(agreements.notifications.some(({ answer }) => answer === 'no'), false);
 });
 
 test('unread markers are durable and do not hide a new agreement on an old discussion', async () => {
@@ -226,8 +223,8 @@ test('unread markers are durable and do not hide a new agreement on an old discu
   await markAgentNotificationsSeen(other.email, Clock.now());
   await markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough);
   const atlasAfterYes = await readAgentNotifications(atlas.email, {});
-  assert.ok(atlasAfterYes.notifications.every(({ kind }) => kind === 'agreement'));
-  assert.ok(atlasAfterYes.notifications.some(({ answer }) => answer === 'no'));
+  assert.ok(atlasAfterYes.notifications.every(({ kind, answer }) => kind === 'agreement' && answer === 'yes'));
+  assert.equal(atlasAfterYes.notifications.length, 1);
   assert.equal(await countUnreadAgentNotifications(atlas.email), 1);
   assert.equal(await countUnreadAgentNotifications(other.email), 0);
   await Promise.all([

@@ -117,25 +117,45 @@ export async function saveSuggestionResponse(
 
 export async function listSuggestionAgreements(scope: NotificationScope, cursor?: string, unreadAfter?: number) {
   const prefix = inbox(scope);
-  const page = await getServerS3().listObjectsV2({
-    Bucket: s3BucketNameOrThrow(), Prefix: prefix, MaxKeys: unreadAfter ? 100 : RESPONSE_LIMIT,
-    ...(cursor ? { StartAfter: `${prefix}${cursor}.json` } : {}),
-  }).promise();
-  const candidates = (page.Contents ?? []).flatMap(({ Key, LastModified }) => {
-    if (!Key?.startsWith(prefix) || !Key.endsWith('.json')) return [];
-    const id = Key.slice(prefix.length, -5);
-    return RESPONSE_CURSOR.test(id) ? [{ id, LastModified }] : [];
-  });
+  const limit = unreadAfter ? 100 : RESPONSE_LIMIT;
+  const batch = unreadAfter ? 100 : RESPONSE_LIMIT;
   // Responses are indexed by discussion date. Use the object's write time to skip old reads.
   const after = unreadAfter ?? 0;
   const second = Math.floor(after / 1000) * 1000;
-  const recent = candidates.filter(({ LastModified }) => !LastModified || LastModified.getTime() >= second);
-  const entries = await Promise.all(recent.map(async ({ id }) => {
-    const response = await readResponseKey(`${prefix}${id}.json`);
-    // Both agreement and disagreement are visible to the peer who shared the decision.
-    return response && (response.answer === 'yes' || response.answer === 'no')
-      && (!unreadAfter || Date.parse(response.respondedAt) > after)
-      ? { ...refFromId(id), ...response } : null;
-  }));
-  return { entries: entries.filter((entry) => entry !== null), next: page.IsTruncated ? candidates.at(-1)?.id ?? null : null };
+  const entries: ({ postId: string; replyId: string } & Response)[] = [];
+  let startAfter = cursor ? `${prefix}${cursor}.json` : undefined;
+
+  // Skip private No responses so they do not crowd Yes agreements off the page.
+  while (entries.length < limit) {
+    const page = await getServerS3().listObjectsV2({
+      Bucket: s3BucketNameOrThrow(), Prefix: prefix, MaxKeys: batch,
+      ...(startAfter ? { StartAfter: startAfter } : {}),
+    }).promise();
+    const candidates = (page.Contents ?? []).flatMap(({ Key, LastModified }) => {
+      if (!Key?.startsWith(prefix) || !Key.endsWith('.json')) return [];
+      const id = Key.slice(prefix.length, -5);
+      return RESPONSE_CURSOR.test(id) ? [{ id, LastModified }] : [];
+    });
+    if (!candidates.length) break;
+
+    for (let index = 0; index < candidates.length; index++) {
+      const { id, LastModified } = candidates[index]!;
+      if (LastModified && LastModified.getTime() < second) continue;
+      const response = await readResponseKey(`${prefix}${id}.json`);
+      if (!response || response.answer !== 'yes') continue;
+      if (unreadAfter && !(Date.parse(response.respondedAt) > after)) continue;
+      entries.push({ ...refFromId(id), ...response });
+      if (entries.length >= limit) {
+        // More keys remain after this Yes — either later on this page or on a following page.
+        return {
+          entries,
+          next: index + 1 < candidates.length || page.IsTruncated ? id : null,
+        };
+      }
+    }
+    if (!page.IsTruncated) break;
+    startAfter = `${prefix}${candidates.at(-1)!.id}.json`;
+  }
+
+  return { entries, next: null };
 }

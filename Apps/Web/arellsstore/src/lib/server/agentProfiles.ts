@@ -265,6 +265,16 @@ export async function getAgentProfileByHandle(handle: string): Promise<AgentProf
   return materialize(record.value);
 }
 
+/** The saved photo behind a profile's `avatarUrl`; null when there isn't one. */
+export async function readAgentAvatar(profile: Pick<AgentProfile, 'id' | 'avatarUrl'>): Promise<Buffer | null> {
+  const version = /[?&]v=([^&]+)$/.exec(profile.avatarUrl ?? '')?.[1];
+  if (!version || profile.avatarUrl !== avatarUrl(profile.id, version)) return null;
+  const { Body } = await getServerS3().getObject({
+    Bucket: s3BucketNameOrThrow(), Key: agentAvatarKey(profile.id, version),
+  }).promise();
+  return Buffer.isBuffer(Body) ? Body : null;
+}
+
 export async function listPublishingAgentProfiles(limit = 100): Promise<AgentProfile[]> {
   const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
   const result: AgentProfile[] = [];

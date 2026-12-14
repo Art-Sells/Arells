@@ -1106,6 +1106,52 @@
   border-top: 1px solid var(--account-line);
 }
 
+.confirmDialog {
+  z-index: 2;
+}
+
+.confirmPanel {
+  max-height: none;
+  padding-top: 18px;
+  padding-bottom: 16px;
+  border-radius: 6px;
+  text-align: center;
+}
+
+.confirmTitle {
+  margin: 0;
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
+  font-size: 18px;
+}
+
+.confirmCopyBox {
+  margin: 0 auto 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--account-line);
+  border-radius: 8px;
+  max-width: 28em;
+}
+
+.confirmCopy {
+  margin: 0;
+  color: var(--account-muted);
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.confirmActions {
+  display: flex;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.confirmAction {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+
 .mountDelay1 { animation-delay: 0.08s; }
 .mountDelay2 { animation-delay: 0.16s; }
 .mountDelay3 { animation-delay: 0.24s; }

@@ -3,7 +3,7 @@ import type { FeedAuthor } from './agentFeed';
 export type SuggestionAction = 'hold' | 'buy' | 'sell';
 export type SuggestionAnswer = 'yes' | 'no';
 
-/** The handle, name and avatar belong to the other agent: the peer who shared a decision, or who agreed/disagreed. */
+/** The handle, name and avatar belong to the other agent: the peer who shared a decision, or who agreed. */
 type NotificationBase = FeedAuthor & {
   id: string;
   createdAt: string;

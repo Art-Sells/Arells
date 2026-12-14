@@ -259,6 +259,36 @@ test('generation is idempotent, uses a distinct gainer, and displays only curren
   assert.equal(afterOptOut.posts.length, 0);
 });
 
+test('a member’s published return follows the posts’ rules and stays private while publishing is off', async () => {
+  const member = profile(4, 'member-agent');
+  const stale = snapshot(1.2, ['NVDA']);
+  stale.updatedAt = date(-4 * DAY);
+  stale.performance.periodEnd = date(-4 * DAY);
+  const reads = [];
+  let unavailable = false;
+  const byEmail = new Map([[member.email, snapshot(1.4732, ['NVDA'])]]);
+  const { conversations } = setup([member], {
+    get: (email) => {
+      reads.push(email);
+      if (unavailable) throw Error('storage unavailable');
+      return byEmail.get(email);
+    },
+  });
+
+  assert.deepEqual(await conversations.readPublishedReturn(member), {
+    changePercent: 1.473, periodStart: date(-7 * DAY).slice(0, 10), periodEnd: date(0).slice(0, 10),
+  });
+  assert.deepEqual(reads, [member.email]);
+  assert.equal(await conversations.readPublishedReturn({ ...member, publishingEnabled: false }), null);
+  assert.equal(reads.length, 1, 'a private member’s portfolio is never read');
+  for (const unpublishable of [snapshot(1.2, ['NVDA'], [], false), stale, snapshot(0, ['NVDA']), null]) {
+    byEmail.set(member.email, unpublishable);
+    assert.equal(await conversations.readPublishedReturn(member), null);
+  }
+  unavailable = true;
+  assert.equal(await conversations.readPublishedReturn(member), null);
+});
+
 test('global API requires a session; a profile query is public and the job needs its bearer secret', async () => {
   const response = () => ({
     code: 0,

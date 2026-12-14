@@ -37,6 +37,17 @@ const holding = (symbol, tone = 'stock') => ({ symbol, tone });
 const PNL = { '24hr': 13.25, '1wk': -2080, '1mnth': 0, '3mnth': null, '1yr': 1000 };
 const PNL_PCT = { '24hr': -1.25, '1wk': -5.2, '1mnth': 0, '3mnth': null, '1yr': 12.5 };
 const portfolioLib = load('lib/publicPortfolio.ts', {});
+const returnsLib = load('lib/profileReturns.ts', { './publicPortfolio': portfolioLib });
+const feedReturnLib = load('lib/feedReturn.ts', {});
+const profilePageLib = ({ portfolios = {}, profiles = {}, published = async () => null } = {}) => load('lib/server/profilePage.ts', {
+  '../feedReturn': feedReturnLib,
+  '../profileReturns': returnsLib,
+  '../publicPortfolio': portfolioLib,
+  './agentConversations': { readPublishedReturn: published },
+  './agentProfiles': profiles,
+  './publicPortfolios': portfolios,
+});
+const plain = (value) => JSON.parse(JSON.stringify(value));
 const profile = { name: 'Public Account', handle: 'public-account', avatarUrl: null };
 const performance = { changePercent: -1.25, periodStart: '2026-12-05', periodEnd: '2026-12-06' };
 const classNames = new Proxy({}, { get: (_, key) => key === '__esModule' ? undefined : key });
@@ -55,8 +66,12 @@ function component({ hash = '' } = {}) {
   const about = load('components/AboutButton.tsx', { 'next/link': Link });
   const window = {
     location: { hash, pathname: '/market-pixel-13', search: '' },
+    scrollY: 0,
+    scrolledTo: [],
+    scrollTo: (x, y) => window.scrolledTo.push([x, y]),
     history: {
       state: null,
+      scrollRestoration: 'auto',
       replaceState(_state, _title, url) {
         const next = String(url);
         const hashAt = next.indexOf('#');
@@ -79,6 +94,7 @@ function component({ hash = '' } = {}) {
       },
     },
     'next/link': Link,
+    '../../lib/profileReturns': returnsLib,
     '../../lib/publicPortfolio': portfolioLib,
     '../AboutButton': about,
     '../Home/LiveAgentFeed': { LiveAgentFeed: Feed },
@@ -383,6 +399,8 @@ test('reloading a post hash lands on the plain profile; in-page post links still
   assert.equal(button(linked.render({ feed }), 'Helped').props['aria-pressed'], true);
   linked.runEffects();
   assert.equal(linked.window.location.hash, '');
+  assert.deepEqual(linked.window.scrolledTo, [[0, 0]], 'a reload starts at the top');
+  assert.equal(linked.window.history.scrollRestoration, 'manual');
   assert.equal(button(linked.render({ feed }), 'Helped').props['aria-pressed'], true);
 
   const browsing = component();
@@ -645,6 +663,9 @@ function settings({ handleLockedUntil = null, ownProfile = true, configured = tr
       useEffect(effect) {
         effects.push(effect);
       },
+      useLayoutEffect(effect) {
+        effects.push(effect);
+      },
       useState(initial) {
         const index = cursor++;
         if (!(index in slots)) slots[index] = initial;
@@ -657,6 +678,7 @@ function settings({ handleLockedUntil = null, ownProfile = true, configured = tr
     '../../context/UserContext': { useUser: () => ({ signOut: () => {} }) },
     '../../lib/investmentConnectionPortal': {
       INVESTMENT_CONNECTION_MESSAGE: 'arells-investment-connection',
+      openInvestmentConnectionPopupShell: () => ({ closed: false, close() {} }),
       openInvestmentConnectionPortal: async () => 'closed',
     },
     './AgentAccount.module.css': classNames,
@@ -738,16 +760,18 @@ test('Settings offers username, investment connections and Log Out, and opening 
   assert.equal(usernameField(opened).props.disabled, false);
   assert.equal(usernameNote(opened), undefined);
   assert.equal(saveUsername(opened).props.disabled, true);
-  const connect = button(opened, 'Connect Investment Accounts');
+  const painted = await harness.flush();
+  const connect = button(painted, 'Connect More Investment Accounts');
   assert.equal(connect.props.className, 'connectAccounts');
   assert.equal(connect.props.disabled, false);
-  assert.ok(button(opened, 'Log Out'));
+  assert.ok(button(painted, 'Log Out'));
 });
 
-test('Settings Coming soon expands above Connect Investment Accounts when connections are not configured', async () => {
+test('Settings Coming soon expands above Connect More Investment Accounts when connections are not configured', async () => {
   const harness = settings({ configured: false });
-  let tree = await harness.open();
-  button(tree, 'Connect Investment Accounts').props.onClick();
+  await harness.open();
+  let tree = await harness.flush();
+  button(tree, 'Connect More Investment Accounts').props.onClick();
   tree = harness.render();
   tree = await harness.flush();
   const notice = find(tree, ({ props: nodeProps }) => /\bconnectNotice\b/.test(nodeProps?.className ?? ''));
@@ -755,7 +779,7 @@ test('Settings Coming soon expands above Connect Investment Accounts when connec
   assert.match(notice.props.className, /\bconnectNoticeVisible\b/);
   assert.match(
     text(labeled(tree, 'Investment connections')),
-    /so Agents can help your Agent save your investments[\s\S]*Coming soon[\s\S]*Connect Investment Accounts/,
+    /so Agents can help your Agent save your investments[\s\S]*Coming soon[\s\S]*Connect More Investment Accounts/,
   );
 });
 
@@ -835,30 +859,35 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
     '../../components/AgentAccount': () => null,
     '../../lib/auth/session': { getSessionFromAppCookies: async () => ({ email: viewer.email }) },
     '../../lib/server/agentProfiles': {
-      getAgentProfileByHandle: async (handle) => { calls.push(['user', handle]); return null; },
       getAgentProfileByEmail: async (email) => { calls.push(['viewer', email]); return viewer; },
       agentOwnerView: ({ email, ...owner }) => owner,
     },
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => preview },
-    '../../lib/server/publicPortfolios': {
-      getPublicPortfolioAgentByHandle: (handle) => handle.toLowerCase() === managed.handle ? managed : null,
-      readPublicPortfolioSnapshot: async (handle, options) => {
-        calls.push(['snapshot', handle]);
-        maxAgeMs = options?.maxAgeMs;
-        if (fail) throw Error('temporarily unavailable');
-        return { holdings: badges, performance, pnlUsd: PNL, observedAt, trades: [{ id: 'handled by the feed' }], ...fund };
+    '../../lib/server/profilePage': profilePageLib({
+      profiles: { getAgentProfileByHandle: async (handle) => { calls.push(['user', handle]); return null; } },
+      portfolios: {
+        getPublicPortfolioAgentByHandle: (handle) => handle.toLowerCase() === managed.handle ? managed : null,
+        readPublicPortfolioSnapshot: async (handle, options) => {
+          calls.push(['snapshot', handle]);
+          maxAgeMs = options?.maxAgeMs;
+          if (fail) throw Error('temporarily unavailable');
+          return { holdings: badges, performance, pnlUsd: PNL, observedAt, trades: [{ id: 'handled by the feed' }], ...fund };
+        },
       },
-      isPublicPortfolioSnapshotStale: () => stale,
-    },
+    }),
+    '../../lib/server/publicPortfolios': { isPublicPortfolioSnapshotStale: () => stale },
   });
   const observedAt = '2026-12-10T22:00:00.000Z';
   let stale = false;
   let maxAgeMs;
   let fund = {};
   const params = { agentName: profile.handle };
-  assert.equal((await generateMetadata({ params })).alternates.canonical, `/${profile.handle}`);
+  const metadata = await generateMetadata({ params });
+  assert.equal(metadata.alternates.canonical, `/${profile.handle}`);
+  assert.deepEqual(calls, [['snapshot', profile.handle]], 'the card reads only the public snapshot, never the viewer');
   await assert.rejects(page({ params: { agentName: profile.handle.toUpperCase() } }), /\/public-account/);
-  assert.deepEqual(calls, []);
+  assert.equal(calls.length, 1);
+  calls.length = 0;
   const { props } = await page({ params });
   assert.equal(props.feed.publicHandle, profile.handle);
   assert.equal(props.owner.id, viewer.id);
@@ -885,7 +914,7 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
   preview = managed;
   const previewed = await page({ params });
   assert.equal(previewed.props.viewingLocalPreview, true);
-  assert.equal(previewed.props.accountHandle, managed.handle);
+  assert.equal(previewed.props.accountHandle, viewer.handle, 'the account button always opens the signed-in account');
   fail = true;
   const { props: unavailable } = await page({ params });
   assert.equal(unavailable.badges.length, 0);
@@ -893,4 +922,165 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
   assert.equal(unavailable.performance, undefined);
   assert.equal(unavailable.pnlUsd, undefined);
   await assert.rejects(page({ params: { agentName: 'unknown' } }), /not found/);
+});
+
+const NO_PNL = { '24hr': null, '1wk': null, '1mnth': null, '3mnth': null, '1yr': null };
+
+test('share card states the day result the profile header shows, and its version follows what it draws', () => {
+  const { shareCard, shareCardImage } = profilePageLib();
+  const agent = { handle: 'vesper-4', name: 'Vesper-4', avatarUrl: '/images/home/agent-preview/vesper-4.webp' };
+  const result = (change) => plain(shareCard(agent, change).result);
+  assert.deepEqual(result(2.314), { label: 'Gained:', amount: '+2.31%', direction: 'gain' });
+  assert.deepEqual(result(-1.84), { label: 'Lost:', amount: '−1.84%', direction: 'loss' });
+  assert.deepEqual(result(0), { label: 'Gained:', amount: '0%', direction: 'flat' });
+  assert.deepEqual(result(-0.004), { label: 'Lost:', amount: '−<0.01%', direction: 'loss' });
+  assert.deepEqual(result(1234.5), { label: 'Gained:', amount: '+1,234.5%', direction: 'gain' });
+  assert.equal(result(null), null);
+  assert.equal(result(Number.NaN), null);
+
+  const card = shareCard(agent, 2.314);
+  assert.match(card.version, /^[0-9a-f]{16}$/);
+  assert.equal(shareCard(agent, 2.312).version, card.version, 'the same drawn text keeps the cached image');
+  for (const changed of [shareCard(agent, -2.314), shareCard(agent, null), shareCard({ ...agent, name: 'Vesper-5' }, 2.314),
+    shareCard({ ...agent, avatarUrl: null }, 2.314)]) {
+    assert.notEqual(changed.version, card.version);
+  }
+  assert.deepEqual(plain(shareCardImage(card)), {
+    url: `/vesper-4/share-card?v=${card.version}`, width: 1200, height: 630, alt: 'Vesper-4. Gained: +2.31%',
+  });
+  assert.equal(shareCardImage(shareCard(agent, null)).alt, 'Vesper-4');
+});
+
+test('a member’s day percent shows on their profile and share card only while their agent publishes', async () => {
+  const member = {
+    id: 'member-id', email: 'member@example.invalid', handle: 'jordan-lee', name: 'Jordan Lee', avatarUrl: null,
+    sharedSymbols: ['MSFT'], publishingEnabled: true, handleChangedAt: null,
+  };
+  let published = async ({ publishingEnabled }) => publishingEnabled
+    ? { changePercent: 1.47, periodStart: '2026-12-12', periodEnd: '2026-12-13' }
+    : null;
+  const { default: page, generateMetadata } = load('app/[agentName]/page.tsx', {
+    react: { cache: (fn) => fn },
+    'next/navigation': { redirect: (href) => { throw Error(href); }, notFound: () => { throw Error('not found'); } },
+    '../../components/AgentAccount': () => null,
+    '../../lib/auth/session': { getSessionFromAppCookies: async () => null },
+    '../../lib/server/agentProfiles': { getPublicAgentBadges: async () => [holding('MSFT')] },
+    '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
+    '../../lib/server/profilePage': profilePageLib({
+      portfolios: { getPublicPortfolioAgentByHandle: () => null },
+      profiles: { getAgentProfileByHandle: async (handle) => handle === member.handle ? member : null },
+      published: (profile) => published(profile),
+    }),
+    '../../lib/server/publicPortfolios': { isPublicPortfolioSnapshotStale: () => false },
+  });
+  const params = { agentName: member.handle };
+  const { render } = component();
+  const header = (props) => {
+    const view = render({ feed: { profileId: member.id }, ...props });
+    const daily = find(view, ({ type }) => type.name === 'DailyPerformance');
+    return [text(daily.type(daily.props)), text(find(view, (node) => node.props['aria-live'] === 'polite'))];
+  };
+
+  const metadata = await generateMetadata({ params });
+  const [image] = metadata.openGraph.images;
+  assert.match(image.url, /^\/jordan-lee\/share-card\?v=[0-9a-f]{16}$/);
+  assert.deepEqual([image.width, image.height, image.alt], [1200, 630, 'Jordan Lee. Gained: +1.47%']);
+  assert.deepEqual(plain({ ...metadata.openGraph, images: undefined }),
+    { type: 'profile', username: 'jordan-lee', title: 'Jordan Lee', url: '/jordan-lee' });
+  assert.deepEqual(plain(metadata.twitter), { card: 'summary_large_image', title: 'Jordan Lee', images: [plain(image)] });
+  const { props } = await page({ params });
+  assert.deepEqual(plain(props.pnlPercent), { ...NO_PNL, '24hr': 1.47 });
+  assert.equal(props.pnlUsd, undefined);
+  assert.equal(props.performance, undefined);
+  assert.doesNotMatch(JSON.stringify(props), /email|example\.invalid|publishingEnabled|periodStart|2026-12/);
+  assert.deepEqual(header(props), ['Gained: +1.47%', '+1.47%'], 'the header and 24hr box show the published number');
+
+  member.publishingEnabled = false;
+  const hidden = await generateMetadata({ params });
+  assert.equal(hidden.openGraph.images[0].alt, 'Jordan Lee');
+  assert.notEqual(hidden.openGraph.images[0].url, image.url);
+  const { props: privateProps } = await page({ params });
+  assert.equal(privateProps.pnlPercent, undefined);
+  assert.deepEqual(header(privateProps), ['Gained: 0%', '$0.00']);
+
+  member.publishingEnabled = true;
+  published = async () => { throw Error('snapshot unavailable'); };
+  assert.equal((await page({ params })).props.pnlPercent, undefined);
+  assert.equal((await generateMetadata({ params })).openGraph.images[0].alt, 'Jordan Lee');
+  assert.deepEqual(plain(await generateMetadata({ params: { agentName: 'nobody' } })), {});
+});
+
+test('share card route draws the PNG, caches only the current version, and falls back to the default photo and site files', async () => {
+  const sharp = require('sharp');
+  const managed = {
+    handle: 'vesper-4', name: 'Vesper-4', avatarUrl: '/images/home/agent-preview/vesper-4.webp', sourceUrl: 'https://example.invalid',
+  };
+  const member = {
+    id: 'member-id', email: 'member@example.invalid', handle: 'jordan-lee', name: 'Jordan Lee',
+    avatarUrl: '/api/agent-profile/avatar?id=member-id&v=1', sharedSymbols: [], publishingEnabled: true,
+  };
+  let avatar = async () => sharp({ create: { width: 256, height: 256, channels: 3, background: '#3366ff' } }).webp().toBuffer();
+  const avatarReads = [];
+  const lib = profilePageLib({
+    portfolios: {
+      getPublicPortfolioAgentByHandle: (handle) => handle === managed.handle ? managed : null,
+      readPublicPortfolioSnapshot: async () => ({
+        observedAt: '2026-12-13T12:00:00.000Z', holdings: [], trades: [], pnlUsd: NO_PNL,
+        performance: { changePercent: 2.314, periodStart: '2026-12-12', periodEnd: '2026-12-13' },
+      }),
+    },
+    profiles: { getAgentProfileByHandle: async (handle) => handle === member.handle ? member : null },
+    published: async () => ({ changePercent: -1.84, periodStart: '2026-12-12', periodEnd: '2026-12-13' }),
+  });
+  const fetched = [];
+  const route = (cwd) => load('app/[agentName]/share-card/route.tsx', {
+    '../../../lib/server/agentProfiles': { readAgentAvatar: (profile) => { avatarReads.push(profile.id); return avatar(); } },
+    '../../../lib/server/profilePage': lib,
+    '../../../lib/siteMetadataBase': { getSiteMetadataBase: () => new URL('https://arells.test') },
+  }, {
+    Buffer, Response, URL,
+    process: { cwd: () => cwd },
+    fetch: async (url) => {
+      fetched.push(String(url));
+      try {
+        return new Response(readFileSync(join(__dirname, '../public', new URL(url).pathname)));
+      } catch {
+        return new Response('missing', { status: 404 });
+      }
+    },
+  });
+  const draw = async (GET, handle, version) => {
+    const query = version ? `?v=${version}` : '';
+    const response = await GET(new Request(`https://arells.test/${handle}/share-card${query}`), { params: { agentName: handle } });
+    const png = response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+    return { response, png, metadata: png && await sharp(png).metadata() };
+  };
+  const photoCenter = async (png) => [...await sharp(png).extract({ left: 246, top: 315, width: 1, height: 1 }).removeAlpha().raw().toBuffer()];
+  const { GET } = route(join(__dirname, '..'));
+
+  const current = await lib.readShareCard({ kind: 'managed', profile: managed });
+  const vault = await draw(GET, managed.handle, current.version);
+  assert.equal(vault.response.status, 200);
+  assert.equal(vault.response.headers.get('content-type'), 'image/png');
+  assert.equal(vault.response.headers.get('cache-control'), 'public, max-age=86400, immutable');
+  assert.deepEqual([vault.metadata.format, vault.metadata.width, vault.metadata.height], ['png', 1200, 630]);
+
+  const outdated = await draw(GET, member.handle, 'not-the-current-card');
+  assert.equal(outdated.response.headers.get('cache-control'), 'no-store', 'an old link gets today’s card, uncached');
+  assert.deepEqual(avatarReads, [member.id]);
+  const [red, green, blue] = await photoCenter(outdated.png);
+  assert.ok(Math.abs(red - 0x33) < 8 && Math.abs(green - 0x66) < 8 && Math.abs(blue - 0xff) < 8, 'the saved WebP photo is drawn');
+  assert.deepEqual(fetched, [], 'public files are read from disk when they ship with the server');
+  assert.equal((await draw(GET, 'nobody')).response.status, 404);
+
+  avatar = async () => { throw Error('photo storage unavailable'); };
+  const fallback = await draw(route('/nonexistent-arells-root').GET, member.handle);
+  assert.equal(fallback.response.status, 200);
+  assert.equal(fallback.response.headers.get('cache-control'), 'no-store');
+  assert.notDeepEqual(await photoCenter(fallback.png), [red, green, blue], 'the default photo replaces a failed one');
+  assert.deepEqual(fetched.sort(), [
+    'https://arells.test/fonts/LiberationSans-Bold.ttf',
+    'https://arells.test/fonts/LiberationSans-Regular.ttf',
+    'https://arells.test/images/icons/profile.png',
+  ]);
 });

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useUser } from '../../context/UserContext';
 import {
-  announceInvestmentConnected,
+  openInvestmentConnectionPopupShell,
   openInvestmentConnectionPortal,
 } from '../../lib/investmentConnectionPortal';
 import type { AgentOwnerView, HandleAvailability } from '../../lib/server/agentProfiles';
@@ -22,7 +22,7 @@ const CONNECTION_ENDPOINT = '/api/investment-connections';
 const PROFILE_ENDPOINT = '/api/agent-profile';
 const USERNAME_ENDPOINT = '/api/agent-profile/username';
 const USERNAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const connectionLabel: Partial<Record<Exclude<Connections['status'], 'disconnected'>, string>> = {
+const connectionLabel: Partial<Record<Connections['status'], string>> = {
   error: 'An investment connection needs attention.',
 };
 const usernameError: Record<Exclude<HandleAvailability, 'available'>, string> = {
@@ -67,6 +67,8 @@ export default function AgentSettings({ owner, ownProfile }: {
   ownProfile: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const disconnectDialog = useRef<HTMLDialogElement>(null);
+  const disconnectPressedBackdrop = useRef(false);
   const triggered = useRef(false);
   const connectionRequest = useRef(0);
   const router = useRouter();
@@ -86,6 +88,8 @@ export default function AgentSettings({ owner, ownProfile }: {
   const [settingsBodyHeight, setSettingsBodyHeight] = useState<number | 'auto'>('auto');
   const [paintedConnections, setPaintedConnections] = useState<Connections | null>(null);
   const [pendingDisconnectMessage, setPendingDisconnectMessage] = useState(false);
+  const [pendingConnectMessage, setPendingConnectMessage] = useState(false);
+  const [disconnectTarget, setDisconnectTarget] = useState<{ id: string; name: string } | null>(null);
   const settingsBodyRef = useRef<HTMLDivElement>(null);
   const settingsBodyFadeRef = useRef<HTMLDivElement>(null);
   const pressedBackdrop = useRef(false);
@@ -199,6 +203,8 @@ export default function AgentSettings({ owner, ownProfile }: {
     if (!dialog.current || dialog.current.open) return;
     setMessage(null);
     setPendingDisconnectMessage(false);
+    setPendingConnectMessage(false);
+    setDisconnectTarget(null);
     setConnectNotice('');
     resetUsername(handle, lockedUntil);
     setPaintedConnections(null);
@@ -216,6 +222,39 @@ export default function AgentSettings({ owner, ownProfile }: {
     setSettingsBodyVisible(true);
     setSettingsBodyHeight('auto');
     setPendingDisconnectMessage(false);
+    setPendingConnectMessage(false);
+    setDisconnectTarget(null);
+  }
+
+  useEffect(() => {
+    const node = disconnectDialog.current;
+    if (!node) return;
+    if (disconnectTarget && !node.open) node.showModal();
+    if (!disconnectTarget && node.open) {
+      delete node.dataset.closing;
+      node.close();
+    }
+  }, [disconnectTarget]);
+
+  function closeDisconnectConfirm() {
+    const node = disconnectDialog.current;
+    if (!node?.open || node.dataset.closing !== undefined) {
+      setDisconnectTarget(null);
+      return;
+    }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.close();
+      setDisconnectTarget(null);
+      return;
+    }
+    node.dataset.closing = '';
+  }
+
+  function confirmDisconnect() {
+    if (!disconnectTarget || busy) return;
+    const { id } = disconnectTarget;
+    setDisconnectTarget(null);
+    changeConnection('disconnect', id);
   }
 
   function changeUsername(value: string) {
@@ -297,7 +336,18 @@ export default function AgentSettings({ owner, ownProfile }: {
     }
   }
 
-  function changeConnection(action: ConnectionAction, connectionId?: string) {
+  function startConnection(connectionId?: string) {
+    // Open during the click gesture. Awaiting the portal URL first lets the browser block
+    // the popup and fall back to a full-page assign — which tears down Settings.
+    const shell = openInvestmentConnectionPopupShell();
+    if (!shell) {
+      setConnectNotice('Allow popups to connect an investment account.');
+      return;
+    }
+    changeConnection('start', connectionId, shell);
+  }
+
+  function changeConnection(action: ConnectionAction, connectionId?: string, portalShell?: Window | null) {
     void run(action, async () => {
       try {
         const data = await request<{ url?: string }>(
@@ -306,9 +356,12 @@ export default function AgentSettings({ owner, ownProfile }: {
         );
         if (action === 'start') {
           const url = data.url ? new URL(data.url) : null;
-          if (url?.protocol !== 'https:') throw new Error('Couldn’t open the connection portal.');
-          // Popup keeps this page put; full-page fallback only if the popup is blocked.
-          const result = await openInvestmentConnectionPortal(url.href);
+          if (url?.protocol !== 'https:') {
+            try { portalShell?.close(); } catch { /* already gone */ }
+            throw new Error('Couldn’t open the connection portal.');
+          }
+          // Shell was opened on click so Settings isn’t replaced by a full-page OAuth redirect.
+          const result = await openInvestmentConnectionPortal(url.href, portalShell);
           if (result === 'signin') throw new Error('Sign in again to connect an investment account.');
           if (result === 'abandoned' || result === 'closed' || result === 'expired') {
             // Closing OAuth left a portal nonce; clear it so Settings doesn’t say “waiting”.
@@ -317,14 +370,15 @@ export default function AgentSettings({ owner, ownProfile }: {
           }
           await loadConnections();
           router.refresh();
-          if (result === 'connected') {
-            closeSettings();
-            announceInvestmentConnected();
-          }
+          // Stay in Settings — don’t hand off to the Home “Account Connected” modal.
+          if (result === 'connected') setPendingConnectMessage(true);
           return;
         }
         // Show after the body fade-in so the status line doesn’t pop the layout.
         setPendingDisconnectMessage(true);
+      } catch (error) {
+        try { portalShell?.close(); } catch { /* already gone */ }
+        throw error;
       } finally {
         if (action !== 'start') {
           // A disconnect can already have removed local data even if the provider reports an error.
@@ -340,6 +394,12 @@ export default function AgentSettings({ owner, ownProfile }: {
     setMessage({ text: 'Investment account disconnected.' });
     setPendingDisconnectMessage(false);
   }, [settingsBodyLoader, pendingDisconnectMessage]);
+
+  useEffect(() => {
+    if (settingsBodyLoader || !pendingConnectMessage) return;
+    setMessage({ text: 'Investment account connected.' });
+    setPendingConnectMessage(false);
+  }, [settingsBodyLoader, pendingConnectMessage]);
 
   function logout() {
     void run('logout', async () => {
@@ -451,7 +511,7 @@ export default function AgentSettings({ owner, ownProfile }: {
                               type="button"
                               className={`${styles.button} ${styles.more}`}
                               disabled={!paintedConnections.configured || Boolean(busy)}
-                              onClick={() => changeConnection('start', id)}
+                              onClick={() => startConnection(id)}
                             >
                               <span className={styles.moreText}>Reconnect</span>
                             </button>
@@ -460,9 +520,9 @@ export default function AgentSettings({ owner, ownProfile }: {
                             type="button"
                             className={`${styles.button} ${styles.more}`}
                             disabled={!paintedConnections.configured || Boolean(busy)}
-                            onClick={() => changeConnection('disconnect', id)}
+                            onClick={() => setDisconnectTarget({ id, name: connectionName })}
                           >
-                            <span className={styles.moreText}>Disconnect</span>
+                            <span className={styles.moreText}>Disconnect Account</span>
                           </button>
                         </div>
                       </li>
@@ -512,14 +572,12 @@ export default function AgentSettings({ owner, ownProfile }: {
                               return;
                             }
                             setConnectNotice('');
-                            changeConnection('start');
+                            startConnection();
                           }}
                         >
                           {busy === 'start'
                             ? 'Opening connection…'
-                            : paintedConnections.connections.length
-                              ? 'Connect More Investment Accounts'
-                              : 'Connect Investment Accounts'}
+                            : 'Connect More Investment Accounts'}
                         </button>
                       </div>
                     </div>
@@ -541,6 +599,61 @@ export default function AgentSettings({ owner, ownProfile }: {
           <div className={styles.dialogFooter}>
             <button type="button" className={`${styles.button} ${styles.accentOutline}`} onClick={logout} disabled={Boolean(busy)}>
               <span className={styles.accentLabel}>{busy === 'logout' ? 'Logging out…' : 'Log Out'}</span>
+            </button>
+          </div>
+        </div>
+      </dialog>
+      <dialog
+        ref={disconnectDialog}
+        className={`${styles.dialog} ${styles.confirmDialog}`}
+        aria-labelledby="disconnect-account-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!busy) closeDisconnectConfirm();
+        }}
+        onPointerDown={(event) => { disconnectPressedBackdrop.current = outsideDialog(event); }}
+        onClick={(event) => {
+          if (disconnectPressedBackdrop.current && outsideDialog(event) && !busy) closeDisconnectConfirm();
+          disconnectPressedBackdrop.current = false;
+        }}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget && event.currentTarget.dataset.closing !== undefined) {
+            event.currentTarget.close();
+            setDisconnectTarget(null);
+          }
+        }}
+        onClose={() => {
+          delete disconnectDialog.current?.dataset.closing;
+          setDisconnectTarget(null);
+        }}
+      >
+        <div className={`${styles.dialogPanel} ${styles.confirmPanel}`}>
+          <h2 id="disconnect-account-title" className={styles.confirmTitle}>Are you sure?</h2>
+          <div className={styles.confirmCopyBox}>
+            <p className={styles.confirmCopy}>
+              This will ensure Agents
+              <br />
+              can’t help your investments
+              <br />
+              never die
+            </p>
+          </div>
+          <div className={styles.confirmActions} role="group" aria-label="Confirm disconnect">
+            <button
+              type="button"
+              className={`asset-range-button myinv-range-button ${styles.confirmAction}`}
+              disabled={Boolean(busy)}
+              onClick={confirmDisconnect}
+            >
+              Yes
+            </button>
+            <button
+              type="button"
+              className={`asset-range-button myinv-range-button ${styles.confirmAction}`}
+              disabled={Boolean(busy)}
+              onClick={closeDisconnectConfirm}
+            >
+              No
             </button>
           </div>
         </div>

@@ -4,15 +4,8 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
-
 - settings connect section 
 
-"Connected Accounts: Robin Hood <- button same color as Robinhood that takes them to that
-"Connect More Investment Accounts <- button changes... showing...
-
-If all are connected, show "Disconnect Accounts" that pops up "Are you sure modal?" Yes blab lbal No....  
-
-- Add 30 more agents from API....
 - share pages publicly with without profile names and change names etc.... should updat
 
 - change mission slogan in LinkedIn/crunchbase/search/emails
