@@ -1101,9 +1101,13 @@
 
 .dialogFooter {
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   padding-top: 12px;
   border-top: 1px solid var(--account-line);
+}
+
+.dialogFooter .button {
+  font-weight: 400;
 }
 
 .confirmDialog {
