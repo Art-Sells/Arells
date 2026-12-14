@@ -631,7 +631,7 @@ export default function AgentSettings({ owner, ownProfile }: {
           <h2 id="disconnect-account-title" className={styles.confirmTitle}>Are you sure?</h2>
           <div className={styles.confirmCopyBox}>
             <p className={styles.confirmCopy}>
-              This will ensure Agents
+              Disconnecting will ensure Agents
               <br />
               can’t help your investments
               <br />

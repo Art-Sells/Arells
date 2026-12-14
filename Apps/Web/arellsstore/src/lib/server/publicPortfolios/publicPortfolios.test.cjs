@@ -135,17 +135,23 @@ test('weekly or fortnightly lifetime samples still give three months, and a youn
 });
 
 const fund = loader()('./fund');
-const bars = (...rows) => ({ status: 'OK', results: rows.map(([date, c]) => ({ t: Date.parse(`${date}T05:00:00Z`), c })) });
+const bar = (date, close) => [Date.parse(`${date}T00:00:00Z`), close];
+const bars = (...rows) => ({ symbol: 'CGDV', resolution: '1d', data: rows.map(([date, close]) => bar(date, close)) });
 
-test('fund closes are dated in New York, wait for the session to end and must be recent', () => {
+test('fund closes keep their trading date, wait for the New York close and must be recent', () => {
   assert.equal(new Date(fund.marketClose('2026-07-01')).toISOString(), '2026-07-01T20:00:00.000Z');
   assert.equal(new Date(fund.marketClose('2026-12-09')).toISOString(), '2026-12-09T21:00:00.000Z');
   const closes = fund.readFundCloses(bars(['2026-12-07', 100], ['2026-12-08', 101], ['2026-12-09', 102]), now);
-  assert.deepEqual(closes.map(({ date }) => date), ['2026-12-07', '2026-12-08']);
+  assert.deepEqual(closes.map(({ date, time }) => [date, new Date(time).toISOString()]), [
+    ['2026-12-07', '2026-12-07T21:00:00.000Z'], ['2026-12-08', '2026-12-08T21:00:00.000Z'],
+  ]);
+  const early = { data: [bar('2026-12-03', null), bar('2026-12-04', null), bar('2026-12-07', 100), bar('2026-12-08', 101)] };
+  assert.deepEqual(fund.readFundCloses(early, now).map(({ date }) => date), ['2026-12-07', '2026-12-08']);
   assert.throws(() => fund.readFundCloses(bars(['2026-11-20', 100], ['2026-11-23', 101]), now), /Stale/);
   assert.throws(() => fund.readFundCloses(bars(['2026-12-08', 100], ['2026-12-07', 101]), now), /Unordered/);
   assert.throws(() => fund.readFundCloses(bars(['2026-12-08', 100]), now), /Unavailable/);
-  assert.throws(() => fund.readFundCloses({ results: [{ t: Date.parse('2026-12-08T05:00:00Z'), c: 0 }] }, now), /Invalid/);
+  assert.throws(() => fund.readFundCloses({ data: [bar('2026-12-07', 100), bar('2026-12-08', 0)] }, now), /Invalid/);
+  assert.throws(() => fund.readFundCloses({ status: 'OK', results: [] }, now), /Invalid/);
 });
 
 test('fund returns use the close before each boundary, a young fund reports its whole history, and weekends have no discussion return', () => {
@@ -315,21 +321,26 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
   const ark = sources.find((source) => source.kind === 'fund' && source.fund === 'ARKK').profile.handle;
   const savedFetch = global.fetch;
   const savedClock = Date.now;
-  const savedKeys = { massive: process.env.MASSIVE_API_KEY, stockFit: process.env.STOCKFIT_API_KEY };
-  process.env.MASSIVE_API_KEY = 'test-only';
-  delete process.env.STOCKFIT_API_KEY;
+  const savedKey = process.env.STOCKFIT_API_KEY;
+  process.env.STOCKFIT_API_KEY = 'test-only';
   let clock = now;
   let upstreamFailure = false;
   let portfolioRequests = 0;
   let priceRequests = 0;
-  const bar = (date, c) => ({ t: Date.parse(`${date}T05:00:00Z`), c });
   Date.now = () => clock;
   global.fetch = async (url, opts) => {
     const href = String(url);
-    if (href.startsWith('https://api.massive.com/v2/aggs/ticker/')) {
+    if (href.startsWith('https://api.stockfit.io/')) assert.equal(opts.headers.Authorization, 'Bearer test-only');
+    if (href.startsWith('https://api.stockfit.io/v1/api/price/history?')) {
       priceRequests++;
-      assert.match(href, /apiKey=test-only/);
-      return Response.json({ status: 'OK', results: [bar('2026-12-04', 100), bar('2026-12-07', 102), bar('2026-12-08', 103.02)] });
+      const query = new URL(href).searchParams;
+      assert.deepEqual([query.get('resolution'), query.get('adjusted')], ['1d', 'false']);
+      return Response.json({ ...bars(['2026-12-04', 100], ['2026-12-07', 102], ['2026-12-08', 103.02]), symbol: query.get('symbol') });
+    }
+    if (href.startsWith('https://api.stockfit.io/v1/api/fund/holdings/daily?')) {
+      return Response.json({ totalResults: 1, reportDate: '2026-12-08', data: [
+        { ticker: 'MSFT', title: 'Equity', name: 'MICROSOFT CORP', pctVal: 5.29, balance: 100, units: 'NS' },
+      ] });
     }
     if (href.startsWith('https://arkfunds.io/api/v2/etf/holdings?symbol=')) {
       return Response.json({ date_to: '2026-12-08', holdings: [{ date: '2026-12-08', ticker: 'TSLA', shares: 10, weight: 11.5 }] });
@@ -394,7 +405,8 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.equal(etf.discussionDay, '2026-12-08');
     assert.ok(Math.abs(etf.discussionPerformance.changePercent - 1) < 1e-9);
     assert.deepEqual(Object.values(etf.pnlUsd), [null, null, null, null, null]);
-    assert.equal(etf.holdingsUnavailable, true);
+    assert.deepEqual(etf.holdings, [{ symbol: 'MSFT', tone: 'stock' }]);
+    assert.equal(etf.holdingsUnavailable, undefined);
     assert.deepEqual(etf.trades, []);
     const arkk = await api.readPublicPortfolioSnapshot(ark);
     assert.deepEqual(arkk.holdings, [{ symbol: 'TSLA', tone: 'stock' }]);
@@ -409,9 +421,7 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
   } finally {
     Date.now = savedClock;
     global.fetch = savedFetch;
-    for (const [name, value] of [['MASSIVE_API_KEY', savedKeys.massive], ['STOCKFIT_API_KEY', savedKeys.stockFit]]) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+    if (savedKey === undefined) delete process.env.STOCKFIT_API_KEY;
+    else process.env.STOCKFIT_API_KEY = savedKey;
   }
 });

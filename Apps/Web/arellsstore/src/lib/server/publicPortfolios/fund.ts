@@ -45,19 +45,21 @@ const finite = (value: unknown): number | null => {
   return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : null;
 };
 
-/** Daily bars from Massive's aggregates endpoint; a session counts only after its close. */
+/** Daily `[time, close]` bars from StockFit's price history; a session counts only after its close. */
 export function readFundCloses(raw: unknown, now: number): FundClose[] {
-  const results = asRecord(raw)?.results;
-  if (!Array.isArray(results)) throw new Error('Invalid fund price history');
+  const bars = asRecord(raw)?.data;
+  if (!Array.isArray(bars)) throw new Error('Invalid fund price history');
   const closes: FundClose[] = [];
-  for (const bar of results) {
-    const record = asRecord(bar);
-    const start = record?.t;
-    const close = finite(record?.c);
+  for (const bar of bars) {
+    const [start, value] = Array.isArray(bar) ? bar : [];
+    // Unadjusted history has no values before StockFit's data window.
+    if (value === null) continue;
+    const close = finite(value);
     if (typeof start !== 'number' || !Number.isSafeInteger(start) || close === null || close <= 0) {
       throw new Error('Invalid fund price bar');
     }
-    const { date } = eastern(start);
+    // Bars are stamped at midnight UTC of their trading date.
+    const date = new Date(start).toISOString().slice(0, 10);
     if (closes.length && closes[closes.length - 1].date >= date) throw new Error('Unordered fund price history');
     const time = marketClose(date);
     if (time <= now) closes.push({ date, time, close });

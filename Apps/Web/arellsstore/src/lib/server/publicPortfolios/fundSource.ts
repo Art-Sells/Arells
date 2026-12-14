@@ -6,7 +6,6 @@ import {
 import { HOUR, TRADE_RETENTION } from './normalize';
 import { readCappedJson } from './source';
 
-const MASSIVE = 'https://api.massive.com';
 const STOCKFIT = 'https://api.stockfit.io/v1';
 const ARK = 'https://arkfunds.io/api/v2';
 const ARK_FUNDS = new Set(['ARKK', 'ARKW', 'ARKG', 'ARKQ', 'ARKF', 'ARKX']);
@@ -32,13 +31,15 @@ async function getJson(url: URL, deadline: number, headers: Record<string, strin
   return readCappedJson(response);
 }
 
-function massivePrices(fund: string, now: number, deadline: number) {
-  const key = process.env.MASSIVE_API_KEY?.trim();
-  if (!key) throw new Error('MASSIVE_API_KEY is not set');
-  const url = new URL(`${MASSIVE}/v2/aggs/ticker/${encodeURIComponent(fund)}/range/1/day/` +
-    `${isoDay(now - PRICE_HISTORY_DAYS * 24 * HOUR)}/${isoDay(now)}`);
-  url.search = new URLSearchParams({ adjusted: 'true', sort: 'asc', limit: '50000', apiKey: key }).toString();
-  return getJson(url, deadline);
+function stockFitPrices(fund: string, now: number, deadline: number) {
+  const key = process.env.STOCKFIT_API_KEY?.trim();
+  if (!key) throw new Error('STOCKFIT_API_KEY is not set');
+  const url = new URL(`${STOCKFIT}/api/price/history`);
+  // Unadjusted history is still split-adjusted; it only leaves dividends in, so returns stay price-only.
+  url.search = new URLSearchParams({
+    symbol: fund, resolution: '1d', from: isoDay(now - PRICE_HISTORY_DAYS * 24 * HOUR), to: isoDay(now), adjusted: 'false',
+  }).toString();
+  return getJson(url, deadline, { Authorization: `Bearer ${key}` });
 }
 
 /** ARK's files are free; other issuers' daily files come through StockFit when a key is configured. */
@@ -61,13 +62,12 @@ async function arkTrades(fund: string, now: number, deadline: number) {
   return readArkTrades(await getJson(url, deadline), fund, now);
 }
 
-/** Massive allows about five calls a minute on the current plan, so each fund costs one price call per refresh. */
 export async function fetchFundSnapshot(
   fund: string, previous: PublicPortfolioSnapshot | null, deadline: number,
 ): Promise<PublicPortfolioSnapshot> {
   const now = Date.now();
   const [prices, holdings, published] = await Promise.all([
-    massivePrices(fund, now, deadline),
+    stockFitPrices(fund, now, deadline),
     holdingsFor(fund, deadline),
     ARK_FUNDS.has(fund) ? arkTrades(fund, now, deadline) : null,
   ]);
