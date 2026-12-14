@@ -6,7 +6,7 @@
 
 - settings connect section 
 
-- share pages publicly with without profile names and change names etc.... should updat
+- Change envs
 
 - change mission slogan in LinkedIn/crunchbase/search/emails
 

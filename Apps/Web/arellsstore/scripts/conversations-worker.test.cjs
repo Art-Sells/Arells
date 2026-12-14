@@ -15,13 +15,18 @@ function worker({
   publication = { status: 'published', postsPublished: 1, providerCalls: 1 },
   needsModel = false,
   secret = '{"apiKey":"test-token"}',
+  stockFitSecret = 'stockfit-token',
 } = {}) {
   const calls = [];
-  const env = { AGENT_FEED_GROK_SECRET_ARN: 'test-secret-arn' };
+  const env = {
+    AGENT_FEED_GROK_SECRET_ARN: 'test-secret-arn',
+    AGENT_FEED_STOCKFIT_SECRET_ARN: 'stockfit-secret-arn',
+  };
   class SecretsManager {
     getSecretValue({ SecretId }) {
       calls.push(['secret', SecretId]);
-      return { promise: async () => ({ SecretString: secret }), abort() {} };
+      const body = SecretId === 'stockfit-secret-arn' ? stockFitSecret : secret;
+      return { promise: async () => ({ SecretString: body }), abort() {} };
     }
   }
   const deps = {
@@ -50,23 +55,25 @@ function worker({
       return deps[id];
     }, { env }, { info() {} },
   );
-  return { calls, handler: exports.handler };
+  return { calls, handler: exports.handler, env };
 }
 
-test('scheduled ticks sync first and do not read secrets or call Grok when publishing is not due', async () => {
-  const { calls, handler } = worker({ publication: { status: 'already-ran', postsPublished: 0, providerCalls: 0 } });
+test('scheduled ticks load StockFit before sync and skip Grok when publishing is not due', async () => {
+  const { calls, handler, env } = worker({ publication: { status: 'already-ran', postsPublished: 0, providerCalls: 0 } });
   const result = await handler();
-  assert.deepEqual(calls, ['sync', 'publish']);
+  assert.deepEqual(calls, [['secret', 'stockfit-secret-arn'], 'sync', 'publish']);
+  assert.equal(env.STOCKFIT_API_KEY, 'stockfit-token');
   assert.equal(result.publication.status, 'already-ran');
 });
 
-test('a due publication reads the secret at runtime and reuses it on warm invocations', async () => {
+test('a due publication reads the Grok secret at runtime and reuses secrets on warm invocations', async () => {
   for (const secret of ['test-token', '{"apiKey":"test-token"}']) {
     const { calls, handler } = worker({ needsModel: true, secret });
     await handler();
     await handler();
     assert.deepEqual(calls, [
-      'sync', 'publish', ['secret', 'test-secret-arn'], ['key', 'test-token'], 'model',
+      ['secret', 'stockfit-secret-arn'], 'sync', 'publish',
+      ['secret', 'test-secret-arn'], ['key', 'test-token'], 'model',
       'sync', 'publish', 'model',
     ]);
   }
@@ -78,13 +85,23 @@ test('a failed publication or a fully failed sync fails the invocation for Lambd
   const failedSync = worker({ sync: { status: 'partial', succeeded: [], failed: ['market-kite-9'] } });
   await assert.rejects(failedSync.handler(), /No public portfolio snapshots/);
   // A prior snapshot might still support a new discussion even if a refresh failed.
-  assert.deepEqual(failedSync.calls, ['sync', 'publish']);
+  assert.deepEqual(failedSync.calls, [['secret', 'stockfit-secret-arn'], 'sync', 'publish']);
 });
 
-test('an empty or malformed secret never reaches the model', async () => {
+test('an empty or malformed Grok secret never reaches the model', async () => {
   for (const secret of ['', '{"wrong":"test-token"}', '{invalid']) {
     const { calls, handler } = worker({ needsModel: true, secret });
     await assert.rejects(handler(), /Grok secret/);
-    assert.deepEqual(calls, ['sync', 'publish', ['secret', 'test-secret-arn']]);
+    assert.deepEqual(calls, [
+      ['secret', 'stockfit-secret-arn'], 'sync', 'publish', ['secret', 'test-secret-arn'],
+    ]);
+  }
+});
+
+test('an empty or malformed StockFit secret fails before sync', async () => {
+  for (const stockFitSecret of ['', '{"wrong":"token"}', '{invalid']) {
+    const { calls, handler } = worker({ stockFitSecret });
+    await assert.rejects(handler(), /StockFit secret/);
+    assert.deepEqual(calls, [['secret', 'stockfit-secret-arn']]);
   }
 });

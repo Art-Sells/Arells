@@ -16,7 +16,7 @@ NODE_ENV=development ARELLS_LIVE_FEED_PREVIEW=1 node --test \
 
 The Arells console upload location is `s3://arellsusers/ACF/lambda/function.zip`. In Lambda, choose **Upload from → Amazon S3 location** and use Node.js 22.x, handler `index.handler`, and a 90-second timeout. The worker stores data separately under `ACF/public-portfolios/` and `ACF/public-portfolio-feed/` and does not need access to `ACF/private/`.
 
-For an automated deployment, run these commands from `Apps/Web/arellsstore`. Set `AWS_PROFILE`, `AWS_REGION`, `DATA_BUCKET`, `ARTIFACT_BUCKET`, and `GROK_SECRET_ARN` for the target environment. `DATA_BUCKET` must match the Amplify app’s existing S3 bucket. `ARTIFACT_BUCKET` must be in the Lambda region. Use a Secrets Manager secret containing the Grok token as plain text or JSON with an `apiKey` field. If the bucket or secret uses a customer-managed KMS key, grant this worker role access through that key’s policy or your IAM setup.
+For an automated deployment, run these commands from `Apps/Web/arellsstore`. Set `AWS_PROFILE`, `AWS_REGION`, `DATA_BUCKET`, `ARTIFACT_BUCKET`, `GROK_SECRET_ARN`, and `STOCKFIT_SECRET_ARN` for the target environment. `DATA_BUCKET` must match the Amplify app’s existing S3 bucket. `ARTIFACT_BUCKET` must be in the Lambda region. Use Secrets Manager secrets containing the Grok and StockFit tokens as plain text or JSON with an `apiKey` field. If the bucket or a secret uses a customer-managed KMS key, grant this worker role access through that key’s policy or your IAM setup.
 
 ```bash
 bash workers/conversations/package.sh
@@ -30,7 +30,8 @@ aws cloudformation deploy \
   --template-file workers/conversations/template.yaml \
   --capabilities CAPABILITY_IAM \
   --parameter-overrides "DataBucket=$DATA_BUCKET" "ArtifactBucket=$ARTIFACT_BUCKET" \
-    "ArtifactKey=$artifact_key" "GrokSecretArn=$GROK_SECRET_ARN" ScheduleState=DISABLED
+    "ArtifactKey=$artifact_key" "GrokSecretArn=$GROK_SECRET_ARN" \
+    "StockFitSecretArn=$STOCKFIT_SECRET_ARN" ScheduleState=DISABLED
 ```
 
 Invoke the function once to verify IAM, ingestion, and the publication result:
