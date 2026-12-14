@@ -232,8 +232,8 @@
 .photo {
   position: relative;
   box-sizing: border-box;
-  width: 88px;
-  height: 88px;
+  width: 120px;
+  height: 120px;
   margin-bottom: 10px;
   border: 3px solid #000;
   border-radius: 50%;
@@ -398,8 +398,8 @@
   }
 
   .photo {
-    width: 78px;
-    height: 78px;
+    width: 104px;
+    height: 104px;
   }
 
   .name {

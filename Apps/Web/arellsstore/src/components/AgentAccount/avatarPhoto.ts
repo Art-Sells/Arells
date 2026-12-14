@@ -1,5 +1,5 @@
-// Match the avatar API limit so the JSON request also fits under the site's 8KB WAF cap.
-const MAX_UPLOAD_BYTES = 5_000;
+// Keep headroom under the avatar API body limit (base64 expands ~4/3).
+const MAX_UPLOAD_BYTES = 40_000;
 const MAX_SELECTION_BYTES = 25 * 1024 * 1024;
 export const AVATAR_ACCEPT = 'image/*,.heic,.heif';
 
@@ -61,7 +61,9 @@ export async function makeAvatarUpload(file: File): Promise<string> {
     if (!context) throw new Error('Couldn’t process this photo.');
     const supportsWebp = canvas.toDataURL('image/webp').startsWith('data:image/webp');
     const type = supportsWebp ? 'image/webp' : 'image/jpeg';
-    for (const [size, quality] of [[256, 0.86], [224, 0.78], [192, 0.72], [160, 0.63], [128, 0.54], [96, 0.46]]) {
+    for (const [size, quality] of [
+      [512, 0.86], [448, 0.8], [384, 0.74], [320, 0.68], [256, 0.62], [192, 0.54], [128, 0.46],
+    ]) {
       const edge = Math.min(size, sourceEdge);
       canvas.width = canvas.height = edge;
       context.fillStyle = '#fff';

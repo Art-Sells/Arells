@@ -317,7 +317,7 @@ test('avatar write is owner-only and public reads serve only the current re-enco
     '../../../lib/server/awsS3': { getServerS3: () => s3 },
     '../../../lib/server/s3Bucket': { s3BucketNameOrThrow: () => 'test' },
   });
-  const input = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#ff00aa' } })
+  const input = await sharp({ create: { width: 640, height: 640, channels: 3, background: '#ff00aa' } })
     .withExif({ IFD0: { Artist: 'test sensitive metadata' } }).jpeg().toBuffer();
   assert.ok((await sharp(input).metadata()).exif);
   const write = { method: 'POST', headers: json, body: { id: profile.id, data: input.toString('base64') } };
@@ -332,8 +332,8 @@ test('avatar write is owner-only and public reads serve only the current re-enco
   assert.equal(avatar.headers['Content-Type'], 'image/webp');
   const metadata = await sharp(avatar.body).metadata();
   assert.equal(metadata.exif, undefined);
-  assert.equal(metadata.width, 256);
-  assert.equal(metadata.height, 256);
+  assert.equal(metadata.width, 512);
+  assert.equal(metadata.height, 512);
   const { avatarUrl } = updated.body.profile;
   assert.ok((await profiles.readAgentAvatar({ id: profile.id, avatarUrl })).equals(avatar.body), 'share cards read the same photo');
   assert.equal(await profiles.readAgentAvatar({ id: profile.id, avatarUrl: null }), null);

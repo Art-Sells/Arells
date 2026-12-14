@@ -9,9 +9,8 @@ import {
 import { getServerS3 } from '../../../lib/server/awsS3';
 import { s3BucketNameOrThrow } from '../../../lib/server/s3Bucket';
 
-// Keep the full request under the existing Amplify/WAF upload limit.
-const MAX_INPUT_BYTES = 5_000;
-export const config = { api: { bodyParser: { sizeLimit: '7kb' } } };
+const MAX_INPUT_BYTES = 40_000;
+export const config = { api: { bodyParser: { sizeLimit: '60kb' } } };
 
 async function processAvatar(data: unknown): Promise<Buffer> {
   if (typeof data !== 'string' || !data || data.length > Math.ceil(MAX_INPUT_BYTES / 3) * 4
@@ -31,7 +30,7 @@ async function processAvatar(data: unknown): Promise<Buffer> {
     }
     // Re-encode rather than serving original bytes. Sharp strips EXIF and other metadata by default.
     return await image.autoOrient()
-      .resize(256, 256, { fit: 'cover', withoutEnlargement: true })
+      .resize(512, 512, { fit: 'cover', withoutEnlargement: true })
       .flatten({ background: '#ffffff' })
       .webp({ quality: 84 })
       .toBuffer();
