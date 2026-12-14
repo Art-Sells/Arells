@@ -15,12 +15,14 @@ Parameters:
   ArtifactKey:
     Type: String
     Description: S3 key for the packaged worker; use a new key for every build
-  GrokSecretArn:
+  GrokApiKey:
     Type: String
-    Description: Secrets Manager ARN containing the Grok token or JSON with apiKey
-  StockFitSecretArn:
+    NoEcho: true
+    Description: Grok/xAI API key for discussion generation
+  StockFitApiKey:
     Type: String
-    Description: Secrets Manager ARN containing the StockFit token or JSON with apiKey
+    NoEcho: true
+    Description: StockFit API key for fund prices and holdings
   GrokModel:
     Type: String
     Default: grok-4-1-fast-non-reasoning
@@ -96,11 +98,6 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-portfolios/v1/*'
                   - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-portfolio-feed/v1/*'
               - Effect: Allow
-                Action: secretsmanager:GetSecretValue
-                Resource:
-                  - !Ref GrokSecretArn
-                  - !Ref StockFitSecretArn
-              - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt FailedTicks.Arn
 
@@ -122,8 +119,8 @@ Resources:
           NODE_ENV: production
           S3_BUCKET_NAME: !Ref DataBucket
           ARELLS_S3_USE_IAM_ROLE: '1'
-          AGENT_FEED_GROK_SECRET_ARN: !Ref GrokSecretArn
-          AGENT_FEED_STOCKFIT_SECRET_ARN: !Ref StockFitSecretArn
+          GROK_API_KEY: !Ref GrokApiKey
+          STOCKFIT_API_KEY: !Ref StockFitApiKey
           AGENT_FEED_GROK_MODEL: !Ref GrokModel
           PUBLIC_PORTFOLIO_FEED_CADENCE_MINUTES: !Sub '${CadenceMinutes}'
           PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: !Sub '${DailyModelCalls}'

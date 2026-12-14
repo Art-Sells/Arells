@@ -376,7 +376,7 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.equal(portfolioRequests, 4);
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
     let sawFundsDone = false;
-    // Stay inside the same UTC hour: cooldown is ~110s, and 63 agents need ~16 ticks.
+    // Stay inside the same UTC hour: cooldown is ~65s, and 63 agents need ~16 ticks.
     for (let i = 0; i < 20; i++) {
       clock += 2 * 60_000;
       const status = (await api.syncPublicPortfolioSnapshots()).status;

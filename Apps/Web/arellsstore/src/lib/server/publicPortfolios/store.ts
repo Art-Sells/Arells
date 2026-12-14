@@ -7,8 +7,9 @@ import { HOUR } from './normalize';
 
 const PREFIX = publicPortfolioStoragePrefix('public-portfolios');
 const CONTROL = `${PREFIX}control.json`;
+// Hyperliquid's shared weight budget only fits about four vault refreshes per tick.
 const CHUNK = 4;
-const COOLDOWN = 65_000;
+const COOLDOWN = 20_000;
 const LEASE_DURATION = 45_000;
 const ATTEMPTS_PER_HOUR = 3;
 const S3_TIMEOUT = 3_000;
