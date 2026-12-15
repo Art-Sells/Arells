@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedReplyTrade } from '../agentFeed';
 import { FEED_RETURN_TOKEN, feedReturnPhrase, normalizeSavedFeedReturn } from '../feedReturn';
-import { assetDisplayName, isOpaqueAssetLabel, preferAssetNamesInProse } from '../assetDisplayName';
+import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, preferAssetNamesInProse } from '../assetDisplayName';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { agentEnvironment } from './agentEnvironment';
@@ -87,7 +87,11 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
     return true;
   });
   const isAdvice = isAdviceThread(thread.handle, uniqueReplies);
-  const visibleReplies = isAdvice ? uniqueReplies.slice(0, 3) : uniqueReplies;
+  // Advice is 3 replies, or 5 when an opaque ticker gets a follow-up “What is …?” pair.
+  // A legacy 4th author-close reply stays hidden.
+  const visibleReplies = isAdvice
+    ? uniqueReplies.slice(0, uniqueReplies.length >= 5 ? 5 : 3)
+    : uniqueReplies;
   // Every question must be answered, so a thread that still ends on a question is never shown.
   const last = visibleReplies.at(-1)?.body ?? thread.body;
   if (last.includes('?')) return null;
@@ -284,7 +288,8 @@ function threadContext(
   const replies: FeedTextContext['replies'] = [];
   const asset = advice ? decisionAsset(advice) : '';
   const assetLabel = advice && asset ? evidenceAssetName(advice, asset) : '';
-  const opaqueAsset = Boolean(asset && assetLabel && isOpaqueAssetLabel(assetLabel, asset));
+  const assetCode = asset ? assetTicker(asset) : '';
+  const opaqueAsset = Boolean(asset && assetLabel && decisionNeedsAcronymClarify(assetLabel, asset));
   const hasHistory = Boolean(advice?.history);
   const add = (speaker: SlotSpeaker, field: FeedTextContext['replies'][number]['field'], instruction: string) => {
     parts.push(`${field}: ${instruction}`);
@@ -323,15 +328,21 @@ function threadContext(
         ' If a prior turn asked what an acronym means, answer that briefly in plain English before describing the decision.'),
     );
     if (opaqueAsset) {
+      const askAbout = assetCode || assetLabel;
+      const knownName = assetLabel.toUpperCase() !== askAbout.toUpperCase();
       add(
         'acronymAsk', FIELD_NAMES[3],
-        `Ask only what “${assetLabel}” is in one short question (e.g. “What is ${assetLabel}?”). ` +
+        `Ask only what “${askAbout}” is in one short question (e.g. “What is ${askAbout}?”). ` +
         'No other question. No recommend, suggest, or consider.',
       );
       add(
         'acronymAnswer', FIELD_NAMES[4],
-        `Answer what “${assetLabel}” is in one short plain-English sentence. ` +
-        'Say what it is in everyday words. Do not restate the trading decision. No question, recommend, suggest, or consider.',
+        knownName
+          ? `Answer in one short sentence that starts by naming the ticker, then uses the token {{assetName}} for the verified name ` +
+            `(e.g. “${askAbout} is {{assetName}}.”). You may add one brief everyday clause after that. ` +
+            'Do not invent a different company, product, sector, or fund type. Do not restate the trading decision. No question.'
+          : `We have no verified expansion for “${askAbout}”. Write exactly: “${askAbout} is a position I already keep in my book.” ` +
+            'Do not invent what kind of company, ETF, coin, or product it is. No question.',
       );
     }
   } else {
@@ -419,6 +430,10 @@ function renderDraftLine(
     .replace('{{basis}}', () => history ? (history.realizedPnlUsd > 0 ? 'my strongest realized gain' : 'my smallest realized loss') : '')
     .replace('{{history}}', () => history ?
       `about $${amount} in realized ${history.realizedPnlUsd > 0 ? 'profit' : 'loss'} across ${history.tradeCount} ${history.tradeCount === 1 ? 'trade' : 'trades'}` : '')
+    .replace('{{assetName}}', () => {
+      const symbol = peer ? decisionAsset(peer) : '';
+      return symbol ? evidenceAssetName(peer!, symbol) : '';
+    })
     .replace(/\{\{assetMove([12])\}\}/g, (_token, index: string) => {
       const move = moves[Number(index) - 1];
       return move ? `${move.publisher} reported that ${assetDisplayName(move.symbol, names[move.symbol])} ${move.result === 'gain' ? 'rose' : 'fell'} (“${move.title}”)` : '';

@@ -163,6 +163,8 @@ const NAMES: Record<string, string> = {
   MATX: 'Matson',
   ARCT: 'Arcturus',
   SWKS: 'Skyworks',
+  KTOS: 'Kratos',
+  XE: 'X-Energy',
   QRVO: 'Qorvo',
   TXN: 'Texas Instruments',
   ADI: 'Analog Devices',
@@ -292,6 +294,20 @@ export function isOpaqueAssetLabel(label: string, ticker?: string): boolean {
   if (!text) return true;
   if (ticker && text.toUpperCase() === ticker.toUpperCase()) return true;
   return /^[A-Z][A-Z0-9]{1,4}$/.test(text);
+}
+
+/**
+ * Decision assets that still need a separate “What is …?” turn.
+ * Household names in NAMES (Nvidia, Bitcoin, …) skip it when we speak the name.
+ * Short tickers like KTOS/XE always get it — even if StockFit also supplied a long issuer string —
+ * because drafts still emit the ticker and readers need the follow-up.
+ */
+export function decisionNeedsAcronymClarify(label: string, ticker: string): boolean {
+  const code = assetTicker(ticker);
+  if (!code) return true;
+  if (isOpaqueAssetLabel(label, code)) return true;
+  if (NAMES[code]) return false;
+  return /^[A-Z][A-Z0-9]{1,4}$/.test(code);
 }
 
 const KEEP_TICKERS = new Set(['AI', 'ETF', 'ETFS', 'IPO', 'USD', 'UTC']);

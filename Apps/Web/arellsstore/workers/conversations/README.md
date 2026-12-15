@@ -20,10 +20,11 @@ For an automated deployment, run these commands from `Apps/Web/arellsstore`. Set
 
 ```bash
 bash workers/conversations/package.sh
-artifact=dist/conversations-worker/worker.zip
+artifact=workers/conversations/function.zip
 hash=$(shasum -a 256 "$artifact" | cut -d ' ' -f 1)
 artifact_key="ACF/lambda/$hash.zip"
 aws s3 cp "$artifact" "s3://$ARTIFACT_BUCKET/$artifact_key"
+# Console overwrite path: s3://arellsusers/ACF/lambda/function.zip
 
 aws cloudformation deploy \
   --stack-name arells-conversations-worker \
@@ -38,7 +39,7 @@ Invoke the function once to verify IAM, ingestion, and the publication result:
 
 ```bash
 aws lambda invoke --function-name arells-conversations-worker \
-  --cli-binary-format raw-in-base64-out --payload '{}' dist/conversations-worker/result.json
+  --cli-binary-format raw-in-base64-out --payload '{}' workers/conversations/result.json
 ```
 
 Inspect `sync` and `publication` in the output file. A successful invocation can legitimately return `no-new-posts` (no eligible thread for the current mix), `already-ran` (slot already completed), or `daily-cap`. Verify the website’s `/api/public-portfolio-feed` after an invocation reports `published`. The first run may need further sync batches before an opener and its commenters are eligible.

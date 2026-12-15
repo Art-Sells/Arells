@@ -8,15 +8,7 @@ const SYNC_INTERVAL_MS = 5 * 60_000;
 const FEED_INTERVAL_MS = 5_000;
 const RETRY_REVISION = 'qa-agents-active-v8';
 
-async function main() {
-  if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
-    throw new Error('This command only runs in development.');
-  }
-  process.chdir(path.join(__dirname, '..'));
-  process.env.NODE_ENV = 'development';
-  loadEnvConfig(process.cwd(), true);
-
-  // Load the app's TypeScript services without opening a browser or starting a server.
+function installTsLoader() {
   require.extensions['.ts'] = (module, filename) => {
     const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -24,16 +16,45 @@ async function main() {
     });
     module._compile(outputText, filename);
   };
-  const { getGrokFeedTextProvider } = require('../src/lib/server/agentFeedText');
-  const provider = getGrokFeedTextProvider(undefined, 'public-feed');
+}
 
+/** Drop cached src/lib modules so watch mode picks up feed/prompt edits without a full restart. */
+function clearAppLibCache() {
+  const root = path.join(process.cwd(), 'src');
+  for (const id of Object.keys(require.cache)) {
+    if (id.startsWith(root + path.sep) || id.startsWith(root + '/')) delete require.cache[id];
+  }
+}
+
+function loadServices() {
+  clearAppLibCache();
+  const { getGrokFeedTextProvider } = require('../src/lib/server/agentFeedText');
   const { syncPublicPortfolioSnapshots } = require('../src/lib/server/publicPortfolios');
   const { generatePublicPortfolioFeed, readPublicPortfolioFeed } = require('../src/lib/server/publicPortfolioFeed');
+  return {
+    provider: getGrokFeedTextProvider(undefined, 'public-feed'),
+    syncPublicPortfolioSnapshots,
+    generatePublicPortfolioFeed,
+    readPublicPortfolioFeed,
+  };
+}
+
+async function main() {
+  if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
+    throw new Error('This command only runs in development.');
+  }
+  process.chdir(path.join(__dirname, '..'));
+  process.env.NODE_ENV = 'development';
+  loadEnvConfig(process.cwd(), true);
+  installTsLoader();
+
   async function syncPortfolios() {
+    const { syncPublicPortfolioSnapshots } = loadServices();
     const sync = await syncPublicPortfolioSnapshots();
     console.log('[local conversations] Portfolio sync:', JSON.stringify(sync));
   }
   async function updateFeed(options) {
+    const { provider, generatePublicPortfolioFeed } = loadServices();
     if (!provider) throw new Error('Configure a server-side Grok API key to publish discussions.');
     const result = await generatePublicPortfolioFeed(provider, {
       ...options,
@@ -66,6 +87,7 @@ async function main() {
           // Keep the five-second cadence even after a cap miss; a new local retryRevision clears calls.
           if (result.status === 'daily-cap') nextFeed = Date.now() + FEED_INTERVAL_MS;
         } catch (error) {
+          const { provider } = loadServices();
           if (!provider) nextFeed = Math.max(nextFeed, nextSync);
           reportError(error);
         }
@@ -76,6 +98,7 @@ async function main() {
 
   await syncPortfolios();
   await updateFeed();
+  const { readPublicPortfolioFeed } = loadServices();
   const { posts } = await readPublicPortfolioFeed({});
   console.log(`Discussions available to local Home: ${posts.length}`);
   if (!posts.length) process.exitCode = 1;

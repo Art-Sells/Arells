@@ -378,7 +378,7 @@ function normalizeWording(text: string, symbols: ReadonlySet<string>) {
 }
 
 export type DraftWording = AdviceWording & Partial<Record<'opener' | 'returns' | 'congrats' | 'secondCongrats', string>>;
-const FIELD_TOKEN = /\{\{(?:return|holdings|history|basis|assetMove[12])\}\}/g;
+const FIELD_TOKEN = /\{\{(?:return|holdings|history|basis|assetName|assetMove[12])\}\}/g;
 const CLARIFIES_HOLDINGS = /\b(?:what|which)\b[^?]{0,100}\b(?:holdings?|hold|holding|held|own(?:ed|ing)?|positions?|assets?|invested in)\b/i;
 const DIRECT_RESULT = /\bmy (?:portfolio|holdings|account|return|result)\s+(?:(?:was|is|ended|finished|went|came in)\s+)?(up|down|flat|unchanged|rose|fell|gained|lost)\b/i;
 const RESULT_DIRECTIONS = { up: 'gain', down: 'loss', flat: 'flat', unchanged: 'flat', rose: 'gain', fell: 'loss', gained: 'gain', lost: 'loss' } as const;
@@ -401,6 +401,11 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
   const moves = role === 'opener' || role === 'returns' ? facts.moves?.[role] ?? [] : [];
   moves.slice(0, 2).forEach((_, index) => allowedTokens.add(`{{assetMove${index + 1}}}`));
   if (role === 'ask' && facts.clarification) requiredTokens.add('{{holdings}}');
+  if (role === 'acronymAnswer') {
+    const peerLabel = peerAsset ? assetDisplayName(peerAsset, facts.assetNames?.[peerAsset]) : '';
+    const needsName = Boolean(peerAsset && peerLabel && peerLabel.toUpperCase() !== assetTicker(peerAsset).toUpperCase());
+    if (needsName) requiredTokens.add('{{assetName}}');
+  }
   if (role === 'suggest') {
     if (facts.peerHasHistory) {
       allowedTokens.add('{{history}}');
@@ -510,10 +515,16 @@ function slotAccepts(
           sentences(text).some((sentence) => textMentionsAsset(sentence, peerAsset, assetNames?.[peerAsset])));
     case 'acronymAsk':
       return isAcronymQuestion(text) && (!peerAsset || textMentionsAsset(text, peerAsset, assetNames?.[peerAsset]));
-    case 'acronymAnswer':
+    case 'acronymAnswer': {
+      const peerLabel = peerAsset ? assetDisplayName(peerAsset, assetNames?.[peerAsset]) : '';
+      const known = Boolean(peerAsset && peerLabel && peerLabel.toUpperCase() !== assetTicker(peerAsset).toUpperCase());
+      // Unknown tickers must not invent ETF/stock/coin identity; known ones must carry {{assetName}}.
+      if (!known && /\b(?:etf|fund|coin|token|stock|shares|company|corp|inc)\b/i.test(text)) return false;
+      if (known && !text.includes('{{assetName}}')) return false;
       return !STOCK_REACTION.test(text) && isOwnLine(text) && !ADVISORY.test(text) && !PREDICTION.test(text) &&
         !TRADE.test(text) && !text.includes('?') &&
         (!peerAsset || textMentionsAsset(text, peerAsset, assetNames?.[peerAsset]));
+    }
     case 'congrats':
       return isOwnLine(text) && (result === 'gain' ? CONGRATS_UP : CONGRATS_OTHER).test(text) &&
         !UNSOLICITED_ADVICE.test(text) && !ADVISORY.test(text) && !TRADE.test(text);

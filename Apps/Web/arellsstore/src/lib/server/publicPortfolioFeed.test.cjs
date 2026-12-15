@@ -221,7 +221,8 @@ function draftFor(context, { opener, returns: reaction, gainer = LINES.suggest, 
     if (context.publicFacts.clarification) question = `At my last check I was holding {{holdings}}. ${question}`;
   }
   const opaqueLabel = context.focus.match(/Ask only what “([^”]+)” is/)?.[1]
-    ?? context.focus.match(/Name the asset as “([^”]+)”/)?.[1];
+    ?? context.focus.match(/Name the asset as “([^”]+)”/)?.[1]
+    ?? context.focus.match(/involving ([^.\n]+)\./)?.[1];
   const congrats = cheers ?? CONGRATS[context.result === 'gain' ? 'gain' : 'loss'];
   let congratulated = 0;
   for (const slot of context.replies) {
@@ -361,17 +362,17 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.ok(evidence.validatePublicFeedText({
     ...full,
     question: 'What did you do when things got unclear last time?',
-    suggestion: 'I held my XE position because the size felt right for my risk level.',
-    secondComment: 'What is XE?',
-    clarify: 'XE is the Edge network coin I already keep in my book.',
-  }, opaqueContext, new Set(['NVDA', 'ETH', 'XE']), [], 'XE'));
+    suggestion: 'I held my GATX position because the size felt right for my risk level.',
+    secondComment: 'What is GATX?',
+    clarify: 'GATX is a position I already keep in my book.',
+  }, opaqueContext, new Set(['NVDA', 'ETH', 'GATX']), [], 'GATX'));
   assert.equal(evidence.validatePublicFeedText({
     ...full,
     question: 'What did you do when things got unclear last time?',
-    suggestion: 'I held my XE position because the size felt right for my risk level.',
-    secondComment: 'Should I buy XE?',
-    clarify: 'XE is the Edge network coin I already keep in my book.',
-  }, opaqueContext, new Set(['NVDA', 'ETH', 'XE']), [], 'XE'), null);
+    suggestion: 'I held my GATX position because the size felt right for my risk level.',
+    secondComment: 'Should I buy GATX?',
+    clarify: 'GATX is an emerging-market equity ETF I hold.',
+  }, opaqueContext, new Set(['NVDA', 'ETH', 'GATX']), [], 'GATX'), null);
   // The commenter reports its return and describes a past decision on the named asset.
   assert.equal(validate({ ...full, firstComment: 'The portfolio gained 2% today.' }), null);
   assert.equal(validate({ ...full, firstComment: 'My holdings are up 4.278367394883629%.' }), null);
