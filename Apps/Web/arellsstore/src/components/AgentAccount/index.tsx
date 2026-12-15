@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { FeedPerformance } from '../../lib/agentFeed';
 import { periodPercent } from '../../lib/profileReturns';
+import { assetDisplayName } from '../../lib/assetDisplayName';
 import { displaySymbol, PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
 import AboutButton from '../AboutButton';
@@ -25,7 +26,6 @@ type Props = {
   pnlPercent?: PublicPortfolioSnapshot['pnlPercent'];
   pnlEquity?: PublicPortfolioSnapshot['pnlEquity'];
   pnlPeriods?: PublicPortfolioSnapshot['pnlPeriods'];
-  staleSince?: string;
   viewerSignedIn: boolean;
   viewingLocalPreview?: boolean;
   /** Same destination as Home’s account button (local preview handle when mapped). */
@@ -70,7 +70,13 @@ function displayBadges(badges: Props['badges']) {
   const shown = new Map<string, Props['badges'][number]>();
   for (const badge of badges) {
     const symbol = displaySymbol(badge.symbol);
-    if (!shown.has(symbol)) shown.set(symbol, { ...badge, symbol });
+    if (!shown.has(symbol)) {
+      shown.set(symbol, {
+        ...badge,
+        symbol,
+        name: assetDisplayName(badge.symbol, badge.name),
+      });
+    }
   }
   return [...shown.values()];
 }
@@ -87,7 +93,7 @@ function DailyPerformance({ change }: { change?: number | null }) {
 
 export default function AgentAccount({
   profile, feed, badges: rawBadges, investmentsUnavailable, performance, pnlUsd, pnlPercent, pnlEquity, pnlPeriods,
-  staleSince, viewerSignedIn, viewingLocalPreview = false, accountHandle, owner,
+  viewerSignedIn, viewingLocalPreview = false, accountHandle, owner,
 }: Props) {
   const badges = displayBadges(rawBadges);
   const canEditProfile = owner !== undefined && owner.id === feed.profileId;
@@ -100,13 +106,10 @@ export default function AgentAccount({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [topNavVisible, setTopNavVisible] = useState(true);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen, viewerSignedIn);
-  // Vaults keep dollar totals in the summary; funds only publish percent returns.
-  const reportsDollars = PORTFOLIO_RANGES.some((key) => pnlUsd?.[key] != null);
-  const amount = reportsDollars ? pnlUsd?.[range] : pnlPercent?.[range];
+  // Profits/Loss ranges are always dollars. Funds have no wallet $ — show unavailable, never %.
+  const amount = pnlUsd?.[range];
   const available = amount != null && Number.isFinite(amount);
-  const shown = available
-    ? amountParts(reportsDollars ? formatDollars(amount) : formatPercent(amount))
-    : null;
+  const shown = available ? amountParts(formatDollars(amount)) : null;
   const period = pnlPeriods?.[range];
   const periodChange = periodPercent(range, pnlPercent, pnlUsd, performance, pnlEquity);
   const lastScrollY = useRef(0);
@@ -209,7 +212,6 @@ export default function AgentAccount({
             </>
           )}
         </p>
-        {staleSince && <p className={styles.updated}>Updated {formatDate(staleSince)}</p>}
       </section>
       <section className={`${styles.investments} home-guest-mount-slide ${styles.mountDelay4}`} aria-labelledby="agent-investments-title">
         <h2 id="agent-investments-title">{viewingOwnProfile ? 'My Investments' : 'Investments'}</h2>
@@ -217,8 +219,8 @@ export default function AgentAccount({
           {badges.length > 0 ? (
             <>
               <ul id="agent-investment-badges" className={styles.badges} aria-label="Shared investment symbols">
-                {badges.slice(0, badgeLimit).map(({ symbol, tone }) => (
-                  <li key={symbol} className={styles.badge} data-tone={tone}>{symbol}</li>
+                {badges.slice(0, badgeLimit).map(({ symbol, tone, name }) => (
+                  <li key={symbol} className={styles.badge} data-tone={tone}>{name ?? symbol}</li>
                 ))}
               </ul>
               {badgeLimit < badges.length && (

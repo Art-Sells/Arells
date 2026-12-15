@@ -1,5 +1,6 @@
 import { PORTFOLIO_RANGES, type PublicPortfolioAgent, type PublicPortfolioSnapshot } from '../publicPortfolio';
-import { fetchFundSnapshot } from './publicPortfolios/fundSource';
+import { fundSnapshotNeedsDollars } from './publicPortfolios/fund';
+import { enrichFundSnapshotDollars, fetchFundSnapshot } from './publicPortfolios/fundSource';
 import { HOUR, mergeTrades, readPortfolio } from './publicPortfolios/normalize';
 import { retiredRoster, roster, type PortfolioSource, type VaultSource } from './publicPortfolios/roster';
 import { fetchMarketMeta, fetchVaultSnapshot, hyperliquidClient } from './publicPortfolios/source';
@@ -125,8 +126,11 @@ export async function syncPublicPortfolioSnapshots() {
         const source = sources.get(handle)!;
         const saved = await savedSnapshotForSlot(source, claim.slot);
         if (saved) {
-          // A prior attempt may have written the hourly object and then failed to publish latest.
-          await publishSnapshot(source, claim.slot, saved);
+          // Same-hour hourly is immutable; still backfill fund AUM dollars onto latest.
+          const snapshot = source.kind === 'fund' && fundSnapshotNeedsDollars(saved)
+            ? await enrichFundSnapshotDollars(source.fund, saved, deadline)
+            : saved;
+          await publishSnapshot(source, claim.slot, snapshot);
         } else {
           const previous = await latestSnapshot(source);
           const fresh = source.kind === 'vault'

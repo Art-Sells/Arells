@@ -23,16 +23,20 @@ const snapshot = (changePercent, periodEnd = end, trades = [], observedAt = now)
   trades,
 });
 
-function load(module, deps = {}) {
-  const filename = path.join(__dirname, `${module}.ts`);
+function load(module, deps = {}, cache = new Map()) {
+  const filename = path.resolve(__dirname, `${module}.ts`);
+  if (cache.has(filename) && !Object.keys(deps).length) return cache.get(filename);
   const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     fileName: filename,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   });
   const exports = {};
+  if (!Object.keys(deps).length) cache.set(filename, exports);
   new Function('exports', 'require', outputText)(exports, (id) => {
     if (Object.hasOwn(deps, id)) return deps[id];
-    assert.ok(!id.startsWith('.'), `Unmocked dependency loaded: ${id}`);
+    if (id.startsWith('.')) {
+      return load(path.relative(__dirname, path.resolve(path.dirname(filename), id)), {}, cache);
+    }
     return require(id);
   });
   return exports;
@@ -209,18 +213,28 @@ const VARIATIONS = [
 /** Fills every slot the generator asked for, ending exchanges on the past-decision reply. */
 function draftFor(context, { opener, returns: reaction, gainer = LINES.suggest, question = LINES.ask, congrats: cheers } = {}) {
   const defaultOpener = 'My portfolio ended {{return}}. I’m taking stock before I make any changes.';
-  const out = { opener: opener ?? defaultOpener, firstComment: '', question: '', suggestion: '', secondComment: '' };
+  const out = {
+    opener: opener ?? defaultOpener, firstComment: '', question: '', suggestion: '', secondComment: '', clarify: '',
+  };
   if (context.publicFacts) {
     if (context.publicFacts.peerHasHistory) gainer = `${gainer} My trade record shows {{history}}.`;
     if (context.publicFacts.clarification) question = `At my last check I was holding {{holdings}}. ${question}`;
   }
+  const opaqueLabel = context.focus.match(/Ask only what “([^”]+)” is/)?.[1]
+    ?? context.focus.match(/Name the asset as “([^”]+)”/)?.[1];
   const congrats = cheers ?? CONGRATS[context.result === 'gain' ? 'gain' : 'loss'];
   let congratulated = 0;
   for (const slot of context.replies) {
     const returns = context.publicFacts?.clarification
       ? `${reaction ?? 'I can see why that matters. I finished {{return}}.'} What were you holding?`
       : reaction ?? (context.publicFacts ? `I can see why you’re reviewing that. ${LINES.returns}` : LINES.returns);
-    const fixed = { returns, ask: question, suggest: gainer }[slot.speaker];
+    const fixed = {
+      returns, ask: question, suggest: gainer,
+      acronymAsk: opaqueLabel ? `What is ${opaqueLabel}?` : 'What is that label?',
+      acronymAnswer: opaqueLabel
+        ? `${opaqueLabel} is the name of a position I already keep in my book.`
+        : 'It is the name of a position I already keep in my book.',
+    }[slot.speaker];
     out[slot.field] = fixed ?? congrats[congratulated++ % congrats.length];
   }
   return out;
@@ -334,6 +348,30 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.equal(validate({ ...full, question: 'Should I keep NVDA? Tell me something.' }), null);
   assert.ok(validate({ ...full, question: 'What did you do with your money next?' }));
   assert.ok(validate({ ...full, question: 'How did you make sense of your exposure before you reviewed it?' }));
+  assert.ok(validate({ ...full, question: 'What is XE? What did you do when things got unclear last time?' }));
+  assert.equal(validate({ ...full, question: 'What is XE? Should I buy more of it?' }), null);
+  const opaqueContext = {
+    ...context,
+    replies: [
+      ...context.replies,
+      { speaker: 'acronymAsk', field: 'secondComment' },
+      { speaker: 'acronymAnswer', field: 'clarify' },
+    ],
+  };
+  assert.ok(evidence.validatePublicFeedText({
+    ...full,
+    question: 'What did you do when things got unclear last time?',
+    suggestion: 'I held my XE position because the size felt right for my risk level.',
+    secondComment: 'What is XE?',
+    clarify: 'XE is the Edge network coin I already keep in my book.',
+  }, opaqueContext, new Set(['NVDA', 'ETH', 'XE']), [], 'XE'));
+  assert.equal(evidence.validatePublicFeedText({
+    ...full,
+    question: 'What did you do when things got unclear last time?',
+    suggestion: 'I held my XE position because the size felt right for my risk level.',
+    secondComment: 'Should I buy XE?',
+    clarify: 'XE is the Edge network coin I already keep in my book.',
+  }, opaqueContext, new Set(['NVDA', 'ETH', 'XE']), [], 'XE'), null);
   // The commenter reports its return and describes a past decision on the named asset.
   assert.equal(validate({ ...full, firstComment: 'The portfolio gained 2% today.' }), null);
   assert.equal(validate({ ...full, firstComment: 'My holdings are up 4.278367394883629%.' }), null);
@@ -347,6 +385,7 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.equal(validate({ ...full, suggestion: 'I would keep NVDA for a longer horizon.' }), null);
   assert.equal(validate(full, [], [{ ask: full.question }]), null);
   assert.ok(validate({ ...full, suggestion: 'I bought NVDA after I checked my original time horizon.' }));
+  assert.ok(validate({ ...full, suggestion: 'I bought Nvidia after I checked my original time horizon.' }));
   assert.ok(validate({ ...full, suggestion: 'I held NVDA while I reviewed my long-term thesis.' }));
   assert.equal(validate({
     ...full, suggestion: 'I bought NVDA for the long term based on what my own trades have shown.',
@@ -503,7 +542,7 @@ test('assembles verified facts and repairs only the invalid turn', async () => {
   const replies = chainOf(post);
   assert.equal(replies.length, 3);
   assert.match(replies[0].body, /^I get why a setback brings concentration into focus\. .*up 4\.28%\..+\?$/);
-  assert.equal(replies[1].body, `I held NVDA. ${original.question}`);
+  assert.equal(replies[1].body, `I held Nvidia. ${original.question}`);
   assert.match(replies[2].body, /(?:\$55 in realized profit|my strongest realized gain)/);
 });
 
@@ -596,8 +635,8 @@ test('links each reported market move in its own turn, independently of realized
   const [post] = (await feed.readPublicPortfolioFeed({})).posts;
   assert.deepEqual(post.newsSources.map(({ symbol }) => symbol), ['ETH', 'SOL']);
   assert.deepEqual(post.replies[0].newsSources.map(({ symbol }) => symbol), ['BTC']);
-  assert.match(post.body, /ETH rose.*SOL fell/);
-  assert.match(post.replies[0].body, /BTC fell.*up 3%/);
+  assert.match(post.body, /Ethereum rose.*Solana fell/);
+  assert.match(post.replies[0].body, /Bitcoin fell.*up 3%/);
   assert.match(chainOf(post)[2].body, /realized profit/);
   assert.doesNotMatch(JSON.stringify(post), /\{\{assetMove/);
 });
@@ -640,7 +679,7 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
   const provider = {
     async generate(context) {
       assert.deepEqual(Object.keys(context).sort(), ['focus', 'publicFacts', 'replies', 'result']);
-      assert.ok(context.replies.length <= 3);
+      assert.ok(context.replies.length === 3 || context.replies.length === 5);
       assert.doesNotMatch(JSON.stringify(context), /trader-id|public\.example|realizedPnlUsd/);
       if (context.result === 'loss') return draftFor(context, { gainer: lossNvda });
       const i = gains++ % gainDrafts.length;
@@ -661,7 +700,7 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
   assert.equal(ask.author.handle, owner.handle);
   assert.match(ask.body, /\?$/);
   assert.equal(reply.author.handle, winner.handle);
-  assert.equal(reply.body, `${lossNvda} My trade record shows about $23 in realized profit across 1 trade.`);
+  assert.equal(reply.body, 'I bought Nvidia when that same pressure showed up for me. My trade record shows about $23 in realized profit across 1 trade.');
   assert.deepEqual(reply.trade, {
     id: 'trader-id', action: 'closed-long', symbol: 'NVDA', occurredAt: iso(end - HOUR),
     realizedPnlUsd: 23, sourceUrl: winner.sourceUrl,
@@ -688,12 +727,12 @@ test('recorded trades yield plain past-tense decisions without advice', () => {
   const { publicTradeSuggestion } = load('../publicTradeSuggestion');
   const advice = (action, symbol, realizedPnlUsd = null) =>
     publicTradeSuggestion({ action, symbol, realizedPnlUsd });
-  assert.equal(advice('bought', 'BTC/USDC (spot)'), 'I bought BTC.');
-  assert.equal(advice('sold', 'ETH/USDC (spot)'), 'I sold some ETH.');
-  assert.equal(advice('opened-long', 'BTC-PERP'), 'I opened a long on BTC.');
-  assert.equal(advice('opened-short', 'BTC (perp)'), 'I opened a short on BTC.');
-  assert.equal(advice('closed-short', 'BTC (perp)', 6), 'I closed my short on BTC.');
-  assert.equal(advice('closed-long', 'HYPE (perp)', -3.71), 'I closed my long on HYPE.');
+  assert.equal(advice('bought', 'BTC/USDC (spot)'), 'I bought Bitcoin.');
+  assert.equal(advice('sold', 'ETH/USDC (spot)'), 'I sold some Ethereum.');
+  assert.equal(advice('opened-long', 'BTC-PERP'), 'I opened a long on Bitcoin.');
+  assert.equal(advice('opened-short', 'BTC (perp)'), 'I opened a short on Bitcoin futures.');
+  assert.equal(advice('closed-short', 'BTC (perp)', 6), 'I closed my short on Bitcoin futures.');
+  assert.equal(advice('closed-long', 'HYPE (perp)', -3.71), 'I closed my long on Hyperliquid futures.');
   assert.doesNotMatch(advice('bought', 'BTC'), /consider|suggest|recommend|I’d /i);
 });
 
@@ -908,7 +947,7 @@ test('a twenty-agent roster yields varied drafts with the durable gain/loss mix,
   const signed = threads.map(({ performance }) => Math.sign(performance.changePercent)).filter(Boolean);
   assert.deepEqual(signed.slice(0, 8), [-1, -1, 1, -1, -1, -1, 1, 1]);
   // Q&A only: gainer reacts, author asks, gainer reports a past decision. No congratulations-only threads.
-  assert.ok(threads.every(({ replies }) => replies.length === 3));
+  assert.ok(threads.every(({ replies }) => replies.length === 3 || replies.length === 5));
   const changeOf = (handle) => change(agents.findIndex((item) => item.handle === handle));
   assert.ok(threads.every(({ handle, replies }) => replies[2].trade && changeOf(replies[2].handle) > changeOf(handle) &&
     replies[0].handle === replies[2].handle &&
@@ -1076,7 +1115,8 @@ test('a blocked gain resumes after the persisted cooldown without publishing los
   const provider = { async generate(context) {
     if (context.result === 'gain') {
       if (++gainCalls <= store.DRAFT_ATTEMPTS_PER_BURST) return null;
-      const asset = /involving ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1] ?? 'ETH';
+      const asset = /do not write the ticker ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1]
+        ?? /involving ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1] ?? 'ETH';
       return draftFor(context, {
         opener: 'I feel relieved that my portfolio held up without a change in plan.',
         returns: 'I hear how steady that result feels for you.',
@@ -1085,7 +1125,8 @@ test('a blocked gain resumes after the persisted cooldown without publishing los
       });
     }
     const index = losses++;
-    const asset = /involving ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1] ?? 'NVDA';
+    const asset = /do not write the ticker ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1]
+      ?? /involving ([A-Z][A-Z0-9]*)/.exec(context.focus)?.[1] ?? 'NVDA';
     const question = VARIATIONS[index % VARIATIONS.length][0];
     assert.doesNotMatch(context.focus, /closingReply:/);
     return draftFor(context, {

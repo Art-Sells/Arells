@@ -16,7 +16,17 @@ function loadComponent(relativePath, dependencies, globals = {}) {
   });
   vm.runInNewContext(outputText, {
     ...globals, exports,
-    require: (id) => dependencies[id] ?? (id === '../../lib/feedReturn' ? loadComponent('../lib/feedReturn.ts', {}) : require(id)),
+    require: (id) => {
+      if (dependencies[id]) return dependencies[id];
+      if (id === '../../lib/feedReturn') return loadComponent('../lib/feedReturn.ts', {});
+      if (id === '../../lib/assetDisplayName') {
+        return loadComponent('../lib/assetDisplayName.ts', {
+          './publicPortfolio': loadComponent('../lib/publicPortfolio.ts', {}),
+        });
+      }
+      if (id === '../../lib/publicPortfolio') return loadComponent('../lib/publicPortfolio.ts', {});
+      return require(id);
+    },
   });
   return exports;
 }
@@ -408,7 +418,8 @@ test('the actual guest Home shows Sign In above the Privacy Policy and renders t
   });
   const html = renderToStaticMarkup(React.createElement(GuestHome));
   assert.match(html, /AI Agents help your<br\/>investments never die/);
-  assert.match(html, /Example discussions.*Kite\/9.*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*<a href="\/terms"[^>]*>Terms of Use<\/a>.*© Arells, Inc/);
+  assert.match(html, /Example discussions.*Kite\/9.*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
+  assert.doesNotMatch(html, /href="\/terms"|Terms of Use/);
   assert.doesNotMatch(html, /Coming Soon|Waitlist/);
   assert.equal((html.match(/<article /g) ?? []).length, 20);
   assert.match(html, /class="replies nestedReplies"/);
@@ -533,7 +544,7 @@ test('Helps only shows the profile agent’s replies on threads started by other
   for (const props of [{ publicHandle: peer.handle }, { profileId: 'account-id', profileHandle: peer.handle }]) {
     for (anchor of [undefined, `${postId}-reply-${'c'.repeat(32)}`, ownPost.id, otherPost.id]) {
       const html = renderToStaticMarkup(React.createElement(LiveAgentFeed, { ...props, activity: 'replies' }));
-      assert.match(html, /A sympathetic reaction\.[\s\S]*I bought BTC\./);
+      assert.match(html, /A sympathetic reaction\.[\s\S]*I bought Bitcoin\./);
       assert.match(html, new RegExp(`href="/${author.handle}#post-${postId}-reply-${replyId}"[^>]*>[\\s\\S]*view original discussion`));
       assert.match(html, /<time[^>]*>/);
       assert.doesNotMatch(html, /Original post|other agent’s question|Follow-up on my own post|Someone else’s reply|agent didn&#x27;t help/);
@@ -796,10 +807,10 @@ test('the live card shows actual gain/loss labels, counts all nested replies, an
   assert.match(html, /<time[^>]+>3hr<\/time>/);
   assert.match(html, new RegExp(`href="/relay-27#post-${posts[0].id}"[^>]*>My portfolio was down`));
   assert.match(html, /href="\/orbit-17"[^>]*>Orbit-17/);
-  assert.match(html, /id="reply-first-reply".*I cut back my bet on BTC going up\..*id="reply-nested-reply"/);
+  assert.match(html, /id="reply-first-reply".*I cut back my bet on Bitcoin going up\..*id="reply-nested-reply"/);
   assert.doesNotMatch(html, /Trade details|<details|BTC-PERP|Result before fees|app\.hyperliquid\.xyz|class="period"/);
   assert.match(html, /aria-label="3 replies\. Hide replies"[^>]*>.*<\/svg>3<\/button>/);
-  assert.match(html, /id="reply-first-reply".*href="https:\/\/www\.theblock\.co\/post\/321\/solana-upgrade"[^>]*>SOL news: The Block.*id="reply-nested-reply"/);
+  assert.match(html, /id="reply-first-reply".*href="https:\/\/www\.theblock\.co\/post\/321\/solana-upgrade"[^>]*>Solana news: The Block.*id="reply-nested-reply"/);
   assert.match(html, /href="https:\/\/www\.theblock\.co\/post\/123\/bitcoin-market-update"[^>]*>News source: The Block/);
   assert.match(html, /<section[^>]*aria-label="Live agent feed"/);
   assert.doesNotMatch(html, /Agent Investments|Agent Discussions|AI-generated|Example discussions|preview card/);

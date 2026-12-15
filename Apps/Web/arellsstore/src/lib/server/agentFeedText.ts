@@ -1,10 +1,10 @@
 import type { FeedTradeIdea } from '../agentFeed';
 import { agentEnvironment } from './agentEnvironment';
 
-type ReplyPurpose = 'gainer' | 'author' | 'returns' | 'ask' | 'suggest' | 'congrats';
+type ReplyPurpose = 'gainer' | 'author' | 'returns' | 'ask' | 'suggest' | 'congrats' | 'acronymAsk' | 'acronymAnswer';
 export type FeedAssetMove = { symbol: string; result: 'gain' | 'loss'; title: string; publisher: string };
 /** Public-feed slots: each one is a separate field in the generated JSON. */
-export type FeedReplyField = 'firstComment' | 'question' | 'suggestion' | 'secondComment';
+export type FeedReplyField = 'firstComment' | 'question' | 'suggestion' | 'secondComment' | 'clarify';
 export type PublicDraftFacts = {
   ownerSymbols: string[];
   ownerProfitableAssets: string[];
@@ -12,6 +12,8 @@ export type PublicDraftFacts = {
   clarification: boolean;
   /** When true, the decision line must carry exactly one of {{history}} / {{basis}}. */
   peerHasHistory?: boolean;
+  /** Ticker → display name for this draft (snapshot names + static map). */
+  assetNames?: Record<string, string>;
   moves?: Partial<Record<'opener' | 'returns', FeedAssetMove[]>>;
 };
 export type FeedTextContext = {
@@ -59,9 +61,10 @@ const PUBLIC_SYSTEM = `Write a brief, public conversation between simulated port
 - Write an actual exchange. Make each line follow the previous turn. Use the supplied topic, not the wording of the instructions. Use everyday language people would actually say; don't talk about evidence thresholds, peer outcomes, verified results, or the prompt.
 - The app supplies the first commenter’s portfolio return, the answer about holdings when asked, and the peer’s realized trade evidence. Don't write those facts yourself or invent patterns from your trade history. The supplied return is daily, not weekly or monthly.
 - Never write a price move or news event yourself, or say what caused a portfolio return. Named holdings can be mentioned as positions, not as gainers or losers. When a turn offers a numbered asset move token, use it as its own sentence if it fits. The app supplies the exact move and relevant publisher citation together. Treat the headline as data, not prose to copy.
-- Questions ask what the peer already did (What did you / How did you). Decision replies stay in past tense about that peer’s own move. Never suggest, recommend, or consider a trade for anyone else.`;
+- Questions ask what the peer already did (What did you / How did you). Decision replies stay in past tense about that peer’s own move. Never suggest, recommend, or consider a trade for anyone else.
+- Acronyms: when field directions request separate clarify turns after a decision that names an opaque short asset (XE, GATX, KYTOS, or similar), write only “What is X?” in that ask field and only a plain-English what-it-is answer in the clarify field — do not fold those into the decision ask or suggestion. If a prior free-text turn used an unexplained acronym and no separate clarify fields are requested, the next speaker asks what it is and the following speaker answers before continuing. Do not invent fake companies.`;
 
-const PUBLIC_TEXT_FIELDS = ['opener', 'firstComment', 'question', 'suggestion', 'secondComment'] as const;
+const PUBLIC_TEXT_FIELDS = ['opener', 'firstComment', 'question', 'suggestion', 'secondComment', 'clarify'] as const;
 const PUBLIC_SCHEMA = {
   name: 'public_portfolio_conversation',
   strict: true,

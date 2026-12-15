@@ -490,12 +490,6 @@
   }
 }
 
-.updated {
-  margin: 8px 0 0;
-  color: var(--account-muted);
-  font-size: 12px;
-}
-
 .ranges,
 .activity {
   display: flex;

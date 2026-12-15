@@ -24,6 +24,8 @@ export type PublicPortfolioTrade = {
   action: 'bought' | 'sold' | 'opened-long' | 'closed-long' | 'opened-short' | 'closed-short';
   occurredAt: string;
   realizedPnlUsd: number | null;
+  /** Trusted display name when known (StockFit issuer name, etc.). */
+  name?: string;
 };
 
 export type PublicPortfolioSnapshot = {
@@ -32,15 +34,21 @@ export type PublicPortfolioSnapshot = {
   discussionDay?: string;
   discussionPerformance?: FeedPerformance | null;
   pnlUsd: Record<PortfolioRange, number | null>;
-  /** Fund agents report price returns instead of dollars; a fund's dollar scale isn't comparable to a vault's. */
+  /** Fund agents keep price % for Gained/Lost; dollars are AUM × that % when net assets are known. */
   pnlPercent?: Record<PortfolioRange, number | null>;
   /** Opening equity used for vault % = pnlUsd / pnlEquity. Lets the header track $ even when a flat % was stored. */
   pnlEquity?: Partial<Record<PortfolioRange, number | null>>;
   pnlPeriods?: Partial<Record<PortfolioRange, { periodStart: string; periodEnd: string }>>;
-  holdings: { symbol: string; tone: string }[];
+  holdings: { symbol: string; tone: string; name?: string }[];
   /** No holdings source answered, which is different from an empty portfolio. */
   holdingsUnavailable?: boolean;
   /** The fund's published share counts, compared with the next trading day's to find trades. */
-  fundPositions?: { reportDate: string; shares: Record<string, number>; complete?: boolean };
+  fundPositions?: {
+    reportDate: string;
+    shares: Record<string, number>;
+    /** Ticker → display name for the full holdings file (not just badge slice). */
+    names?: Record<string, string>;
+    complete?: boolean;
+  };
   trades: PublicPortfolioTrade[];
 };

@@ -10,8 +10,6 @@ import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import {
   findAgentProfile, memberReturns, readMemberDayChange, readProfileSnapshot, shareCard, shareCardImage,
 } from '../../lib/server/profilePage';
-import { isPublicPortfolioSnapshotStale } from '../../lib/server/publicPortfolios';
-
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
@@ -62,7 +60,6 @@ export default async function AgentProfilePage({ params }: Props) {
         badges={snapshot?.holdings ?? []} investmentsUnavailable={!snapshot || snapshot.holdingsUnavailable === true}
         performance={snapshot?.performance} pnlUsd={snapshot?.pnlUsd} pnlPercent={snapshot?.pnlPercent}
         pnlEquity={snapshot?.pnlEquity} pnlPeriods={snapshot?.pnlPeriods}
-        staleSince={snapshot && isPublicPortfolioSnapshotStale(snapshot) ? snapshot.observedAt : undefined}
         viewerSignedIn={Boolean(session)} owner={owner}
         accountHandle={accountHandleFor(owner)}
         viewingLocalPreview={preview?.handle === profile.handle} />

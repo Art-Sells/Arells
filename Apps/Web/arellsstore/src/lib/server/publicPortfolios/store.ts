@@ -1,9 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { PublicPortfolioSnapshot } from '../../publicPortfolio';
+import { PORTFOLIO_RANGES, type PublicPortfolioSnapshot } from '../../publicPortfolio';
 import { getServerS3, isMissingS3Object } from '../awsS3';
 import { publicPortfolioStoragePrefix } from '../publicPortfolioStorage';
 import { s3BucketNameOrThrow } from '../s3Bucket';
+import { fundSnapshotNeedsDollars } from './fund';
 import { HOUR } from './normalize';
+
+function snapshotAddsFundDollars(current: PublicPortfolioSnapshot, next: PublicPortfolioSnapshot) {
+  if (!fundSnapshotNeedsDollars(current)) return false;
+  return PORTFOLIO_RANGES.some((range) => {
+    const dollars = next.pnlUsd?.[range];
+    return dollars != null && Number.isFinite(dollars);
+  });
+}
 
 const PREFIX = publicPortfolioStoragePrefix('public-portfolios');
 const CONTROL = `${PREFIX}control.json`;
@@ -126,14 +135,20 @@ export async function publishSnapshot(source: Source, slot: number, snapshot: Pu
       canonical = { slot, snapshot };
       break;
     }
-    canonical = (await get<Saved>(hourly))?.value;
-    if (canonical) break;
+    const existing = (await get<Saved>(hourly))?.value;
+    if (!existing) continue;
+    // Hourly stays immutable; still promote AUM dollars onto latest when enriching.
+    canonical = snapshotAddsFundDollars(existing.snapshot, snapshot) ? { slot, snapshot } : existing;
+    break;
   }
   if (!canonical) throw new Error('Hourly public portfolio snapshot contention');
   const pointer = latestKey(source);
   for (let attempt = 0; attempt < 4; attempt++) {
     const latest = await get<Saved>(pointer);
-    if (latest && latest.value.slot >= slot) return;
+    if (latest && latest.value.slot > slot) return;
+    if (latest && latest.value.slot === slot && !snapshotAddsFundDollars(latest.value.snapshot, canonical.snapshot)) {
+      return;
+    }
     if (await put(pointer, canonical, latest?.etag)) return;
   }
   throw new Error('Latest public portfolio snapshot contention');

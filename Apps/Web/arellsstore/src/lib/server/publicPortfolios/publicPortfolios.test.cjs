@@ -175,6 +175,16 @@ test('fund returns use the close before each boundary, a young fund reports its 
   assert.equal(returns.discussionPerformance.changePercent, returns.pnlPercent['24hr']);
   assert.equal(returns.discussionPerformance.periodStart, '2026-12-08T00:00:00.000Z');
   assert.equal(returns.discussionPerformance.periodEnd, '2026-12-09T00:00:00.000Z');
+  assert.deepEqual(Object.values(returns.pnlUsd), [null, null, null, null, null]);
+  const withAum = fund.fundReturns(closes, now, 50_000_000);
+  assert.equal(withAum.pnlUsd['24hr'], 50_000_000 * (withAum.pnlPercent['24hr'] / 100));
+  assert.equal(withAum.pnlUsd['1wk'], 50_000_000 * (withAum.pnlPercent['1wk'] / 100));
+  assert.equal(fund.readStockFitNetAssets([{ reportDate: '2026-09-30', netAssets: 12_000_000 }]), 12_000_000);
+  assert.equal(fund.readStockFitNetAssets([{ netAssets: 0 }, { netAssets: 9_000_000 }]), 9_000_000);
+  assert.equal(fund.readStockFitNetAssets([]), null);
+  assert.equal(fund.fundSnapshotNeedsDollars(withAum), false);
+  assert.equal(fund.fundSnapshotNeedsDollars(returns), true);
+  assert.equal(fund.withFundDollarReturns(returns, 10_000).pnlUsd['24hr'], 10_000 * (returns.pnlPercent['24hr'] / 100));
   const sunday = Date.parse('2026-12-07T03:00:00Z');
   const weekend = fund.fundReturns(fund.readFundCloses(bars(...daily.filter(([date]) => date <= '2026-12-04')), sunday), sunday);
   assert.equal(weekend.discussionDay, '2026-12-06');
@@ -189,7 +199,10 @@ test('ARK files give holdings and actual trades; other funds infer trades only b
     { date: '2026-12-08', ticker: '', shares: 4, weight: 3 },
   ] });
   assert.equal(ark.reportDate, '2026-12-08');
-  assert.deepEqual(fund.fundBadges(ark.holdings), [{ symbol: 'ANT', tone: 'stock' }, { symbol: 'TSLA', tone: 'stock' }]);
+  assert.deepEqual(fund.fundBadges(ark.holdings), [
+    { symbol: 'ANT', tone: 'stock', name: 'ANT' },
+    { symbol: 'TSLA', tone: 'stock', name: 'Tesla' },
+  ]);
   const trades = fund.readArkTrades({ trades: [
     { date: '2026-12-08', ticker: 'TSLA', direction: 'Sell', shares: 5 },
     { date: '2026-11-01', ticker: 'TSLA', direction: 'Buy', shares: 5 },
@@ -254,7 +267,10 @@ test('fills preserve spot and derivatives, direction flips, and no fabricated ou
   assert.deepEqual(normalize.normalizeHoldings(
     { balances: [{ token: 0, total: '1200.0' }, { token: 150, total: '2.0' }] },
     [{ assetPositions: [{ position: { coin: 'HYPE', szi: '-2', positionValue: '50' } }] }], spot,
-  ), [{ symbol: 'HYPE (perp)', tone: 'derivative' }, { symbol: 'HYPE (spot)', tone: 'crypto' }]);
+  ), [
+    { symbol: 'HYPE (perp)', tone: 'derivative', name: 'Hyperliquid' },
+    { symbol: 'HYPE (spot)', tone: 'crypto', name: 'Hyperliquid' },
+  ]);
   const after = Array.from({ length: 310 }, (_, index) => ({
     ...fills[0], id: `recent-${index}`, occurredAt: new Date(now - 9).toISOString(),
   }));
@@ -342,6 +358,9 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
         { ticker: 'MSFT', title: 'Equity', name: 'MICROSOFT CORP', pctVal: 5.29, balance: 100, units: 'NS' },
       ] });
     }
+    if (href.startsWith('https://api.stockfit.io/v1/api/fund/profile?')) {
+      return Response.json([{ reportDate: '2026-09-30', netAssets: 50_000_000 }]);
+    }
     if (href.startsWith('https://arkfunds.io/api/v2/etf/holdings?symbol=')) {
       return Response.json({ date_to: '2026-12-08', holdings: [{ date: '2026-12-08', ticker: 'TSLA', shares: 10, weight: 11.5 }] });
     }
@@ -404,13 +423,15 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.ok(Math.abs(etf.pnlPercent['24hr'] - 1) < 1e-9);
     assert.equal(etf.discussionDay, '2026-12-08');
     assert.ok(Math.abs(etf.discussionPerformance.changePercent - 1) < 1e-9);
-    assert.deepEqual(Object.values(etf.pnlUsd), [null, null, null, null, null]);
-    assert.deepEqual(etf.holdings, [{ symbol: 'MSFT', tone: 'stock' }]);
+    assert.ok(Math.abs(etf.pnlUsd['24hr'] - 500_000) < 1e-6, 'AUM × 1% fills fund dollar ranges');
+    assert.ok(etf.pnlUsd['1wk'] != null && etf.pnlUsd['1wk'] !== 0);
+    assert.deepEqual(etf.holdings, [{ symbol: 'MSFT', tone: 'stock', name: 'Microsoft' }]);
     assert.equal(etf.holdingsUnavailable, undefined);
     assert.deepEqual(etf.trades, []);
     const arkk = await api.readPublicPortfolioSnapshot(ark);
-    assert.deepEqual(arkk.holdings, [{ symbol: 'TSLA', tone: 'stock' }]);
+    assert.deepEqual(arkk.holdings, [{ symbol: 'TSLA', tone: 'stock', name: 'Tesla' }]);
     assert.equal(arkk.holdingsUnavailable, undefined);
+    assert.ok(Math.abs(arkk.pnlUsd['24hr'] - 500_000) < 1e-6);
     assert.deepEqual(arkk.trades.map(({ symbol, action, realizedPnlUsd }) => [symbol, action, realizedPnlUsd]), [['TSLA', 'bought', null]]);
     clock += HOUR;
     upstreamFailure = true;

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { assetDisplayName, usableHyperliquidFullName } from '../../assetDisplayName';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../../publicPortfolio';
 
 export const HOUR = 3_600_000;
@@ -211,10 +212,16 @@ export function readSpotMeta(raw: unknown) {
   const meta = asRecord(raw);
   if (!Array.isArray(meta?.tokens) || !Array.isArray(meta.universe)) throw new Error('Invalid public spot metadata');
   const tokens = new Map<number, string>();
+  /** Validated HL fullName or curated display name keyed by ticker. */
+  const displayNames = new Map<string, string>();
   for (const entry of meta.tokens) {
     const token = asRecord(entry);
     const name = symbolName(token?.name);
-    if (typeof token?.index === 'number' && Number.isSafeInteger(token.index) && name) tokens.set(token.index, name);
+    if (typeof token?.index !== 'number' || !Number.isSafeInteger(token.index) || !name) continue;
+    tokens.set(token.index, name);
+    const full = typeof token.fullName === 'string' ? usableHyperliquidFullName(token.fullName, name) : null;
+    const label = full ?? assetDisplayName(name);
+    if (label !== name) displayNames.set(name, label);
   }
   const pairs = new Map<string, string>();
   for (const entry of meta.universe) {
@@ -226,7 +233,7 @@ export function readSpotMeta(raw: unknown) {
     pairs.set(`@${pair.index}`, `${base}/${quote}`);
     if (typeof pair.name === 'string') pairs.set(pair.name, `${base}/${quote}`);
   }
-  return { tokens, pairs };
+  return { tokens, pairs, displayNames };
 }
 
 type SpotMeta = ReturnType<typeof readSpotMeta>;
@@ -289,7 +296,15 @@ export function normalizeHoldings(rawSpot: unknown, rawPerps: unknown[], spot: S
     const total = number(balance?.total);
     if (name && name !== 'USDC' && total !== null && total > 0) assets.add(formatSpot(name));
   }
-  return [...assets].map((symbol) => ({ symbol, tone: symbol.endsWith(' (perp)') ? 'derivative' : 'crypto' }));
+  return [...assets].map((symbol) => {
+    const ticker = symbol.replace(/(?:\s+\((?:spot|perp)\))$/i, '').split('/')[0];
+    const known = spot.displayNames.get(ticker);
+    return {
+      symbol,
+      tone: symbol.endsWith(' (perp)') ? 'derivative' : 'crypto',
+      name: assetDisplayName(symbol, known),
+    };
+  });
 }
 
 export function mergeTrades(previous: PublicPortfolioTrade[], current: PublicPortfolioTrade[], now: number, discussionEnd?: string) {

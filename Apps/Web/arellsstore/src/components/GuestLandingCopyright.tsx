@@ -28,9 +28,6 @@ export default function GuestLandingCopyright({ variant, cssModifier, className 
         <Link href="/privacy" className="auth-forgot-link guest-landing-privacy-link">
           Privacy Policy
         </Link>
-        <Link href="/terms" className="auth-forgot-link guest-landing-privacy-link">
-          Terms of Use
-        </Link>
         <p className={copyrightClass}>© Arells, Inc</p>
       </div>
     );

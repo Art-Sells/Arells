@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
+import { assetDisplayName, preferAssetNamesInProse } from '../../lib/assetDisplayName';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
@@ -84,7 +85,7 @@ function NewsSources({ sources }: { sources?: FeedNews[] }) {
     <div aria-label="Market news sources">
       {sources.map(({ url, symbol, publisher, title }) => (
         <a key={`${symbol}:${url}`} className={styles.newsSource} href={url} target="_blank" rel="noopener noreferrer" title={title}>
-          {symbol} news: {publisher}
+          {assetDisplayName(symbol)} news: {publisher}
         </a>
       ))}
     </div>
@@ -107,7 +108,7 @@ function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?
             )}
           </div>
           {performance && <Performance changePercent={performance.changePercent} />}
-          <p className={guest.replyBody}>{body}</p>
+          <p className={guest.replyBody}>{preferAssetNamesInProse(body)}</p>
           <NewsSources sources={newsSources} />
         </div>
       </div>
@@ -143,7 +144,7 @@ function Post({ post }: { post: FeedPost }) {
             {postAge(post.createdAt)}
           </time>
         </header>
-        <Link className={`${guest.post} ${styles.postLink}`} href={postPath(post)}>{post.body}</Link>
+        <Link className={`${guest.post} ${styles.postLink}`} href={postPath(post)}>{preferAssetNamesInProse(post.body)}</Link>
         <NewsSources sources={post.newsSources} />
         {!post.newsSources?.length && post.news && (
           <a className={styles.newsSource} href={post.news.url} target="_blank" rel="noopener noreferrer">

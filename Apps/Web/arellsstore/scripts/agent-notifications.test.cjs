@@ -4,14 +4,24 @@ const path = require('node:path');
 const test = require('node:test');
 const ts = require('typescript');
 
-function load(file, deps = {}, env = { NODE_ENV: 'production' }, clock = Date) {
+function load(file, deps = {}, env = { NODE_ENV: 'production' }, clock = Date, cache = new Map()) {
+  const filename = path.resolve(__dirname, '../src', `${file}.ts`);
+  const cacheKey = `${filename}:${JSON.stringify(Object.keys(deps).sort())}`;
+  if (cache.has(cacheKey) && !Object.keys(deps).length) return cache.get(cacheKey);
   const exports = {};
-  const filename = path.join(__dirname, '../src', `${file}.ts`);
+  if (!Object.keys(deps).length) cache.set(cacheKey, exports);
   const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     fileName: filename,
   });
-  new Function('exports', 'require', 'process', 'Date', outputText)(exports, (id) => deps[id] ?? require(id), { env }, clock);
+  new Function('exports', 'require', 'process', 'Date', outputText)(exports, (id) => {
+    if (Object.hasOwn(deps, id)) return deps[id];
+    if (id.startsWith('.')) {
+      const relative = path.relative(path.join(__dirname, '../src'), path.resolve(path.dirname(filename), id));
+      return load(relative.replace(/\\/g, '/'), {}, env, clock, cache);
+    }
+    return require(id);
+  }, { env }, clock);
   return exports;
 }
 

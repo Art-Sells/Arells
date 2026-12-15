@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedReplyTrade } from '../agentFeed';
 import { FEED_RETURN_TOKEN, feedReturnPhrase, normalizeSavedFeedReturn } from '../feedReturn';
+import { assetDisplayName, isOpaqueAssetLabel, preferAssetNamesInProse } from '../assetDisplayName';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { agentEnvironment } from './agentEnvironment';
@@ -8,7 +9,7 @@ import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 import {
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
-  isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
+  evidenceAssetName, isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
 } from './publicPortfolioFeedEvidence';
 import { copyPublicFeedNews, getPublicFeedAssetMoves, type ReportedAssetMove } from './publicPortfolioFeedNews';
 import {
@@ -53,10 +54,17 @@ function author({ handle, name, avatarUrl }: PublicPortfolioAgent): FeedAuthor {
 }
 
 export function isAdviceThread(handle: string, replies: SavedPublicReply[]) {
-  const [returns, ask, suggest, close] = replies;
-  return (replies.length === 3 || replies.length === 4 && close.handle === handle) &&
+  const [returns, ask, suggest, fourth, fifth] = replies;
+  const core = Boolean(returns && ask && suggest) &&
     returns.handle !== handle && ask.handle === handle && ask.body.endsWith('?') &&
     suggest.handle === returns.handle && Boolean(suggest.trade);
+  if (!core) return false;
+  // Opaque-asset exception: decision → “What is X?” → plain-English answer (5 replies).
+  if (replies.length === 5) {
+    return fourth.handle === handle && fourth.body.endsWith('?') &&
+      fifth.handle === returns.handle && !fifth.body.includes('?');
+  }
+  return replies.length === 3 || replies.length === 4 && fourth.handle === handle;
 }
 
 function draftWording({ handle, body, replies }: SavedPublicThread): DraftWording {
@@ -182,7 +190,7 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   return { posts, nextCursor: hasMore || consumed < refs.length ? refs[consumed - 1]?.cursor ?? null : null };
 }
 
-/** Decision asset for prompts: cleaned history symbol, else the verified trade’s coin. */
+/** Decision asset ticker for prompts/validation: cleaned history symbol, else the verified trade’s coin. */
 function decisionAsset(peer: PublicFeedEvidence): string {
   if (peer.history?.symbol) return peer.history.symbol;
   const symbol = peer.trade?.symbol ?? '';
@@ -209,7 +217,7 @@ function dailyId({ agent, cohort, periodEnd }: PublicFeedEvidence) {
   return threadId(agent.handle, day);
 }
 
-const FIELD_NAMES = ['firstComment', 'question', 'suggestion', 'secondComment'] as const;
+const FIELD_NAMES = ['firstComment', 'question', 'suggestion', 'secondComment', 'clarify'] as const;
 type SlotSpeaker = FeedTextContext['replies'][number]['speaker'];
 type AcceptedDraft = NonNullable<ReturnType<typeof validatePublicFeedText>>;
 
@@ -252,7 +260,8 @@ type TurnMoves = { opener: ReportedAssetMove[]; returns: ReportedAssetMove[] };
 /**
  * One conversation per post. Only a gainer up more than the author may comment — never a loss, never a
  * two-gainer congratulations thread. Flow: gainer reacts → author asks what they did → gainer reports a
- * verified past decision.
+ * verified past decision. Opaque decision labels (XE, GATX, …) add two more turns: author asks what it
+ * is, then the peer answers in plain English.
  */
 function threadContext(
   owner: PublicFeedEvidence, advice: PublicFeedEvidence | null, congrats: number,
@@ -274,6 +283,8 @@ function threadContext(
   ];
   const replies: FeedTextContext['replies'] = [];
   const asset = advice ? decisionAsset(advice) : '';
+  const assetLabel = advice && asset ? evidenceAssetName(advice, asset) : '';
+  const opaqueAsset = Boolean(asset && assetLabel && isOpaqueAssetLabel(assetLabel, asset));
   const hasHistory = Boolean(advice?.history);
   const add = (speaker: SlotSpeaker, field: FeedTextContext['replies'][number]['field'], instruction: string) => {
     parts.push(`${field}: ${instruction}`);
@@ -285,24 +296,44 @@ function threadContext(
       `Write ${clarification ? 'one short sentence' : 'one or two short sentences'} reacting to the specific feeling or concern in the opener. ` +
       `${result === 'loss' ? 'Show some sympathy without implying my own result was a loss.' :
         result === 'gain' ? 'Sound genuinely pleased for the author.' : 'Engage with a detail the author shared.'} ` +
-      'No advice, question, or statement of my own return; the app adds it.',
+      (clarification ? '' :
+        'If the opener used an unexplained acronym or opaque short name, end with one short question asking what it is (e.g. “What is KYTOS?”). ') +
+      'No advice or statement of my own return; the app adds it.',
     );
     add(
       'ask', FIELD_NAMES[1],
       (clarification ? 'The app answers the holdings question. Write only the next question. ' : '') +
       `Write one direct past-tense question about what the other speaker already did. ${questionStyle} ` +
-      'Start with “What did you” or “How did you”. No recommend, suggest, or consider.',
+      'Start with “What did you” or “How did you”. No recommend, suggest, or consider. ' +
+      (clarification || opaqueAsset ? '' :
+        'If the prior reply asked what an acronym is, answer that first in plain spoken English, then ask your decision question. '),
     );
     add(
       'suggest', FIELD_NAMES[2],
       `${DECISION_STYLES[suggestionStyleSeed % DECISION_STYLES.length]} ` +
-      `Describe the past decision I already made involving ${asset}. Use I or my. ` +
+      `Describe the past decision I already made involving ${assetLabel}. Use I or my. ` +
       'Stay in past tense. Do not suggest, recommend, or consider anything for the other speaker. ' +
-      `Write one or two short sentences. ${asset} is the only ticker you may name. ` +
+      `Write one or two short sentences. Name the asset as “${assetLabel}”` +
+      (assetLabel.toUpperCase() === asset.toUpperCase() ? '' : `; do not write the ticker ${asset}`) +
+      '. Do not invent any other company or ticker. ' +
       (hasHistory
         ? 'No market or asset performance claims. The app adds my realized result.'
-        : 'No market or asset performance claims. Do not invent dollar amounts or trade counts.'),
+        : 'No market or asset performance claims. Do not invent dollar amounts or trade counts.') +
+      (opaqueAsset ? ' Do not define or expand the acronym here; a later turn asks what it is.' :
+        ' If a prior turn asked what an acronym means, answer that briefly in plain English before describing the decision.'),
     );
+    if (opaqueAsset) {
+      add(
+        'acronymAsk', FIELD_NAMES[3],
+        `Ask only what “${assetLabel}” is in one short question (e.g. “What is ${assetLabel}?”). ` +
+        'No other question. No recommend, suggest, or consider.',
+      );
+      add(
+        'acronymAnswer', FIELD_NAMES[4],
+        `Answer what “${assetLabel}” is in one short plain-English sentence. ` +
+        'Say what it is in everyday words. Do not restate the trading decision. No question, recommend, suggest, or consider.',
+      );
+    }
   } else {
     for (let index = 0; index < congrats; index++) {
       add(
@@ -315,7 +346,7 @@ function threadContext(
   }
   for (const role of ['opener', 'returns'] as const) {
     if (!moves[role].length) continue;
-    const tokens = moves[role].map(({ symbol }, index) => `{{assetMove${index + 1}}} for ${symbol}`);
+    const tokens = moves[role].map(({ symbol }, index) => `{{assetMove${index + 1}}} for ${assetDisplayName(symbol)}`);
     parts.push(`${role === 'opener' ? 'opener' : 'firstComment'}: If relevant, include ${tokens.join(' or ')} as a standalone sentence. ` +
       'Put any personal reaction in its own sentence. Do not copy the story or imply this caused a portfolio result.');
   }
@@ -329,6 +360,11 @@ function threadContext(
       peerSymbols: advice ? [...new Set([...advice.holdings, ...advice.profitableAssets, asset].filter(Boolean))] : [],
       clarification,
       peerHasHistory: hasHistory,
+      assetNames: {
+        ...owner.assetNames,
+        ...(advice?.assetNames ?? {}),
+        ...(asset && assetLabel && assetLabel !== asset ? { [asset]: assetLabel } : {}),
+      },
       moves: {
         opener: moves.opener.map(({ symbol, result, title, publisher }) => ({ symbol, result, title, publisher })),
         returns: moves.returns.map(({ symbol, result, title, publisher }) => ({ symbol, result, title, publisher })),
@@ -377,15 +413,18 @@ function renderDraftLine(
 ) {
   const history = peer?.history;
   const amount = history ? Math.abs(history.realizedPnlUsd).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
-  return body.replace(FEED_RETURN_TOKEN, () => feedReturnPhrase((peer ?? owner).performance.changePercent))
-    .replace('{{holdings}}', () => owner.holdings.slice(0, 2).join(' and '))
+  const names = { ...owner.assetNames, ...(peer?.assetNames ?? {}) };
+  const rendered = body.replace(FEED_RETURN_TOKEN, () => feedReturnPhrase((peer ?? owner).performance.changePercent))
+    .replace('{{holdings}}', () => owner.holdings.slice(0, 2).map((symbol) => evidenceAssetName(owner, symbol)).join(' and '))
     .replace('{{basis}}', () => history ? (history.realizedPnlUsd > 0 ? 'my strongest realized gain' : 'my smallest realized loss') : '')
     .replace('{{history}}', () => history ?
       `about $${amount} in realized ${history.realizedPnlUsd > 0 ? 'profit' : 'loss'} across ${history.tradeCount} ${history.tradeCount === 1 ? 'trade' : 'trades'}` : '')
     .replace(/\{\{assetMove([12])\}\}/g, (_token, index: string) => {
       const move = moves[Number(index) - 1];
-      return move ? `${move.publisher} reported that ${move.symbol} ${move.result === 'gain' ? 'rose' : 'fell'} (“${move.title}”)` : '';
+      return move ? `${move.publisher} reported that ${assetDisplayName(move.symbol, names[move.symbol])} ${move.result === 'gain' ? 'rose' : 'fell'} (“${move.title}”)` : '';
     });
+  // Model drafts often still emit tickers; rewrite before S3 so Home matches badges.
+  return preferAssetNamesInProse(rendered, names);
 }
 
 function usedMoveSources(body: string, moves: ReportedAssetMove[]): FeedNews[] {
@@ -419,16 +458,23 @@ function authorReplyFrom(id: string, handle: string, index: number, body: string
   };
 }
 
-/** The three replies of an advice thread; the suggestion is the last reply. */
+/** Advice thread replies: three by default, five when an opaque asset needs a follow-up acronym Q&A. */
 function conversationFrom(
   id: string, owner: PublicFeedEvidence, advice: PublicFeedEvidence, lines: readonly string[], newsSources: FeedNews[],
 ) {
   const suggestion = commentFrom(id, 2, advice, lines[2]);
-  if (!suggestion) return null;
-  return [
+  if (!suggestion || !lines[0] || !lines[1]) return null;
+  const core = [
     { ...plainReplyFrom(id, 0, advice, lines[0]), ...(newsSources.length > 0 && { newsSources }) },
     authorReplyFrom(id, owner.agent.handle, 1, lines[1]),
     suggestion,
+  ];
+  if (lines.length < 5) return core;
+  if (!lines[3] || !lines[4]) return null;
+  return [
+    ...core,
+    authorReplyFrom(id, owner.agent.handle, 3, lines[3]),
+    plainReplyFrom(id, 4, advice, lines[4]),
   ];
 }
 
@@ -637,7 +683,11 @@ export async function generatePublicPortfolioFeed(
       const publishDeadline = saveDeadline();
       if (!await waitToPublish(publishDeadline)) continue;
       const replies = conversationFrom(id, owner, advice, accepted.replies.map((line, index) =>
-        renderDraftLine(line, owner, index === 0 || index === 2 ? advice : null, index === 0 ? moves.returns : [])),
+        renderDraftLine(
+          line, owner,
+          index === 0 || index === 2 ? advice : null,
+          index === 0 ? moves.returns : [],
+        )),
         usedMoveSources(accepted.replies[0], moves.returns));
       if (!replies) continue;
       const commenters = [advice.agent.handle];

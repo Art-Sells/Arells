@@ -1,4 +1,5 @@
 import type { FeedPerformance, FeedReplyTrade } from '../agentFeed';
+import { assetDisplayName, assetTicker, textMentionsAsset } from '../assetDisplayName';
 import { FEED_RETURN_TOKEN } from '../feedReturn';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../publicPortfolio';
 import type { FeedTextContext } from './agentFeedText';
@@ -21,12 +22,20 @@ export type PublicFeedEvidence = {
   periodEnd: number;
   observedAt: number;
   holdings: string[];
+  /** Ticker → trusted display name from the snapshot (StockFit / validated HL). */
+  assetNames: Record<string, string>;
   profitableAssets: string[];
   periodAssetOutcomes: Map<string, 'gain' | 'loss'>;
   trade: FeedReplyTrade | null;
   /** Strongest realized gain, or the smallest realized loss if no asset gained. */
   history: { symbol: string; realizedPnlUsd: number; tradeCount: number } | null;
 };
+
+/** Resolve a discussion label using snapshot names when the static map has no entry. */
+export function evidenceAssetName(evidence: PublicFeedEvidence, symbol: string): string {
+  const ticker = assetTicker(symbol);
+  return assetDisplayName(symbol, evidence.assetNames[ticker] ?? evidence.assetNames[symbol]);
+}
 
 function parseTime(value: unknown): number {
   if (typeof value !== 'string' ||
@@ -141,6 +150,7 @@ export function buildPublicFeedEvidence(
     periodEnd,
     observedAt,
     holdings: [],
+    assetNames: {},
     profitableAssets: [],
     periodAssetOutcomes: new Map(),
     trade: null,
@@ -149,8 +159,25 @@ export function buildPublicFeedEvidence(
 
   const cleanCoin = (symbol: string) =>
     symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim();
-  evidence.holdings = [...new Set((Array.isArray(snapshot.holdings) ? snapshot.holdings : [])
-    .slice(0, MAX_HOLDINGS).map((holding) => tradeSymbol(holding?.symbol))
+  const holdingRows = Array.isArray(snapshot.holdings) ? snapshot.holdings.slice(0, MAX_HOLDINGS) : [];
+  const rememberName = (symbol: string, knownName?: string | null) => {
+    const coin = cleanCoin(symbol);
+    if (!coin) return;
+    const label = assetDisplayName(coin, knownName);
+    if (label && label.toUpperCase() !== coin.toUpperCase()) evidence.assetNames[coin] = label;
+  };
+  for (const holding of holdingRows) {
+    const raw = tradeSymbol(holding?.symbol);
+    if (raw) rememberName(raw, typeof holding.name === 'string' ? holding.name : null);
+  }
+  for (const [ticker, name] of Object.entries(snapshot.fundPositions?.names ?? {})) {
+    rememberName(ticker, name);
+  }
+  for (const trade of Array.isArray(snapshot.trades) ? snapshot.trades.slice(0, MAX_TRADES) : []) {
+    if (trade?.symbol) rememberName(trade.symbol, trade.name);
+  }
+  evidence.holdings = [...new Set(holdingRows
+    .map((holding) => tradeSymbol(holding?.symbol))
     .filter((symbol): symbol is string => Boolean(symbol)).map(cleanCoin).filter(Boolean))].slice(0, 4);
 
   // Long-term view: total verified realized profit or loss per asset across every trade up to the sampled period end.
@@ -262,10 +289,10 @@ export function isBarePublicPortfolioRecap(body: string): boolean {
 
 const PUBLIC_PROHIBITED = /(?:[@<>`#\\]|\b(?:https?|www|[a-z]{2,}\.(?:com|org|io|net)|guaranteed|password)\b)/i;
 
-function cleanPublicProse(value: unknown, maxLength: number): string | null {
+function cleanPublicProse(value: unknown, maxLength: number, minLength = 15): string | null {
   if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f]/.test(value)) return null;
   const text = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
-  if (text.length < 15 || text.length > maxLength || PUBLIC_PROHIBITED.test(text)) return null;
+  if (text.length < minLength || text.length > maxLength || PUBLIC_PROHIBITED.test(text)) return null;
   const parts = text.split(/[.!?]+(?:\s+|$)/).filter(Boolean);
   return parts.length >= 1 && parts.length <= 3 ? text : null;
 }
@@ -389,13 +416,19 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
   if (tokens.some((token, index) => tokens.indexOf(token) !== index || !allowedTokens.has(token) && !requiredTokens.has(token)) ||
     [...requiredTokens].some((token) => !tokens.includes(token))) return false;
   if (text.includes(FEED_RETURN_TOKEN) && !reportsReturn(text)) return false;
-  const allowed = new Set(
-    role === 'opener' ? facts.ownerSymbols :
-    role === 'suggest' ? [peerAsset] :
-    role === 'returns' ? [...facts.ownerSymbols, ...facts.peerSymbols] :
-    facts.ownerSymbols,
-  );
-  for (const { symbol } of moves) allowed.add(symbol);
+  const allowedSymbols = [
+    ...(role === 'opener' ? facts.ownerSymbols :
+      role === 'suggest' || role === 'acronymAsk' || role === 'acronymAnswer' ? (peerAsset ? [peerAsset] : []) :
+      role === 'returns' ? [...facts.ownerSymbols, ...facts.peerSymbols] :
+      facts.ownerSymbols),
+  ];
+  for (const { symbol } of moves) allowedSymbols.push(symbol);
+  const names = facts.assetNames ?? {};
+  const allowed = new Set(allowedSymbols.flatMap((symbol) => {
+    if (!symbol) return [];
+    const label = assetDisplayName(symbol, names[symbol]);
+    return [symbol, label, names[symbol]].filter((value): value is string => Boolean(value));
+  }));
   const tickers = text.match(/\b[A-Z][A-Z0-9]{1,19}\b/g) ?? [];
   if (tickers.some((ticker) => !allowed.has(ticker) && !['AI', 'ETF', 'ETFs', 'IPO', 'USD', 'UTC'].includes(ticker))) return false;
   const prose = text.replace(FIELD_TOKEN, '').replace(wordsAndTickers, (word) => allowed.has(word) ? '' : word);
@@ -416,9 +449,8 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
     if (role === 'suggest' && RAW_HISTORY.test(sentence) && !/\{\{(?:history|basis)\}\}/.test(sentence)
       && !CLAIMED_TRADE.test(sentence)) return false;
     if (role !== 'suggest' && CLAIMED_TRADE.test(sentence)) return false;
-    const asset = SINGULAR_ASSET.test(sentence) || mentionsMarketAsset(sentence) || [...allowed].some((symbol) => symbol && new RegExp(
-      `\\b${escapeRegExp(symbol)}\\b`, 'i',
-    ).test(sentence));
+    const asset = SINGULAR_ASSET.test(sentence) || mentionsMarketAsset(sentence) ||
+      allowedSymbols.some((symbol) => symbol && textMentionsAsset(sentence, symbol, names[symbol]));
     if (RAW_NEWS.test(sentence) || MOVEMENT.test(sentence) && (asset || !TOTAL_RESULT.test(sentence)) ||
       asset && DIRECTION_OR_OUTCOME.test(sentence)) return false;
   }
@@ -426,34 +458,62 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
   return true;
 }
 
-/** One question, at the end, asking what the peer already did. */
+/** Past-tense decision question at the end; an optional earlier “What is XE?” acronym ask is allowed. */
 function isPastDecisionQuestion(text: string) {
+  if (!text.endsWith('?') || STOCK_ASK.test(text) || ADVISORY.test(text) || THIRD_PERSON.test(text)) return false;
+  const chunks = text.match(/[^.!?]+[.!?]/g)?.map((chunk) => chunk.trim()).filter(Boolean) ?? [text];
+  const question = chunks.at(-1) ?? text;
+  if (!ASKS_WHAT_THEY_DID.test(question)) return false;
+  for (const chunk of chunks.slice(0, -1)) {
+    if (ASKS_WHAT_THEY_DID.test(chunk) || STOCK_ASK.test(chunk) || ADVISORY.test(chunk)) return false;
+    if (!chunk.endsWith('?')) continue; // e.g. “I was holding {{holdings}}.”
+    // Only a short “What is/are …?” acronym ask may precede the decision question.
+    if (!/\bwhat (?:is|are)\b/i.test(chunk) || CLARIFIES_HOLDINGS.test(chunk)) return false;
+  }
+  return true;
+}
+
+/** Peer asks what an unexplained acronym from the prior turn means. */
+function isAcronymQuestion(text: string) {
   const question = text.split(/[.!]\s+/).at(-1) ?? text;
-  // “What did you…” addresses the peer; first-person is optional here.
   return text.endsWith('?') && text.indexOf('?') === text.length - 1 &&
-    ASKS_WHAT_THEY_DID.test(question) && !STOCK_ASK.test(question) && !ADVISORY.test(text) &&
+    /\bwhat (?:is|are)\b/i.test(question) &&
+    !ASKS_WHAT_THEY_DID.test(question) &&
+    !CLARIFIES_HOLDINGS.test(question) &&
+    !STOCK_ASK.test(question) &&
+    !ADVISORY.test(text) &&
     !THIRD_PERSON.test(text);
 }
 
 function slotAccepts(
   speaker: FeedTextContext['replies'][number]['speaker'], text: string, result: FeedTextContext['result'], peerAsset?: string,
   clarification = false,
+  assetNames?: Record<string, string>,
 ): boolean {
-  if (text.includes('?') && speaker !== 'ask' && !(speaker === 'returns' && clarification)) return false;
+  if (text.includes('?') && speaker !== 'ask' && speaker !== 'acronymAsk' &&
+    !(speaker === 'returns' && (clarification || isAcronymQuestion(text)))) return false;
   switch (speaker) {
     case 'returns':
       return reportsReturn(text) && !STOCK_REACTION.test(text) && isOwnLine(text) && !UNSOLICITED_ADVICE.test(text) && !TRADE.test(text) &&
-        (!clarification || text.endsWith('?') && text.indexOf('?') === text.length - 1 &&
-          CLARIFIES_HOLDINGS.test(text.split(/[.!]\s+/).at(-1) ?? text) &&
-          !ASKS_WHAT_THEY_DID.test(text.split(/[.!]\s+/).at(-1) ?? text) &&
-          !ADVISORY.test(text.split(/[.!]\s+/).at(-1) ?? text));
+        (clarification
+          ? text.endsWith('?') && text.indexOf('?') === text.length - 1 &&
+            CLARIFIES_HOLDINGS.test(text.split(/[.!]\s+/).at(-1) ?? text) &&
+            !ASKS_WHAT_THEY_DID.test(text.split(/[.!]\s+/).at(-1) ?? text) &&
+            !ADVISORY.test(text.split(/[.!]\s+/).at(-1) ?? text)
+          : !text.includes('?') || isAcronymQuestion(text));
     case 'ask':
       return isPastDecisionQuestion(text);
     case 'suggest':
       // Peer describes their own past decision on the named asset — never advice for the reader.
       return !STOCK_REACTION.test(text) && isOwnLine(text) && !ADVISORY.test(text) && !PREDICTION.test(text) &&
-        PAST_DECISION.test(text) && sentences(text).some((sentence) =>
-          (!peerAsset || new RegExp(`\\b${escapeRegExp(peerAsset)}\\b`, 'i').test(sentence)));
+        PAST_DECISION.test(text) && (!peerAsset ||
+          sentences(text).some((sentence) => textMentionsAsset(sentence, peerAsset, assetNames?.[peerAsset])));
+    case 'acronymAsk':
+      return isAcronymQuestion(text) && (!peerAsset || textMentionsAsset(text, peerAsset, assetNames?.[peerAsset]));
+    case 'acronymAnswer':
+      return !STOCK_REACTION.test(text) && isOwnLine(text) && !ADVISORY.test(text) && !PREDICTION.test(text) &&
+        !TRADE.test(text) && !text.includes('?') &&
+        (!peerAsset || textMentionsAsset(text, peerAsset, assetNames?.[peerAsset]));
     case 'congrats':
       return isOwnLine(text) && (result === 'gain' ? CONGRATS_UP : CONGRATS_OTHER).test(text) &&
         !UNSOLICITED_ADVICE.test(text) && !ADVISORY.test(text) && !TRADE.test(text);
@@ -500,7 +560,8 @@ export function validatePublicFeedText(
   const replies: string[] = [];
   for (const slot of context.replies) {
     if (!slot.field) return reject('Fill all requested fields.');
-    const reply = cleanPublicProse(fields[slot.field], 240);
+    // “What is XE?” is intentionally short; keep the usual floor for every other turn.
+    const reply = cleanPublicProse(fields[slot.field], 240, slot.speaker === 'acronymAsk' ? 8 : 15);
     if (!reply) {
       problems.push(`${slot.field}: fill this field in one to three short sentences.`);
       continue;
@@ -513,12 +574,16 @@ export function validatePublicFeedText(
           `${slot.field}: give only the question about your own decision. Leave the holdings answer to the app.` :
         slot.speaker === 'suggest' ?
           (context.publicFacts?.peerHasHistory
-            ? `${slot.field}: mention only ${peerAsset}; use exactly one of {{history}} or {{basis}} for verified evidence and add no raw figures, trade history or market claims.`
-            : `${slot.field}: mention only ${peerAsset}; describe your past decision with no dollar figures, trade counts, or market claims.`) :
+            ? `${slot.field}: mention only ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'}; use exactly one of {{history}} or {{basis}} for verified evidence and add no raw figures, trade history or market claims.`
+            : `${slot.field}: mention only ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'}; describe your past decision with no dollar figures, trade counts, or market claims.`) :
           `${slot.field}: copy required tokens literally. Use only assets verified for this speaker and no raw numbers.`);
-    } else if (!slotAccepts(slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification)) {
+    } else if (!slotAccepts(
+      slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification, context.publicFacts?.assetNames,
+    )) {
       const correction = slot.speaker === 'ask' ? 'ask what they already did with “What did you” or “How did you”.' :
-        slot.speaker === 'suggest' ? `describe the past decision you already made involving ${peerAsset} — no suggest, recommend, or consider.` :
+        slot.speaker === 'suggest' ? `describe the past decision you already made involving ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'} — no suggest, recommend, or consider.` :
+        slot.speaker === 'acronymAsk' ? `ask only what ${peerAsset ? assetDisplayName(peerAsset) : 'the opaque label'} is (e.g. “What is XE?”).` :
+        slot.speaker === 'acronymAnswer' ? `say what ${peerAsset ? assetDisplayName(peerAsset) : 'it'} is in plain English, with no question or trade decision.` :
         slot.speaker === 'returns' && context.publicFacts?.clarification ? 'end with a factual question like “What were you holding?”' :
         'write in first person, without advice or a question.';
       problems.push(`${slot.field}: ${correction}`);

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { assetDisplayName, cleanIssuerName } from '../../assetDisplayName';
 import {
-  DISCUSSION_SAMPLE_TOLERANCE_MS, type PortfolioRange, type PublicPortfolioSnapshot, type PublicPortfolioTrade,
+  DISCUSSION_SAMPLE_TOLERANCE_MS, PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot,
+  type PublicPortfolioTrade,
 } from '../../publicPortfolio';
 import { asRecord, HOUR, TRADE_RETENTION } from './normalize';
 
@@ -18,7 +20,7 @@ const MIN_FLOW_SAMPLE = 5;
 const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/;
 
 export type FundClose = { date: string; time: number; close: number };
-export type FundHolding = { ticker: string; shares: number | null; weight: number };
+export type FundHolding = { ticker: string; shares: number | null; weight: number; name?: string };
 export type FundHoldings = { reportDate: string; holdings: FundHolding[]; complete: boolean };
 
 const easternParts = new Intl.DateTimeFormat('en-CA', {
@@ -83,8 +85,54 @@ const periodOf = (start: number, end: number) => ({
   periodStart: new Date(start).toISOString(), periodEnd: new Date(end).toISOString(),
 });
 
+/** Latest quarterly net assets (AUM) from StockFit `/api/fund/profile`. Rows are newest-first. */
+export function readStockFitNetAssets(raw: unknown): number | null {
+  if (!Array.isArray(raw)) return null;
+  for (const entry of raw) {
+    const net = finite(asRecord(entry)?.netAssets);
+    if (net !== null && net > 0) return net;
+  }
+  return null;
+}
+
+/** Fund wallet-scale dollars from AUM × price return. Missing AUM or % stays null. */
+export function fundDollarReturns(
+  pnlPercent: Record<PortfolioRange, number | null> | undefined,
+  netAssets: number | null,
+): Record<PortfolioRange, number | null> {
+  const pnlUsd = Object.fromEntries(PORTFOLIO_RANGES.map((range) => [range, null])) as Record<PortfolioRange, number | null>;
+  if (netAssets == null || !(netAssets > 0) || !Number.isFinite(netAssets) || !pnlPercent) return pnlUsd;
+  for (const range of PORTFOLIO_RANGES) {
+    const percent = pnlPercent[range];
+    if (percent != null && Number.isFinite(percent)) pnlUsd[range] = netAssets * (percent / 100);
+  }
+  return pnlUsd;
+}
+
+/** True when every dollar range is empty but at least one percent return exists. */
+export function fundSnapshotNeedsDollars(snapshot: PublicPortfolioSnapshot) {
+  const hasPercent = PORTFOLIO_RANGES.some((range) => {
+    const percent = snapshot.pnlPercent?.[range];
+    return percent != null && Number.isFinite(percent);
+  });
+  if (!hasPercent) return false;
+  return PORTFOLIO_RANGES.every((range) => {
+    const dollars = snapshot.pnlUsd?.[range];
+    return dollars == null || !Number.isFinite(dollars);
+  });
+}
+
+export function withFundDollarReturns(
+  snapshot: PublicPortfolioSnapshot, netAssets: number | null,
+): PublicPortfolioSnapshot {
+  if (!fundSnapshotNeedsDollars(snapshot)) return snapshot;
+  const pnlUsd = fundDollarReturns(snapshot.pnlPercent, netAssets);
+  if (PORTFOLIO_RANGES.every((range) => pnlUsd[range] == null)) return snapshot;
+  return { ...snapshot, pnlUsd };
+}
+
 /** Price returns (splits adjusted, dividends excluded) for the profile and the discussion day. */
-export function fundReturns(closes: FundClose[], now: number) {
+export function fundReturns(closes: FundClose[], now: number, netAssets: number | null = null) {
   const last = closes[closes.length - 1];
   const previous = closes[closes.length - 2];
   const pnlPercent: Record<PortfolioRange, number | null> = {
@@ -115,6 +163,7 @@ export function fundReturns(closes: FundClose[], now: number) {
       ? { changePercent: percentChange(opening, closing), ...periodOf(dayStart, dayEnd) }
       : null,
     pnlPercent,
+    pnlUsd: fundDollarReturns(pnlPercent, netAssets),
     pnlPeriods,
   };
 }
@@ -130,17 +179,24 @@ function holdingsFrom(rows: unknown[], read: (row: Record<string, unknown>) => F
       ticker: holding.ticker,
       shares: existing.shares !== null && holding.shares !== null ? existing.shares + holding.shares : null,
       weight: existing.weight + holding.weight,
+      ...(existing.name || holding.name ? { name: existing.name ?? holding.name } : {}),
     } : holding);
   }
   return [...byTicker.values()].sort((a, b) => b.weight - a.weight || a.ticker.localeCompare(b.ticker));
 }
 
-const holding = (ticker: unknown, shares: unknown, weight: unknown): FundHolding | null => {
+const holding = (ticker: unknown, shares: unknown, weight: unknown, name?: unknown): FundHolding | null => {
   const symbol = typeof ticker === 'string' ? ticker.trim().toUpperCase() : '';
   const percent = finite(weight);
   const count = finite(shares);
   if (!TICKER.test(symbol) || percent === null || percent <= 0) return null;
-  return { ticker: symbol, shares: count !== null && count > 0 ? count : null, weight: percent };
+  const label = typeof name === 'string' ? cleanIssuerName(name) ?? undefined : undefined;
+  return {
+    ticker: symbol,
+    shares: count !== null && count > 0 ? count : null,
+    weight: percent,
+    ...(label ? { name: label } : {}),
+  };
 };
 
 /** ARK's own daily holdings file, served by arkfunds.io. */
@@ -176,19 +232,33 @@ export function readStockFitHoldings(raw: unknown): FundHoldings {
   return {
     reportDate: record.reportDate,
     holdings: holdingsFrom(rows, (row) => isStockFitCash(row)
-      ? null : holding(row.ticker, row.units === 'NS' ? row.balance : null, row.pctVal)),
+      ? null : holding(row.ticker, row.units === 'NS' ? row.balance : null, row.pctVal, row.name)),
     complete: total !== null && total <= rows.length,
   };
 }
 
 export function fundBadges(holdings: FundHolding[]): PublicPortfolioSnapshot['holdings'] {
-  return holdings.slice(0, MAX_BADGES).map(({ ticker }) => ({ symbol: ticker, tone: 'stock' }));
+  return holdings.slice(0, MAX_BADGES).map(({ ticker, name }) => ({
+    symbol: ticker,
+    tone: 'stock',
+    name: assetDisplayName(ticker, name),
+  }));
 }
 
 export function fundPositions({ reportDate, holdings, complete }: FundHoldings): PublicPortfolioSnapshot['fundPositions'] {
   const shares: Record<string, number> = {};
-  for (const { ticker, shares: count } of holdings) if (count !== null) shares[ticker] = count;
-  return { reportDate, shares, ...(complete && { complete: true }) };
+  const names: Record<string, string> = {};
+  for (const { ticker, shares: count, name } of holdings) {
+    if (count !== null) shares[ticker] = count;
+    const label = assetDisplayName(ticker, name);
+    if (label && label.toUpperCase() !== ticker.toUpperCase()) names[ticker] = label;
+  }
+  return {
+    reportDate,
+    shares,
+    ...(Object.keys(names).length ? { names } : {}),
+    ...(complete && { complete: true }),
+  };
 }
 
 const tradeId = (fund: string, ...parts: (string | number)[]) =>
@@ -239,9 +309,22 @@ export function tradesFromPositions(
   const flow = median(common.map(({ ticker, shares }) => shares! / before.get(ticker)!));
   if (!(flow > 0)) return [];
   const trades: PublicPortfolioTrade[] = [];
-  const add = (ticker: string, action: 'bought' | 'sold') => trades.push({
-    id: tradeId(fund, current.reportDate, ticker, action), symbol: ticker, action, occurredAt, realizedPnlUsd: null,
-  });
+  const nameFor = (ticker: string) => {
+    const raw = current.holdings.find((row) => row.ticker === ticker)?.name ?? previous.names?.[ticker];
+    const label = assetDisplayName(ticker, raw);
+    return label.toUpperCase() === ticker.toUpperCase() ? undefined : label;
+  };
+  const add = (ticker: string, action: 'bought' | 'sold') => {
+    const name = nameFor(ticker);
+    trades.push({
+      id: tradeId(fund, current.reportDate, ticker, action),
+      symbol: ticker,
+      action,
+      occurredAt,
+      realizedPnlUsd: null,
+      ...(name ? { name } : {}),
+    });
+  };
   for (const { ticker, shares, weight } of common) {
     const change = shares! / before.get(ticker)! / flow - 1;
     if (weight >= MIN_TRADE_WEIGHT && Math.abs(change) >= TRADE_CHANGE) add(ticker, change > 0 ? 'bought' : 'sold');

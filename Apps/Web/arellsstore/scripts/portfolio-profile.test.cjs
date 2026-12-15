@@ -37,6 +37,7 @@ const holding = (symbol, tone = 'stock') => ({ symbol, tone });
 const PNL = { '24hr': 13.25, '1wk': -2080, '1mnth': 0, '3mnth': null, '1yr': 1000 };
 const PNL_PCT = { '24hr': -1.25, '1wk': -5.2, '1mnth': 0, '3mnth': null, '1yr': 12.5 };
 const portfolioLib = load('lib/publicPortfolio.ts', {});
+const displayNameLib = load('lib/assetDisplayName.ts', { './publicPortfolio': portfolioLib });
 const returnsLib = load('lib/profileReturns.ts', { './publicPortfolio': portfolioLib });
 const profilePageLib = ({ portfolios = {}, profiles = {}, published = async () => null } = {}) => load('lib/server/profilePage.ts', {
   '../publicPortfolio': portfolioLib,
@@ -91,6 +92,7 @@ function component({ hash = '' } = {}) {
       },
     },
     'next/link': Link,
+    '../../lib/assetDisplayName': displayNameLib,
     '../../lib/profileReturns': returnsLib,
     '../../lib/publicPortfolio': portfolioLib,
     '../AboutButton': about,
@@ -216,22 +218,23 @@ test('vault header uses opening equity so stale 0% cannot hide a dollar loss', (
   }
 });
 
-test('fund agents show percent returns instead of dollars, and a period without a close stays unavailable', () => {
+test('fund agents keep percent only in Gained/Lost; Profits/Loss ranges stay dollars or unavailable', () => {
   const { render } = component();
   const props = { feed: { publicHandle: profile.handle }, pnlUsd: { '24hr': null, '1wk': null, '1mnth': null, '3mnth': null, '1yr': null },
     pnlPercent: { '24hr': 0.84, '1wk': -3.452, '1mnth': 0.004, '3mnth': null, '1yr': 0 }, investmentsUnavailable: true,
   };
   let view = render(props);
-  for (const [period, expected, gained] of [
-    ['24hr', '+0.84%', 'Gained: +0.84%'],
-    ['1wk', '-3.45%', 'Lost: -3.45%'],
-    ['1mnth', '+<0.01%', 'Gained: +<0.01%'],
-    ['3mnth', '$0.00', 'Gained: 0%'],
-    ['1yr', '0%', 'Gained: 0%'],
+  for (const [period, gained] of [
+    ['24hr', 'Gained: +0.84%'],
+    ['1wk', 'Lost: -3.45%'],
+    ['1mnth', 'Gained: +<0.01%'],
+    ['3mnth', 'Gained: 0%'],
+    ['1yr', 'Gained: 0%'],
   ]) {
     button(view, period).props.onClick();
     view = render(props);
-    assert.equal(text(find(view, ({ props }) => props['aria-live'] === 'polite')), expected);
+    assert.equal(text(find(view, ({ props }) => props['aria-live'] === 'polite')), '$0.00');
+    assert.doesNotMatch(text(find(view, ({ props }) => props['aria-live'] === 'polite')), /%/);
     const headerDaily = find(view, ({ type }) => type.name === 'DailyPerformance');
     const rendered = headerDaily?.type(headerDaily.props);
     assert.equal(rendered ? text(rendered) : null, gained);
@@ -336,13 +339,14 @@ test('owned and public portfolios show Home’s About button in the footer below
 test('investments reveal four noninteractive badges at a time without rewriting derivative symbols', () => {
   const { render } = component();
   const badges = ['ONE', 'TWO', 'ETH-PERP', 'FOUR', 'FIVE', 'BTC/USDC:USDC', 'SEVEN', 'EIGHT', 'NINE'].map((symbol) => holding(symbol));
+  const labels = ['ONE', 'TWO', 'Ethereum', 'FOUR', 'FIVE', 'Bitcoin', 'SEVEN', 'EIGHT', 'NINE'];
   const props = { feed: { publicHandle: profile.handle }, badges };
   let view = render(props);
   for (const count of [4, 8, 9]) {
     const list = labeled(view, 'Shared investment symbols');
     const items = list.props.children;
     assert.equal(items.length, count);
-    assert.deepEqual(Array.from(items, text), badges.slice(0, count).map(({ symbol }) => symbol));
+    assert.deepEqual(Array.from(items, text), labels.slice(0, count));
     assert.ok(items.every((item) => item.type === 'li' && !item.props.onClick && !item.props.href));
     if (count < 9) {
       button(view, 'show more').props.onClick();
@@ -352,16 +356,15 @@ test('investments reveal four noninteractive badges at a time without rewriting 
   assert.equal(button(view, 'show more'), undefined);
 });
 
-test('Hyperliquid futures and spot coins show plain labels, and old snapshots say when they were taken', () => {
+test('Hyperliquid futures and spot coins show asset names on badges', () => {
   const { render } = component();
   const badges = [holding('BTC (perp)', 'derivative'), holding('ETH (perp)', 'derivative'), holding('BTC (spot)', 'crypto'),
     holding('HYPE (spot)', 'crypto'), holding('HYPE/USDC (spot)', 'crypto')];
-  const view = render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL, staleSince: '2026-12-10T22:00:00.000Z' });
+  const view = render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL });
   const items = labeled(view, 'Shared investment symbols').props.children;
-  assert.deepEqual(Array.from(items, text), ['BTC futures', 'ETH futures', 'BTC', 'HYPE']);
+  assert.deepEqual(Array.from(items, text), ['Bitcoin futures', 'Ethereum futures', 'Bitcoin', 'Hyperliquid']);
   assert.deepEqual(Array.from(items, (item) => item.props['data-tone']), ['derivative', 'derivative', 'crypto', 'crypto']);
-  assert.ok(text(view).includes('Updated Dec 10, 2026, 10:00 PM UTC'));
-  assert.ok(!text(render({ feed: { publicHandle: profile.handle }, badges, pnlUsd: PNL })).includes('Updated'));
+  assert.ok(!text(view).includes('Updated'));
 });
 
 test('other agents open on Helped, my own profile opens on Help, and either tab can be chosen', () => {
@@ -894,10 +897,10 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
   assert.equal(props.accountHandle, viewer.handle);
   assert.equal(maxAgeMs, Infinity);
   assert.equal(props.staleSince, undefined);
-  assert.doesNotMatch(JSON.stringify(props), /email|sourceUrl|handled by the feed/);
+  assert.doesNotMatch(JSON.stringify(props), /email|sourceUrl|handled by the feed|staleSince|Updated/);
   assert.deepEqual(calls, [['snapshot', profile.handle], ['viewer', viewer.email]]);
   stale = true;
-  assert.equal((await page({ params })).props.staleSince, observedAt);
+  assert.equal((await page({ params })).props.staleSince, undefined);
   stale = false;
   const pnlPercent = { '24hr': 0.84, '1wk': -3.45, '1mnth': -5.36, '3mnth': -7.09, '1yr': 4.8 };
   fund = { holdings: [], pnlPercent, holdingsUnavailable: true };
@@ -978,7 +981,8 @@ test('a member’s day percent shows on their profile only while their agent pub
   assert.equal(props.pnlUsd, undefined);
   assert.equal(props.performance, undefined);
   assert.doesNotMatch(JSON.stringify(props), /email|example\.invalid|publishingEnabled|periodStart|2026-12/);
-  assert.deepEqual(header(props), ['Gained: +1.47%', '+1.47%'], 'the header and 24hr box show the published number');
+  assert.deepEqual(header(props), ['Gained: +1.47%', '$0.00'],
+    'Gained/Lost keeps the published day %; Profits/Loss stays dollars-only (unavailable without pnlUsd)');
 
   member.publishingEnabled = false;
   const hidden = await generateMetadata({ params });

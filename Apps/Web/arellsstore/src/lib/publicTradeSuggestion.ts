@@ -1,12 +1,12 @@
 import type { FeedReplyTrade } from './agentFeed';
+import { assetDisplayName } from './assetDisplayName';
 
 /**
  * Past-tense verified action only — no advice, considerations, or recommendations.
  * Realized PnL stays in evidence tokens, not in this prose.
  */
 export function publicTradeSuggestion({ action, symbol }: FeedReplyTrade): string {
-  const asset = symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '');
-  const coin = action === 'bought' || action === 'sold' ? asset.split('/')[0] : asset;
+  const coin = assetDisplayName(symbol);
   switch (action) {
     case 'bought':
       return `I bought ${coin}.`;
