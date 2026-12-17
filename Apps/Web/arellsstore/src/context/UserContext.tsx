@@ -1,8 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
-import { sumPortfolioTotalsFromEntries } from '../lib/vavity/portfolioValuation';
 
 interface UserContextType {
   sessionId: string;
@@ -11,28 +10,12 @@ interface UserContextType {
   sessionReady: boolean;
 
   email: string;
-  /** Referral / share id for personalized asset URLs (`/bitcoin/{shareId}`). */
   shareId: string;
   isSignedIn: boolean;
   signOut: () => Promise<boolean>;
   authSessionLoading: boolean;
   /** Re-read the auth cookie into `email` (e.g. immediately after login). */
   refreshAuthSession: () => Promise<void>;
-
-  emailInvestments: any[];
-  emailTotals: { acVatop: number; acdVatop: number; acVact: number; acVactTaa: number };
-  emailTotalsLiquid: { acVatop: number; acdVatop: number; acVact: number; acVactTaa: number };
-  emailLoading: boolean;
-  /** True after the first holdings fetch for the current signed-in email has finished. */
-  emailInvestmentsReady: boolean;
-  refreshEmailAggregator: (asset?: string) => Promise<any>;
-  addEmailInvestments: (asset: string, newInvestments: any[]) => Promise<any>;
-  saveEmailInvestments: (asset: string, investments: any[]) => Promise<any>;
-  saveEmailInvestmentsForAsset: (asset: string, investmentsForAsset: any[]) => Promise<any>;
-
-  hasEmailInvestmentsForAsset: (asset: string) => boolean;
-  assetsPresentInEmail: string[];
-  assetsMissingInEmail: string[];
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -54,19 +37,6 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
   const [email, setEmailState] = useState<string>('');
   const [shareId, setShareIdState] = useState<string>('');
   const [authSessionLoading, setAuthSessionLoading] = useState<boolean>(true);
-  const [emailLoading, setEmailLoading] = useState<boolean>(false);
-  const [emailInvestmentsReady, setEmailInvestmentsReady] = useState<boolean>(false);
-  const [emailInvestments, setEmailInvestments] = useState<any[]>([]);
-  const [emailTotals, setEmailTotals] = useState<{ acVatop: number; acdVatop: number; acVact: number; acVactTaa: number }>(
-    { acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 }
-  );
-  const [emailTotalsLiquid, setEmailTotalsLiquid] = useState<{
-    acVatop: number;
-    acdVatop: number;
-    acVact: number;
-    acVactTaa: number;
-  }>({ acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 });
-  const emailBootstrapRef = useRef<string | null>(null);
 
   const setSessionId = useCallback((value: string) => {
     setSessionIdState(value);
@@ -94,10 +64,6 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     }
     setEmailState('');
     setShareIdState('');
-    setEmailInvestments([]);
-    setEmailInvestmentsReady(false);
-    setEmailTotals({ acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 });
-    setEmailTotalsLiquid({ acVatop: 0, acdVatop: 0, acVact: 0, acVactTaa: 0 });
     return true;
   }, []);
 
@@ -176,153 +142,6 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     setSessionReady(true);
   }, [sessionId, pathname, isSignedIn]);
 
-  const refreshEmailAggregator = useCallback(
-    async (asset?: string) => {
-      if (!email) return { investments: [], totals: { acVatop: 0, acVact: 0, acdVatop: 0, acVactTaa: 0 } };
-      setEmailLoading(true);
-      let signedOut = false;
-      try {
-        const params = new URLSearchParams({ email });
-        if (asset) params.set('asset', asset);
-        const res = await fetch(`/api/user/fetchUserVavityAggregator?${params.toString()}`, fetchOpts);
-        if (res.status === 401) {
-          signedOut = true;
-          void fetch('/api/auth/logout', { method: 'POST', ...fetchOpts });
-          setEmailState('');
-          setEmailInvestments([]);
-          setEmailInvestmentsReady(false);
-          setEmailTotals({ acVatop: 0, acVact: 0, acdVatop: 0, acVactTaa: 0 });
-          setEmailTotalsLiquid({ acVatop: 0, acVact: 0, acdVatop: 0, acVactTaa: 0 });
-          return { investments: [], totals: { acVatop: 0, acVact: 0, acdVatop: 0, acVactTaa: 0 } };
-        }
-        if (res.status === 403) {
-          return { investments: [], totals: { acVatop: 0, acVact: 0, acdVatop: 0, acVactTaa: 0 } };
-        }
-        const data = await res.json();
-        if (!asset) {
-          const investments = Array.isArray(data?.investments) ? data.investments : [];
-          setEmailInvestments(investments);
-          setEmailTotals(sumPortfolioTotalsFromEntries(investments, false));
-          setEmailTotalsLiquid(sumPortfolioTotalsFromEntries(investments, true));
-        }
-        return data;
-      } finally {
-        setEmailLoading(false);
-        if (!signedOut) setEmailInvestmentsReady(true);
-      }
-    },
-    [email]
-  );
-
-  const addEmailInvestments = useCallback(
-    async (asset: string, newInvestments: any[]) => {
-      if (!email) throw new Error('Email is required');
-      const res = await fetch('/api/user/addUserVavityAggregator', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, newInvestments, asset }),
-        ...fetchOpts,
-      });
-      const data = await res.json();
-      await refreshEmailAggregator();
-      return data;
-    },
-    [email, refreshEmailAggregator]
-  );
-
-  const saveEmailInvestments = useCallback(
-    async (asset: string, investments: any[]) => {
-      if (!email) throw new Error('Email is required');
-      const res = await fetch('/api/user/saveUserVavityAggregator', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, investments, asset }),
-        ...fetchOpts,
-      });
-      const data = await res.json();
-      await refreshEmailAggregator();
-      return data;
-    },
-    [email, refreshEmailAggregator]
-  );
-
-  const saveEmailInvestmentsForAsset = useCallback(
-    async (assetId: string, investmentsForAsset: any[]) => {
-      const a = (assetId || '').toLowerCase();
-      const merged = [
-        ...emailInvestments.filter((inv) => ((inv?.asset || 'bitcoin') as string).toLowerCase() !== a),
-        ...(Array.isArray(investmentsForAsset) ? investmentsForAsset.map((inv) => ({ ...inv, asset: a })) : []),
-      ];
-      return await saveEmailInvestments(a, merged);
-    },
-    [emailInvestments, saveEmailInvestments]
-  );
-
-  useEffect(() => {
-    if (!email) {
-      emailBootstrapRef.current = null;
-      setEmailInvestmentsReady(false);
-      return;
-    }
-    setEmailInvestmentsReady(false);
-    refreshEmailAggregator();
-  }, [email, refreshEmailAggregator]);
-
-  useEffect(() => {
-    if (!email) return;
-    if (emailBootstrapRef.current === email) return;
-    if (typeof window === 'undefined') return;
-    emailBootstrapRef.current = email;
-    (async () => {
-      try {
-        const res = await fetch(`/api/user/fetchUserVavityAggregator?email=${encodeURIComponent(email)}`, fetchOpts);
-        const data = await res.json();
-        const hasInvestments = Array.isArray(data?.investments) && data.investments.length > 0;
-        const totals = data?.totals;
-        const hasTotals =
-          totals &&
-          typeof totals.acVatop === 'number' &&
-          typeof totals.acVact === 'number' &&
-          typeof totals.acdVatop === 'number' &&
-          typeof totals.acVactTaa === 'number';
-        if (!hasInvestments && !hasTotals) {
-          await fetch('/api/user/saveUserVavityAggregator', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, investments: [], asset: 'bitcoin' }),
-            ...fetchOpts,
-          });
-        }
-      } catch {
-        // ignore bootstrap errors
-      }
-    })();
-  }, [email]);
-
-  const supportedAssets = useMemo(() => ['bitcoin'], []);
-
-  const hasEmailInvestmentsForAsset = useCallback(
-    (assetId: string) => {
-      const a = (assetId || '').toLowerCase();
-      return emailInvestments.some((inv) => (inv?.asset || 'bitcoin') === a);
-    },
-    [emailInvestments]
-  );
-
-  const assetsPresentInEmail = useMemo(() => {
-    const set = new Set<string>();
-    for (const inv of emailInvestments) {
-      const a = ((inv?.asset || 'bitcoin') as string).toLowerCase();
-      if (supportedAssets.includes(a)) set.add(a);
-    }
-    return supportedAssets.filter((a) => set.has(a));
-  }, [emailInvestments, supportedAssets]);
-
-  const assetsMissingInEmail = useMemo(
-    () => supportedAssets.filter((a) => !assetsPresentInEmail.includes(a)),
-    [supportedAssets, assetsPresentInEmail]
-  );
-
   return (
     <UserContext.Provider
       value={{
@@ -337,19 +156,6 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
         signOut,
         authSessionLoading,
         refreshAuthSession,
-
-        emailInvestments,
-        emailTotals,
-        emailTotalsLiquid,
-        emailLoading,
-        emailInvestmentsReady,
-        refreshEmailAggregator,
-        addEmailInvestments,
-        saveEmailInvestments,
-        saveEmailInvestmentsForAsset,
-        hasEmailInvestmentsForAsset,
-        assetsPresentInEmail,
-        assetsMissingInEmail,
       }}
     >
       {children}

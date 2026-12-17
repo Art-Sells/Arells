@@ -4,8 +4,8 @@ import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioSnapshot, type Publ
 
 export const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-export const TRADE_RETENTION = 14 * DAY;
-export const MAX_SAVED_TRADES = 300;
+export const TRADE_RETENTION = 10 * 365 * DAY;
+export const MAX_SAVED_TRADES = 10_000;
 const FUTURE_SKEW = 60_000;
 export const MAX_PORTFOLIO_AGE = 3 * HOUR;
 
@@ -289,7 +289,7 @@ export function normalizeHoldings(rawSpot: unknown, rawPerps: unknown[], spot: S
     }
   }
   positions.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
-  for (const { name } of positions.slice(0, 6)) assets.add(formatPerp(name));
+  for (const { name } of positions) assets.add(formatPerp(name));
   for (const item of balances) {
     const balance = asRecord(item);
     const name = typeof balance?.token === 'number' ? spot.tokens.get(balance.token) : undefined;
@@ -316,5 +316,15 @@ export function mergeTrades(previous: PublicPortfolioTrade[], current: PublicPor
   const lastForDiscussion = discussionEnd && retained.find((trade) => trade.occurredAt <= discussionEnd);
   const newest = retained.slice(0, MAX_SAVED_TRADES);
   if (lastForDiscussion && !newest.includes(lastForDiscussion)) newest[MAX_SAVED_TRADES - 1] = lastForDiscussion;
+  // A busy book can fill the newest slice. Keep the oldest retained trades too, so a
+  // lookback of up to ten years can still cite the latest buy or sell on record.
+  if (retained.length > MAX_SAVED_TRADES) {
+    const kept = new Set(newest.map((trade) => trade.id));
+    for (const trade of retained.slice(-200)) {
+      if (kept.has(trade.id)) continue;
+      newest.push(trade);
+      kept.add(trade.id);
+    }
+  }
   return newest;
 }

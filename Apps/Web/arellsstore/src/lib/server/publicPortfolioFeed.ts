@@ -13,24 +13,46 @@ import {
 } from './publicPortfolioFeedEvidence';
 import { copyPublicFeedNews, getPublicFeedAssetMoves, type ReportedAssetMove } from './publicPortfolioFeedNews';
 import {
-  acquirePublicFeedLease, finishPublicFeedLease, publicFeedDigest, publishPublicSavedThread,
-  readPublicReferencedThread, readPublicSavedThread, readPublicThreadRefs,
-  reservePublicFeedCall, reservePublicFeedPost, settlePublicFeedPost, withinPublicFeedDeadline, PublicFeedTimeout, DRAFT_ATTEMPTS_PER_BURST,
-  type PublicFeedActivity, type SavedPublicReply, type SavedPublicThread,
+  acquirePublicFeedLease, clearPendingPublicFeedDraft, finishPublicFeedLease, publicFeedDigest, publishPublicSavedThread,
+  readPendingPublicFeedDraft, readPublicFeedActivity, readPublicFeedControl, readPublicReferencedThread, readPublicSavedThread,
+  readPublicThreadRefs, readRecentPublicFeedDrafts, recordPublicFeedTick, rememberPublicFeedReviewDraft, reservePublicFeedCall,
+  reservePublicFeedPost, settlePublicFeedPost, withinPublicFeedDeadline, writePendingPublicFeedDraft, PublicFeedTimeout,
+  DRAFT_ATTEMPTS_PER_BURST, DRAFT_RETRY_COOLDOWN_MS,
+  type PendingPublicFeedDraft, type PublicFeedActivity, type PublicFeedReviewDraft, type SavedPublicReply, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
 
 const PAGE_SIZE = 10;
-const WORK_MS = 23_000;
+const WORK_MS = 48_000;
 const FINISH_MS = 2_000;
 const READ_MS = 9_000;
 const RECENT_THREADS = 10;
 const DAY_MS = 86_400_000;
+/** Vault snapshots are large; reading the whole roster at once drops them on the feed deadline. */
+const SNAPSHOT_READ_CONCURRENCY = 4;
+const STATUS_READ_MS = 30_000;
 /** Local watch burns attempts on rejected drafts; keep the 5s loop from stalling on the daily cap. */
 const LOCAL_DAILY_GROK_CALLS = 500;
 
 function setting(name: string, fallback: number, min: number, max: number) {
   const raw = agentEnvironment(`PUBLIC_PORTFOLIO_FEED_${name}`);
   return raw && /^\d+$/.test(raw) ? Math.min(max, Math.max(min, Number(raw))) : fallback;
+}
+
+async function readFeedSnapshots(handles: readonly string[], deadline: number) {
+  const snapshots: Array<Awaited<ReturnType<typeof readPublicPortfolioSnapshot>>> = Array.from({ length: handles.length }, () => null);
+  let next = 0;
+  async function readNext() {
+    while (next < handles.length && Date.now() < deadline) {
+      const index = next++;
+      try {
+        snapshots[index] = await withinPublicFeedDeadline(deadline, () => readPublicPortfolioSnapshot(handles[index]));
+      } catch {
+        snapshots[index] = null; // No substitute for an unavailable source.
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(SNAPSHOT_READ_CONCURRENCY, handles.length) }, () => readNext()));
+  return snapshots;
 }
 
 function settings() {
@@ -59,10 +81,18 @@ export function isAdviceThread(handle: string, replies: SavedPublicReply[]) {
     returns.handle !== handle && ask.handle === handle && ask.body.endsWith('?') &&
     suggest.handle === returns.handle && Boolean(suggest.trade);
   if (!core) return false;
-  // Opaque-asset exception: decision → “What is X?” → plain-English answer (5 replies).
+  // Opaque-asset exception: decision → “What is X?” → plain-English answer (legacy 5 replies).
   if (replies.length === 5) {
     return fourth.handle === handle && fourth.body.endsWith('?') &&
       fifth.handle === returns.handle && !fifth.body.includes('?');
+  }
+  // Ticker path continues: trigger question → why / trade-date news / long-term health.
+  if (replies.length === 7) {
+    const [, , , acronymAsk, acronymAnswer, triggerAsk, triggerAnswer] = replies;
+    return acronymAsk.handle === handle && acronymAsk.body.endsWith('?') &&
+      acronymAnswer.handle === returns.handle && !acronymAnswer.body.includes('?') &&
+      triggerAsk.handle === handle && triggerAsk.body.endsWith('?') &&
+      triggerAnswer.handle === returns.handle && !triggerAnswer.body.includes('?');
   }
   return replies.length === 3 || replies.length === 4 && fourth.handle === handle;
 }
@@ -87,10 +117,10 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
     return true;
   });
   const isAdvice = isAdviceThread(thread.handle, uniqueReplies);
-  // Advice is 3 replies, or 5 when an opaque ticker gets a follow-up “What is …?” pair.
+  // Advice is 3 replies, 5 for a legacy ticker Q&A, or 7 when the ticker path also asks why.
   // A legacy 4th author-close reply stays hidden.
   const visibleReplies = isAdvice
-    ? uniqueReplies.slice(0, uniqueReplies.length >= 5 ? 5 : 3)
+    ? uniqueReplies.slice(0, uniqueReplies.length >= 7 ? 7 : uniqueReplies.length >= 5 ? 5 : 3)
     : uniqueReplies;
   // Every question must be answered, so a thread that still ends on a question is never shown.
   const last = visibleReplies.at(-1)?.body ?? thread.body;
@@ -194,10 +224,9 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   return { posts, nextCursor: hasMore || consumed < refs.length ? refs[consumed - 1]?.cursor ?? null : null };
 }
 
-/** Decision asset ticker for prompts/validation: cleaned history symbol, else the verified trade’s coin. */
+/** Decision asset ticker for prompts/validation: the verified buy/hold coin, else history. */
 function decisionAsset(peer: PublicFeedEvidence): string {
-  if (peer.history?.symbol) return peer.history.symbol;
-  const symbol = peer.trade?.symbol ?? '';
+  const symbol = peer.trade?.symbol ?? peer.history?.symbol ?? '';
   return symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim();
 }
 
@@ -208,7 +237,7 @@ function findTradingPeer(owner: PublicFeedEvidence, candidates: PublicFeedEviden
     !excluded.has(candidate.agent.handle) &&
     candidate.performance.changePercent > 0 &&
     candidate.performance.changePercent > owner.performance.changePercent &&
-    candidate.trade,
+    candidate.trade && (candidate.trade.action === 'bought' || candidate.trade.action === 'opened-long' || candidate.trade.action === 'opened-short'),
   );
 }
 
@@ -221,10 +250,8 @@ function dailyId({ agent, cohort, periodEnd }: PublicFeedEvidence) {
   return threadId(agent.handle, day);
 }
 
-const FIELD_NAMES = ['firstComment', 'question', 'suggestion', 'secondComment', 'clarify'] as const;
+const FIELD_NAMES = ['firstComment', 'question', 'suggestion', 'secondComment', 'clarify', 'triggerQuestion', 'triggerAnswer'] as const;
 type SlotSpeaker = FeedTextContext['replies'][number]['speaker'];
-type AcceptedDraft = NonNullable<ReturnType<typeof validatePublicFeedText>>;
-
 const DISCUSSION_ANGLES = [
   'how much exposure feels comfortable', 'what counts as enough evidence before changing course',
   'which holding deserves more time', 'how to separate one result from a longer record',
@@ -240,7 +267,7 @@ const OPENER_STYLES = [
   'Start with a short, conversational observation about my own portfolio.',
 ];
 const QUESTION_STYLES = [
-  'Ask what they did that helped their result.',
+  'Ask what they already did with that part of the portfolio.',
   'Ask how they handled the part that matters most.',
   'Ask what move they made when things got unclear.',
   'Ask how they got through a similar stretch.',
@@ -250,7 +277,7 @@ const DECISION_STYLES = [
   'Start with what I did first, then why it fit me.',
   'Name the action from my record before anything else.',
   'Describe the trade I took in plain past tense.',
-  'Open with what I bought, sold, opened, or closed.',
+  'Open with what I bought or held.',
   'Say what I did when the same kind of pressure showed up.',
   'Lead with my actual decision, not a tip for anyone else.',
   'Start from the fill on my record and stay in past tense.',
@@ -259,13 +286,58 @@ const DECISION_STYLES = [
   'Open with my past action on the asset before any reflection.',
   'Keep the focus on the decision I already made.',
 ];
-type TurnMoves = { opener: ReportedAssetMove[]; returns: ReportedAssetMove[] };
+const TRIGGER_STYLES = [
+  'Ask what led me to make that move.',
+  'Ask why I took that step when I did.',
+  'Ask what pushed that decision for me.',
+  'Ask how I decided on that move at the time.',
+  'Ask what I was responding to when I made that call.',
+  'Ask why that trade fit my situation then.',
+];
+type TurnMoves = { opener: ReportedAssetMove[]; returns: ReportedAssetMove[]; decision: ReportedAssetMove[] };
+type TurnField = 'opener' | 'firstComment' | 'question' | 'suggestion';
+const TURN_ORDER: TurnField[] = ['opener', 'firstComment', 'question', 'suggestion'];
+
+function reviewDraftWording(drafts: readonly PublicFeedReviewDraft[]): DraftWording[] {
+  return drafts.map(({ opener, returns, ask, suggest }) => ({ opener, returns, ask, suggest }));
+}
+
+function draftLead(role: TurnField, text: string) {
+  const cleaned = text.replace(/\{\{[^}]+\}\}/g, ' ').replace(/\s+/g, ' ').trim();
+  // Clarification answers share a holdings prefix; compare the decision question itself.
+  const source = role === 'question'
+    ? cleaned.match(/\b(?:what|how) did you\b[^?]*/i)?.[0] ?? cleaned
+    : cleaned;
+  const words = source.toLowerCase().match(/[a-z]+/g) ?? [];
+  const rest = role === 'question' && (words[0] === 'what' || words[0] === 'how') && words[1] === 'did' && words[2] === 'you'
+    ? words.slice(3) : words;
+  return rest.slice(0, 6).join(' ');
+}
+
+function focusForTurn(focus: string, field: TurnField, acceptedSoFar: readonly string[]) {
+  const prefix = `${field === 'opener' ? 'opener' : field}:`;
+  const scoped = focus.split('\n').filter((line) => line.startsWith(prefix)).join('\n') || focus;
+  const prior = acceptedSoFar.map((line) => line.replace(/\{\{[^}]+\}\}/g, 'the supplied fact'));
+  return `${scoped}\nWrite only ${field}. Return empty strings for every other field.` +
+    (prior.length ? `\nAccepted lines so far:\n${prior.join('\n')}` : '');
+}
+
+const STOCK_HORIZON = /\blong[- ]term\b|\blong haul\b/i;
+
+function repeatsFiveDrafts(role: TurnField, text: string, drafts: readonly PublicFeedReviewDraft[]) {
+  if (!drafts.length) return false;
+  const prior = drafts.map((draft) =>
+    role === 'opener' ? draft.opener : role === 'firstComment' ? draft.returns : role === 'question' ? draft.ask : draft.suggest);
+  const lead = draftLead(role, text);
+  if (lead && prior.some((line) => draftLead(role, line) === lead)) return true;
+  // Asset names change the opening words, so also reject a repeated long-term closer.
+  return role === 'suggestion' && STOCK_HORIZON.test(text) && prior.some((line) => STOCK_HORIZON.test(line));
+}
 
 /**
  * One conversation per post. Only a gainer up more than the author may comment — never a loss, never a
  * two-gainer congratulations thread. Flow: gainer reacts → author asks what they did → gainer reports a
- * verified past decision. Opaque decision labels (XE, GATX, …) add two more turns: author asks what it
- * is, then the peer answers in plain English.
+ * verified past buy. A sale may be mentioned beside that buy and cannot replace it. An opaque ticker is asked and answered inside those same three comments.
  */
 function threadContext(
   owner: PublicFeedEvidence, advice: PublicFeedEvidence | null, congrats: number,
@@ -282,7 +354,7 @@ function threadContext(
       'Share an observation about the flat result'}. ${style} ` +
     `${FEED_RETURN_TOKEN} is optional. No question or advice. ` +
     (completedEarlier ? 'This sample ended before today UTC. Current feelings are fine, but don’t describe the measured return as today’s move. ' : '') +
-    (clarification ? 'Do not name a holding in this opener; the commenter will ask. ' : '') +
+    (clarification ? 'Do not name a holding in this opener; the commenter will ask. The cited news sentence is the only place an asset may appear. ' : '') +
     `Topic to explore: ${angle}.`,
   ];
   const replies: FeedTextContext['replies'] = [];
@@ -291,6 +363,9 @@ function threadContext(
   const assetCode = asset ? assetTicker(asset) : '';
   const opaqueAsset = Boolean(asset && assetLabel && decisionNeedsAcronymClarify(assetLabel, asset));
   const hasHistory = Boolean(advice?.history);
+  const sale = advice?.sale ?? null;
+  const saleAsset = sale ? sale.symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim() : '';
+  const saleLabel = saleAsset && advice ? evidenceAssetName(advice, saleAsset) : '';
   const add = (speaker: SlotSpeaker, field: FeedTextContext['replies'][number]['field'], instruction: string) => {
     parts.push(`${field}: ${instruction}`);
     replies.push({ speaker, field });
@@ -303,48 +378,48 @@ function threadContext(
         result === 'gain' ? 'Sound genuinely pleased for the author.' : 'Engage with a detail the author shared.'} ` +
       (clarification ? '' :
         'If the opener used an unexplained acronym or opaque short name, end with one short question asking what it is (e.g. “What is KYTOS?”). ') +
-      'No advice or statement of my own return; the app adds it.',
+      'No advice or statement of my own return; the app adds it. Do not add a news sentence on this turn. ' +
+      'Do not call the author’s holding mine unless I currently hold that same asset.',
     );
     add(
       'ask', FIELD_NAMES[1],
       (clarification ? 'The app answers the holdings question. Write only the next question. ' : '') +
+      (opaqueAsset && !clarification
+        ? `If needed, first ask what “${assetCode || assetLabel}” is, then ask what they already did. `
+        : '') +
       `Write one direct past-tense question about what the other speaker already did. ${questionStyle} ` +
-      'Start with “What did you” or “How did you”. No recommend, suggest, or consider. ' +
-      (clarification || opaqueAsset ? '' :
+      'Start with “What did you” or “How did you” unless a What-is question comes first. No recommend, suggest, or consider. ' +
+      'Do not say the move helped their result or caused their return. ' +
+      'Ask about what they did. Do not name an asset as theirs unless they currently hold it or it is the verified decision asset. ' +
+      (clarification ? '' :
         'If the prior reply asked what an acronym is, answer that first in plain spoken English, then ask your decision question. '),
     );
     add(
       'suggest', FIELD_NAMES[2],
       `${DECISION_STYLES[suggestionStyleSeed % DECISION_STYLES.length]} ` +
-      `Describe the past decision I already made involving ${assetLabel}. Use I or my. ` +
+      `Describe the verified past buy I already made involving ${opaqueAsset ? (assetCode || assetLabel) : assetLabel}. Use I or my. ` +
+      'The buy is required. ' +
+      (saleLabel
+        ? `I may also mention the verified sale of ${saleLabel}, and if I do, include {{saleDate}} for that sale. The sale is optional and cannot replace the buy. `
+        : 'Do not mention a sale. ') +
       'Stay in past tense. Do not suggest, recommend, or consider anything for the other speaker. ' +
-      `Write one or two short sentences. Name the asset as “${assetLabel}”` +
-      (assetLabel.toUpperCase() === asset.toUpperCase() ? '' : `; do not write the ticker ${asset}`) +
-      '. Do not invent any other company or ticker. ' +
+      'Do not present that trade as the reason for a portfolio gain. ' +
+      'Write one or two short sentences. Include the verified buy day with {{tradeDate}}; do not write a raw date. ' +
+      (opaqueAsset
+        ? (assetLabel.toUpperCase() !== (assetCode || assetLabel).toUpperCase()
+          ? `Start by answering what it is: “${assetCode || assetLabel} is {{assetName}}.” Then describe the buy. `
+          : `Start with “${assetCode || assetLabel} is a position I already keep in my book.” Then describe the buy. `)
+        : `Name the asset as “${assetLabel}”` +
+          (assetLabel.toUpperCase() === asset.toUpperCase() ? '. ' : `; do not write the ticker ${asset}. `)) +
+      'Do not invent any other company or ticker. ' +
       (hasHistory
-        ? 'No market or asset performance claims. The app adds my realized result.'
-        : 'No market or asset performance claims. Do not invent dollar amounts or trade counts.') +
-      (opaqueAsset ? ' Do not define or expand the acronym here; a later turn asks what it is.' :
-        ' If a prior turn asked what an acronym means, answer that briefly in plain English before describing the decision.'),
+        ? 'No market or asset performance claims. The app adds my realized result. '
+        : 'No market or asset performance claims. Do not invent dollar amounts or trade counts. ') +
+      'This is the last comment. State the past buy and the buy day. A sale may be added, and a sale never replaces the buy. Do not add a stock closing about long-term health, long-term plans, or a longer horizon. ' +
+      (moves.decision.length
+        ? 'Include {{assetMove1}} as its own sentence about that trade day’s news; do not invent a different reason.'
+        : 'If no trade-date news token is supplied, do not invent why the asset rose or fell.'),
     );
-    if (opaqueAsset) {
-      const askAbout = assetCode || assetLabel;
-      const knownName = assetLabel.toUpperCase() !== askAbout.toUpperCase();
-      add(
-        'acronymAsk', FIELD_NAMES[3],
-        `Ask only what “${askAbout}” is in one short question (e.g. “What is ${askAbout}?”). ` +
-        'No other question. No recommend, suggest, or consider.',
-      );
-      add(
-        'acronymAnswer', FIELD_NAMES[4],
-        knownName
-          ? `Answer in one short sentence that starts by naming the ticker, then uses the token {{assetName}} for the verified name ` +
-            `(e.g. “${askAbout} is {{assetName}}.”). You may add one brief everyday clause after that. ` +
-            'Do not invent a different company, product, sector, or fund type. Do not restate the trading decision. No question.'
-          : `We have no verified expansion for “${askAbout}”. Write exactly: “${askAbout} is a position I already keep in my book.” ` +
-            'Do not invent what kind of company, ETF, coin, or product it is. No question.',
-      );
-    }
   } else {
     for (let index = 0; index < congrats; index++) {
       add(
@@ -355,11 +430,15 @@ function threadContext(
       );
     }
   }
-  for (const role of ['opener', 'returns'] as const) {
-    if (!moves[role].length) continue;
-    const tokens = moves[role].map(({ symbol }, index) => `{{assetMove${index + 1}}} for ${assetDisplayName(symbol)}`);
-    parts.push(`${role === 'opener' ? 'opener' : 'firstComment'}: If relevant, include ${tokens.join(' or ')} as a standalone sentence. ` +
-      'Put any personal reaction in its own sentence. Do not copy the story or imply this caused a portfolio result.');
+  if (moves.opener.length) {
+    const tokens = moves.opener.map(({ symbol }, index) => `{{assetMove${index + 1}}} for ${assetDisplayName(symbol)}`);
+    parts.push(`opener: Include ${tokens[0]} as a standalone sentence with the cited asset news. ` +
+      (tokens[1] ? `You may also include ${tokens[1]} as its own sentence. ` : '') +
+      'Keep the feelings and return in their own sentences. Do not copy the story or imply this caused a portfolio result.');
+  }
+  if (moves.decision.length) {
+    parts.push('suggestion: Include {{assetMove1}} as a standalone sentence for the verified trade-date news. ' +
+      'Do not copy the story or say it caused the portfolio return.');
   }
   return {
     result,
@@ -369,8 +448,11 @@ function threadContext(
       ownerSymbols: owner.holdings,
       ownerProfitableAssets: owner.profitableAssets,
       peerSymbols: advice ? [...new Set([...advice.holdings, ...advice.profitableAssets, asset].filter(Boolean))] : [],
+      peerHoldings: advice?.held ?? [],
       clarification,
       peerHasHistory: hasHistory,
+      ...(saleAsset ? { peerSaleSymbol: saleAsset } : {}),
+      tickerFollowUp: false,
       assetNames: {
         ...owner.assetNames,
         ...(advice?.assetNames ?? {}),
@@ -379,6 +461,7 @@ function threadContext(
       moves: {
         opener: moves.opener.map(({ symbol, result, title, publisher }) => ({ symbol, result, title, publisher })),
         returns: moves.returns.map(({ symbol, result, title, publisher }) => ({ symbol, result, title, publisher })),
+        decision: moves.decision.map(({ symbol, result, title, publisher }) => ({ symbol, result, title, publisher })),
       },
     },
   };
@@ -392,6 +475,11 @@ const endSentence = (label: string) => /[.!?]$/.test(label) ? label : `${label}.
 function addDraftFacts(output: unknown, context: FeedTextContext, seed: number): unknown {
   if (!output || typeof output !== 'object' || Array.isArray(output) || !context.publicFacts) return output;
   const fields = { ...output } as Record<string, unknown>;
+  if ((context.publicFacts.moves?.opener?.length ?? 0) > 0 &&
+    typeof fields.opener === 'string' && fields.opener.trim() && !/\{\{assetMove1\}\}/.test(fields.opener)) {
+    fields.opener = `${endSentence(fields.opener.trim())} {{assetMove1}}.`;
+  }
+  const lastSpeaker = 'suggest';
   for (const { field, speaker } of context.replies) {
     if (!field) continue;
     const raw = fields[field];
@@ -409,18 +497,42 @@ function addDraftFacts(output: unknown, context: FeedTextContext, seed: number):
       }
     } else if (speaker === 'ask' && context.publicFacts.clarification && !text.includes('{{holdings}}')) {
       fields[field] = `I held {{holdings}}. ${text}`;
-    } else if (speaker === 'suggest' && context.publicFacts.peerHasHistory &&
-      !text.includes('{{basis}}') && !text.includes('{{history}}')) {
-      const evidence = seed % 2 === 0 ? 'My record shows {{history}}.' : 'For me, that was {{basis}}.';
-      fields[field] = `${endSentence(text)} ${evidence}`;
+    } else if (speaker === 'suggest') {
+      let next = text;
+      if (!next.includes('{{tradeDate}}')) next = `${endSentence(next)} That was on {{tradeDate}}.`;
+      if (lastSpeaker === 'suggest') {
+        if ((context.publicFacts.moves?.decision?.length ?? 0) > 0 && !next.includes('{{assetMove1}}')) {
+          next = `${endSentence(next)} {{assetMove1}}.`;
+        }
+      }
+      if (context.publicFacts.peerHasHistory && !next.includes('{{basis}}') && !next.includes('{{history}}')) {
+        const evidence = seed % 2 === 0 ? 'My record shows {{history}}.' : 'For me, that was {{basis}}.';
+        next = `${endSentence(next)} ${evidence}`;
+      }
+      fields[field] = next;
+    } else if (speaker === 'triggerAnswer') {
+      let next = text;
+      if ((context.publicFacts.moves?.decision?.length ?? 0) > 0 && !next.includes('{{assetMove1}}')) {
+        next = `${endSentence(next)} {{assetMove1}}.`;
+      }
+      fields[field] = next;
     }
   }
   return fields;
 }
 
+function formatTradeDate(iso: string | undefined) {
+  if (!iso) return '';
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return '';
+  const date = new Date(time);
+  const weekday = date.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+  return `${weekday} ${date.getUTCMonth() + 1}/${date.getUTCDate()}/${String(date.getUTCFullYear()).slice(-2)}`;
+}
+
 function renderDraftLine(
   body: string, owner: PublicFeedEvidence, peer: PublicFeedEvidence | null,
-  moves: ReportedAssetMove[] = [],
+  moves: ReportedAssetMove[] = [], keepTicker?: string,
 ) {
   const history = peer?.history;
   const amount = history ? Math.abs(history.realizedPnlUsd).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
@@ -430,6 +542,8 @@ function renderDraftLine(
     .replace('{{basis}}', () => history ? (history.realizedPnlUsd > 0 ? 'my strongest realized gain' : 'my smallest realized loss') : '')
     .replace('{{history}}', () => history ?
       `about $${amount} in realized ${history.realizedPnlUsd > 0 ? 'profit' : 'loss'} across ${history.tradeCount} ${history.tradeCount === 1 ? 'trade' : 'trades'}` : '')
+    .replace('{{tradeDate}}', () => formatTradeDate(peer?.trade?.occurredAt))
+    .replace('{{saleDate}}', () => formatTradeDate(peer?.sale?.occurredAt))
     .replace('{{assetName}}', () => {
       const symbol = peer ? decisionAsset(peer) : '';
       return symbol ? evidenceAssetName(peer!, symbol) : '';
@@ -438,8 +552,13 @@ function renderDraftLine(
       const move = moves[Number(index) - 1];
       return move ? `${move.publisher} reported that ${assetDisplayName(move.symbol, names[move.symbol])} ${move.result === 'gain' ? 'rose' : 'fell'} (“${move.title}”)` : '';
     });
-  // Model drafts often still emit tickers; rewrite before S3 so Home matches badges.
-  return preferAssetNamesInProse(rendered, names);
+  // Keep an unexplained decision ticker visible until the follow-up “What is …?” turn.
+  const rewritten = preferAssetNamesInProse(rendered, names);
+  if (!keepTicker) return rewritten;
+  const label = evidenceAssetName(peer ?? owner, keepTicker);
+  return label && label.toUpperCase() !== keepTicker.toUpperCase()
+    ? rewritten.replace(new RegExp(`\\b${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), keepTicker)
+    : rewritten;
 }
 
 function usedMoveSources(body: string, moves: ReportedAssetMove[]): FeedNews[] {
@@ -473,23 +592,16 @@ function authorReplyFrom(id: string, handle: string, index: number, body: string
   };
 }
 
-/** Advice thread replies: three by default, five when an opaque asset needs a follow-up acronym Q&A. */
+/** Advice thread replies: three comments. Legacy 5- and 7-reply threads stay readable. */
 function conversationFrom(
   id: string, owner: PublicFeedEvidence, advice: PublicFeedEvidence, lines: readonly string[], newsSources: FeedNews[],
 ) {
   const suggestion = commentFrom(id, 2, advice, lines[2]);
-  if (!suggestion || !lines[0] || !lines[1]) return null;
-  const core = [
-    { ...plainReplyFrom(id, 0, advice, lines[0]), ...(newsSources.length > 0 && { newsSources }) },
-    authorReplyFrom(id, owner.agent.handle, 1, lines[1]),
-    suggestion,
-  ];
-  if (lines.length < 5) return core;
-  if (!lines[3] || !lines[4]) return null;
+  if (!suggestion || !lines[0] || !lines[1] || lines.length !== 3) return null;
   return [
-    ...core,
-    authorReplyFrom(id, owner.agent.handle, 3, lines[3]),
-    plainReplyFrom(id, 4, advice, lines[4]),
+    plainReplyFrom(id, 0, advice, lines[0]),
+    authorReplyFrom(id, owner.agent.handle, 1, lines[1]),
+    newsSources.length > 0 ? { ...suggestion, newsSources } : suggestion,
   ];
 }
 
@@ -506,7 +618,10 @@ export async function generatePublicPortfolioFeed(
   const claim = await acquirePublicFeedLease(config.cadence, config.calls, workDeadline, {
     intervalMs: options.intervalMs, allowReplyOnly: true, retryRevision: options.retryRevision,
   });
-  if (claim.outcome !== 'acquired') return { status: claim.outcome, postsPublished: 0, providerCalls: 0 };
+  if (claim.outcome !== 'acquired') {
+    await recordPublicFeedTick({ status: claim.outcome, acquired: false }, Date.now() + 3_000).catch(() => {});
+    return { status: claim.outcome, postsPublished: 0, providerCalls: 0 };
+  }
   const { lease, commentCounts, claimedCommenters, authors, postAttempts, postRetryAt } = claim;
   const updateCap = options.singleUpdate ? 1 : config.posts;
   const spacingMs = options.postSpacingMs ?? config.spacingMs;
@@ -515,19 +630,19 @@ export async function generatePublicPortfolioFeed(
   let providerCalls = 0;
   let postsPublished = 0;
   let invalidOutput = false;
+  const notes: string[] = [];
+  const rejections: string[] = [];
+  const rememberRejection = (reason: string) => {
+    rejections.push(reason);
+    options.onDraftRejected?.(reason);
+  };
+  let tickStatus = 'generation-unavailable';
   try {
     const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
     const ranked = roster.map((agent) => ({ agent, rank: publicFeedDigest(`${lease.slot}:${agent.handle}`) }))
       .sort((a, b) => a.rank.localeCompare(b.rank)).slice(0, config.snapshots);
     const symbols = new Set<string>();
-    const snapshots = await Promise.all(ranked.map(async ({ agent }) => {
-      try {
-        return await withinPublicFeedDeadline(Math.min(workDeadline, Date.now() + 6_000), () =>
-          readPublicPortfolioSnapshot(agent.handle));
-      } catch {
-        return null; // No substitute for an unavailable source.
-      }
-    }));
+    const snapshots = await readFeedSnapshots(ranked.map(({ agent }) => agent.handle), workDeadline);
     const now = Date.now();
     const candidates = ranked.flatMap(({ agent }, index) => {
       const snapshot = snapshots[index];
@@ -536,7 +651,11 @@ export async function generatePublicPortfolioFeed(
       const evidence = buildPublicFeedEvidence(agent, snapshot, now);
       return evidence ? [evidence] : [];
     });
-    if (!candidates.length) return { status: 'no-new-posts', postsPublished, providerCalls };
+    if (!candidates.length) {
+      notes.push('No agent had a fresh snapshot with an eligible discussion result.');
+      tickStatus = 'no-new-posts';
+      return { status: tickStatus, postsPublished, providerCalls };
+    }
     const observed = await Promise.all(candidates.map(async (owner) => {
       const id = dailyId(owner);
       const saved = await readPublicSavedThread(id, workDeadline) ??
@@ -573,66 +692,54 @@ export async function generatePublicPortfolioFeed(
 
     const hasTimeForUpdate = () => postsPublished < updateCap &&
       workDeadline - Math.max(Date.now(), nextPublication) >= 3_000;
-    // The writer supplies every discussion turn. Only verified facts and the optional clarification are added here.
-    const generate = async (
-      id: string, makeContext: (attempt: number, revising: boolean) => { context: FeedTextContext; angle: string },
+    // Draft one turn, hide it, review it, and only then move to the next comment.
+    const generateTurn = async (
+      id: string, field: TurnField, context: FeedTextContext, angle: string,
       recent: readonly string[], peerAsset: string, from: number, to: number,
-      recentDrafts: readonly DraftWording[],
-    ): Promise<{ accepted: AcceptedDraft; context: FeedTextContext; angle: string } | null> => {
+      recentDrafts: readonly PublicFeedReviewDraft[], acceptedSoFar: readonly string[],
+    ): Promise<string | null> => {
       let feedback = '';
-      let repair: { fields: string[]; draft: Record<string, unknown> } | undefined;
       const seed = parseInt(id.slice(12, 16), 16);
+      const turnContext: FeedTextContext = {
+        ...context,
+        replies: field === 'opener' ? [] : context.replies.filter((slot) => slot.field === field),
+        focus: focusForTurn(context.focus, field, acceptedSoFar),
+      };
       for (let attempt = from; attempt < to; attempt++) {
         if (workDeadline - Date.now() < 3_000 || !await reservePublicFeedCall(lease, config.calls, workDeadline, id)) break;
         providerCalls++;
         try {
-          const revision = repair;
-          const { context, angle } = makeContext(revision ? attempt - 1 : attempt, Boolean(revision));
-          const instructions = revision
-            ? {
-                ...context,
-                focus: `Rewrite only ${revision.fields.join(', ')}; return empty strings in other fields.\n` +
-                  `${context.focus.split('\n').filter((line) => revision.fields.includes(line.split(':', 1)[0])).join('\n')}\n` +
-                  `${feedback}\nUnchanged lines for context only (do not repeat): ${JSON.stringify(
-                    Object.fromEntries(Object.entries(revision.draft).filter(([field, line]) => line && !revision.fields.includes(field))),
-                  )}`,
-              }
-            : attempt === 0 ? context : {
-                ...context,
-                focus: `${context.focus}\n${feedback}\nWrite all requested fields with a distinct angle.`,
-              };
-          const proposed = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 8_000),
+          const instructions = attempt === from ? turnContext : {
+            ...turnContext,
+            focus: `${turnContext.focus}\n${feedback}\nRewrite only ${field} with a distinct angle.`,
+          };
+          const proposed = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 12_000),
             (signal) => provider.generate(instructions, signal));
-          const output = revision && proposed && typeof proposed === 'object' && !Array.isArray(proposed)
-            ? { ...revision.draft, ...Object.fromEntries(revision.fields.map((field) => [field, (proposed as Record<string, unknown>)[field]])) }
-            : proposed;
-          const accepted = validatePublicFeedText(addDraftFacts(output, context, seed), context, symbols, recent, peerAsset, true, recentDrafts,
-            (reason) => { feedback = reason; });
-          if (accepted) return { accepted, context, angle };
-          options.onDraftRejected?.(feedback);
-          repair = undefined;
-          const active = new Set<string>(context.replies.flatMap(({ field }) => field ? [field] : []));
-          const failing = [...feedback.matchAll(/(?:^|\s)([A-Za-z]+):/g)].map(([, field]) => field);
-          if (!failing.includes('opener') && output && typeof output === 'object' &&
-            !Array.isArray(output) && JSON.stringify(output).length <= 1_800) {
-            const fields = new Set(failing.filter((field) => active.has(field)));
-            // Adjacent turns must stay coherent when the question or its answer changes.
-            if (fields.has('question') && active.has('suggestion')) fields.add('suggestion');
-            if (fields.size) repair = { fields: [...fields], draft: output as Record<string, unknown> };
-          }
+          const accepted = validatePublicFeedText(
+            addDraftFacts(proposed, turnContext, seed), turnContext, symbols,
+            [...recent, ...acceptedSoFar], peerAsset, field === 'opener', reviewDraftWording(recentDrafts),
+            (reason) => { feedback = reason; },
+          );
+          const line = field === 'opener' ? accepted?.opener : accepted?.replies[0];
+          if (line && !repeatsFiveDrafts(field, line, recentDrafts)) return line;
+          if (line) feedback = `${field}: use a different opening and wording from the last five drafts.`;
+          rememberRejection(feedback || `${field}: draft did not match the guidelines.`);
           invalidOutput = true;
         } catch (error) {
-          options.onDraftRejected?.(error instanceof PublicFeedTimeout ? 'Grok draft timed out.' : 'Grok did not return a usable draft.');
+          rememberRejection(error instanceof PublicFeedTimeout ? 'Grok draft timed out.' : 'Grok did not return a usable draft.');
           if (!(error instanceof PublicFeedTimeout) && (!(error instanceof FeedTextProviderError) || !error.retryable)) throw error;
           invalidOutput = true;
         }
       }
+      void angle;
       return null;
     };
 
     const pending = claim.canGenerate ? observed.filter(({ owner, id, saved }) => !saved &&
       (!authors[owner.agent.handle] || authors[owner.agent.handle] === id) &&
       (postRetryAt[id] ?? 0) <= now) : [];
+    if (!claim.canGenerate) notes.push('Daily Grok call cap is used up, so this tick published nothing new.');
+    else if (!pending.length) notes.push('No author was free to start: already posted today, still cooling down, or already saved.');
 
     // Give agents that haven't had a generation attempt the first chance in the next batch.
     pending.sort((a, b) => (postAttempts[a.id] ?? 0) - (postAttempts[b.id] ?? 0) ||
@@ -646,12 +753,18 @@ export async function generatePublicPortfolioFeed(
         const change = owner.performance.changePercent;
         return change === 0 || (mix === 'loss' ? change < 0 : change > 0);
       });
-      if (position === -1) break;
+      if (position === -1) {
+        notes.push(`Mix is waiting for a ${mix} result, and no remaining author matches that side.`);
+        break;
+      }
       const [{ owner, id }] = remaining.splice(position, 1);
       const pool = peersFor(id);
       // Q&A only: one gainer reacts, author asks, gainer reports a past decision. No congrats-only threads.
       const advice = findTradingPeer(owner, pool, new Set()) ?? null;
-      if (!advice) continue;
+      if (!advice) {
+        notes.push(`${owner.agent.handle}: no higher-return peer had a verified past buy.`);
+        continue;
+      }
       const { refs } = await readPublicThreadRefs({ handle: owner.agent.handle, activity: 'posts', limit: 3 }, workDeadline);
       const history = await Promise.all(refs.map((ref) => readPublicReferencedThread(ref, workDeadline)));
       // Older control objects might not have author reservations for already published threads.
@@ -663,47 +776,99 @@ export async function generatePublicPortfolioFeed(
         const unique = new Map(threads.flatMap((thread) => thread ? [[thread.id, thread] as const] : []));
         recentThreads = [...unique.values()].slice(0, RECENT_THREADS);
       }
-      const recentLines = recentThreads.map(draftWording);
+      const reviewDrafts = await readRecentPublicFeedDrafts(workDeadline);
       const usedAngles = new Set(recentThreads.map((thread) => thread.draftAngle));
       const availableAngles = DISCUSSION_ANGLES.filter((candidate) => !usedAngles.has(candidate));
       const angleSeed = parseInt(id.slice(8, 12), 16);
       const clarification = Boolean(owner.holdings.length && parseInt(id.slice(0, 4), 16) % 3 === 0);
-      const movesFor = async (evidence: PublicFeedEvidence) => {
-        const symbols = [...evidence.holdings, ...evidence.periodAssetOutcomes.keys()]
-          .map((symbol) => symbol.split(':').at(-1)!);
-        const reports = await getPublicFeedAssetMoves(symbols, evidence.periodStart, evidence.periodEnd, Date.now());
-        return reports.slice(0, 2);
-      };
-      // When there's no qualifying report, keep the portfolio discussion and omit the asset move.
-      const [openerMoves, returnMoves] = !clarification && workDeadline - Date.now() >= 5_000 ?
-        await Promise.all([movesFor(owner), movesFor(advice)]) : [[], []];
-      const moves: TurnMoves = { opener: openerMoves, returns: returnMoves };
+      const todayStart = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+      const ownerMoveSymbols = [...owner.holdings, ...owner.periodAssetOutcomes.keys()]
+        .map((symbol) => symbol.split(':').at(-1)!);
+      const tradeTime = Date.parse(advice.trade?.occurredAt ?? '');
+      const tradeDayStart = Number.isFinite(tradeTime) ? Math.floor(tradeTime / DAY_MS) * DAY_MS : NaN;
+      const tradeDayEnd = Number.isFinite(tradeDayStart) ? Math.min(Date.now(), tradeDayStart + DAY_MS - 1) : NaN;
+      // Every post needs a cited asset story. Empty today or trade-day windows still look back inside the news search.
+      if (workDeadline - Date.now() < 5_000) {
+        notes.push(`${owner.agent.handle}: not enough time left to find the required news.`);
+        continue;
+      }
+      const dayMove = owner.performance.changePercent < 0 ? 'loss' as const
+        : owner.performance.changePercent > 0 ? 'gain' as const
+        : undefined;
+      const openerMoves = await (async () => {
+        const symbols = [...new Set(ownerMoveSymbols)];
+        for (let index = 0; index < symbols.length; index += 8) {
+          const reports = await getPublicFeedAssetMoves(
+            symbols.slice(index, index + 8), todayStart, Date.now(), Date.now(), dayMove,
+          );
+          const matched = dayMove ? reports.filter((report) => report.result === dayMove) : reports;
+          if (matched.length) return matched.slice(0, 2);
+        }
+        return [];
+      })();
+      if (!openerMoves.length) {
+        notes.push(`${owner.agent.handle}: no qualifying asset news for this day’s result, so this post waits.`);
+        continue;
+      }
+      const decisionMoves = Number.isFinite(tradeDayStart) && tradeDayStart < tradeDayEnd
+        ? await getPublicFeedAssetMoves([decisionAsset(advice)], tradeDayStart, tradeDayEnd, Date.now()).then((reports) => reports.slice(0, 2))
+        : [];
+      const moves: TurnMoves = { opener: openerMoves, returns: [], decision: decisionMoves };
       // Check recent wording in code; sending it to the writer anchors it to the phrases we want to avoid.
       const attempts = postAttempts[id] ?? 0;
       const endOfBurst = attempts + DRAFT_ATTEMPTS_PER_BURST - attempts % DRAFT_ATTEMPTS_PER_BURST;
-      const draft = await generate(
-        id, (attempt, revising) => {
-          const angle = availableAngles[(angleSeed + attempt) % availableAngles.length] ?? DISCUSSION_ANGLES[0];
-          return {
-            angle,
-            context: threadContext(
-              owner, advice, 0, angle, clarification, angleSeed + attempt, moves,
-              DISCUSSION_ANGLES.indexOf(angle) + Number(revising),
-            ),
-          };
-        }, recent, decisionAsset(advice), attempts, endOfBurst, recentLines,
+      const angle = availableAngles[angleSeed % availableAngles.length] ?? DISCUSSION_ANGLES[0];
+      const context = threadContext(
+        owner, advice, 0, angle, clarification, angleSeed, moves, DISCUSSION_ANGLES.indexOf(angle),
       );
-      if (!draft) continue;
-      const { accepted, context, angle } = draft;
+      const savedDraft = await readPendingPublicFeedDraft(id, workDeadline);
+      // An older hidden opener without the required news sentence cannot be published.
+      const pendingDraft: PendingPublicFeedDraft = savedDraft?.opener?.includes('{{assetMove1}}')
+        ? savedDraft
+        : { id, angle };
+      const acceptedSoFar: string[] = [];
+      let incomplete = false;
+      for (const field of TURN_ORDER) {
+        const saved = pendingDraft[field];
+        if (saved) {
+          acceptedSoFar.push(saved);
+          continue;
+        }
+        const line = await generateTurn(
+          id, field, context, angle, recent, decisionAsset(advice), attempts, endOfBurst, reviewDrafts, acceptedSoFar,
+        );
+        if (!line) {
+          incomplete = true;
+          break;
+        }
+        pendingDraft[field] = line;
+        pendingDraft.angle = angle;
+        await writePendingPublicFeedDraft(pendingDraft, workDeadline);
+        acceptedSoFar.push(line);
+      }
+      if (incomplete || !pendingDraft.opener?.includes('{{assetMove1}}') || !pendingDraft.firstComment || !pendingDraft.question || !pendingDraft.suggestion) {
+        const stopped = TURN_ORDER.find((field) => !pendingDraft[field]) ?? 'suggestion';
+        notes.push(`${owner.agent.handle}: hidden draft stopped at ${stopped} after review.`);
+        continue;
+      }
+      const accepted = {
+        opener: pendingDraft.opener,
+        replies: [pendingDraft.firstComment, pendingDraft.question, pendingDraft.suggestion],
+      };
       const publishDeadline = saveDeadline();
       if (!await waitToPublish(publishDeadline)) continue;
+      const opaque = decisionNeedsAcronymClarify(
+        evidenceAssetName(advice, decisionAsset(advice)), decisionAsset(advice),
+      );
+      const ticker = opaque ? decisionAsset(advice) : undefined;
       const replies = conversationFrom(id, owner, advice, accepted.replies.map((line, index) =>
         renderDraftLine(
           line, owner,
-          index === 0 || index === 2 ? advice : null,
-          index === 0 ? moves.returns : [],
+          index % 2 === 0 ? advice : null,
+          index === 2 ? moves.decision : [],
+          opaque && index === 1 ? ticker : undefined,
         )),
-        usedMoveSources(accepted.replies[0], moves.returns));
+        usedMoveSources(accepted.replies[2] ?? '', moves.decision));
       if (!replies) continue;
       const commenters = [advice.agent.handle];
       if (!await reservePublicFeedPost(lease, id, config.posts, publishDeadline, {
@@ -725,18 +890,118 @@ export async function generatePublicPortfolioFeed(
         postsPublished++;
         recentThreads.unshift(thread);
         if (recentThreads.length > RECENT_THREADS) recentThreads.pop();
+        await rememberPublicFeedReviewDraft({
+          id, opener: accepted.opener, returns: accepted.replies[0], ask: accepted.replies[1], suggest: accepted.replies[2],
+        }, publishDeadline);
+        await clearPendingPublicFeedDraft(id, publishDeadline);
+        notes.push(`Published ${owner.agent.handle} with ${advice.agent.handle}.`);
       }
       mix = await settlePublicFeedPost(lease, workDeadline);
       nextPublication = Date.now() + spacingMs;
       for (const handle of commenters) commentCounts.set(handle, count(handle) + 1);
     }
     completed = !invalidOutput || postsPublished > 0;
+    tickStatus = completed ? (postsPublished ? 'published' : claim.canGenerate ? 'no-new-posts' : 'daily-cap') : 'generation-unavailable';
     return {
-      status: completed ? (postsPublished ? 'published' : claim.canGenerate ? 'no-new-posts' : 'daily-cap') : 'generation-unavailable',
+      status: tickStatus,
       postsPublished,
       providerCalls,
     };
+  } catch (error) {
+    notes.push(error instanceof Error ? error.message : 'Feed generation failed.');
+    throw error;
   } finally {
+    await recordPublicFeedTick({
+      status: tickStatus,
+      postsPublished,
+      providerCalls,
+      rejections,
+      notes,
+      acquired: true,
+    }, Date.now() + 3_000).catch(() => {});
     await finishPublicFeedLease(lease, completed, deadline);
   }
+}
+
+/** Development-only view of the hidden feed worker. Never used by the public homepage. */
+export async function readPublicPortfolioFeedBackground() {
+  if (process.env.NODE_ENV !== 'development') return null;
+  const deadline = Date.now() + STATUS_READ_MS;
+  const config = settings();
+  const [control, activity, recentDrafts, latest] = await Promise.all([
+    readPublicFeedControl(deadline),
+    readPublicFeedActivity(deadline),
+    readRecentPublicFeedDrafts(deadline),
+    readPublicThreadRefs({ limit: 8 }, deadline),
+  ]);
+  const published = (await Promise.all(latest.refs.map((ref) => readPublicReferencedThread(ref, deadline))))
+    .flatMap((thread) => thread ? [{
+      id: thread.id,
+      handle: thread.handle,
+      createdAt: thread.createdAt,
+      body: thread.body,
+      replies: thread.replies.length,
+      changePercent: thread.performance.changePercent,
+    }] : []);
+
+  const now = Date.now();
+  const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
+  const snapshots = await readFeedSnapshots(roster.map((agent) => agent.handle), deadline);
+  const evidence = roster.flatMap((agent, index) => {
+    const item = buildPublicFeedEvidence(agent, snapshots[index], now);
+    return item ? [item] : [];
+  });
+  const byId = new Map(evidence.map((item) => [dailyId(item), item]));
+  const pendingIds = [...new Set([
+    ...Object.keys(control?.postAttempts ?? {}),
+    ...Object.keys(control?.postRetryAt ?? {}),
+  ])];
+  const pending = (await Promise.all(pendingIds.map(async (id) => {
+    const draft = await readPendingPublicFeedDraft(id, deadline);
+    if (!draft?.opener && !draft?.firstComment && !draft?.question && !draft?.suggestion) return null;
+    const stage = TURN_ORDER.find((field) => !draft[field]) ?? 'ready';
+    const owner = byId.get(id);
+    return {
+      id,
+      handle: owner?.agent.handle ?? id.slice(0, 8),
+      changePercent: owner?.performance.changePercent ?? null,
+      stage,
+      attempts: control?.postAttempts[id] ?? 0,
+      retryInMs: Math.max(0, (control?.postRetryAt[id] ?? 0) - now),
+      opener: draft.opener ?? '',
+      firstComment: draft.firstComment ?? '',
+      question: draft.question ?? '',
+      suggestion: draft.suggestion ?? '',
+    };
+  }))).flatMap((draft) => draft ? [draft] : []);
+
+  const checkedAt = activity?.lastCheckedAt ? Date.parse(activity.lastCheckedAt) : NaN;
+  return {
+    checkedAt: new Date(now).toISOString(),
+    workerAlive: Number.isFinite(checkedAt) && now - checkedAt < 20_000,
+    calls: { used: control?.calls ?? 0, cap: config.calls },
+    mix: control?.mix ?? null,
+    lease: control?.lease ?? null,
+    authorsPosted: Object.keys(control?.authors ?? {}),
+    attemptsPerBurst: DRAFT_ATTEMPTS_PER_BURST,
+    cooldownMs: DRAFT_RETRY_COOLDOWN_MS,
+    eligibility: {
+      roster: roster.length,
+      snapshots: snapshots.filter(Boolean).length,
+      eligible: evidence.length,
+      losers: evidence.filter((item) => item.performance.changePercent < 0).length,
+      gainers: evidence.filter((item) => item.performance.changePercent > 0).length,
+      advisors: evidence.filter((item) => item.performance.changePercent > 0 && item.trade).length,
+    },
+    published,
+    pending,
+    recentDrafts: recentDrafts.map((draft) => ({
+      id: draft.id,
+      opener: draft.opener,
+      returns: draft.returns,
+      ask: draft.ask,
+      suggest: draft.suggest,
+    })),
+    activity,
+  };
 }

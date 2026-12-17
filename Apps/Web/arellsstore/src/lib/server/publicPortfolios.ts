@@ -134,7 +134,7 @@ export async function syncPublicPortfolioSnapshots() {
         } else {
           const previous = await latestSnapshot(source);
           const fresh = source.kind === 'vault'
-            ? await fetchVaultSnapshot(info, source.address, await (markets ??= fetchMarketMeta(info)))
+            ? await fetchVaultSnapshot(info, source.address, await (markets ??= fetchMarketMeta(info)), previous)
             : await fetchFundSnapshot(source.fund, previous, deadline);
           if (previous && Date.parse(previous.observedAt) > Date.parse(fresh.observedAt)) throw new Error('Public API clock moved backward');
           await publishSnapshot(source, claim.slot, {

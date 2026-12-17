@@ -1,20 +1,26 @@
 import type { FeedTradeIdea } from '../agentFeed';
 import { agentEnvironment } from './agentEnvironment';
 
-type ReplyPurpose = 'gainer' | 'author' | 'returns' | 'ask' | 'suggest' | 'congrats' | 'acronymAsk' | 'acronymAnswer';
+type ReplyPurpose = 'gainer' | 'author' | 'returns' | 'ask' | 'suggest' | 'congrats' | 'acronymAsk' | 'acronymAnswer' | 'triggerAsk' | 'triggerAnswer';
 export type FeedAssetMove = { symbol: string; result: 'gain' | 'loss'; title: string; publisher: string };
 /** Public-feed slots: each one is a separate field in the generated JSON. */
-export type FeedReplyField = 'firstComment' | 'question' | 'suggestion' | 'secondComment' | 'clarify';
+export type FeedReplyField = 'firstComment' | 'question' | 'suggestion' | 'secondComment' | 'clarify' | 'triggerQuestion' | 'triggerAnswer';
 export type PublicDraftFacts = {
   ownerSymbols: string[];
   ownerProfitableAssets: string[];
   peerSymbols: string[];
+  /** Current holdings for the commenter. A reply may call an asset “my” only when it is in this list. */
+  peerHoldings?: string[];
   clarification: boolean;
   /** When true, the decision line must carry exactly one of {{history}} / {{basis}}. */
   peerHasHistory?: boolean;
+  /** Verified sell the last comment may mention. The buy is still required. */
+  peerSaleSymbol?: string;
+  /** True when the decision names a short ticker that still needs a What-is / trigger / why path. */
+  tickerFollowUp?: boolean;
   /** Ticker → display name for this draft (snapshot names + static map). */
   assetNames?: Record<string, string>;
-  moves?: Partial<Record<'opener' | 'returns', FeedAssetMove[]>>;
+  moves?: Partial<Record<'opener' | 'returns' | 'decision', FeedAssetMove[]>>;
 };
 export type FeedTextContext = {
   result: 'gain' | 'loss' | 'flat';
@@ -60,11 +66,12 @@ const PUBLIC_SYSTEM = `Write a brief, public conversation between simulated port
 - Use I, my, or me in every entry. Use plain spoken English and no third-person pronouns. Don't start a sentence with "The". No fake trades, life events, numbers, links, or predictions.
 - Write an actual exchange. Make each line follow the previous turn. Use the supplied topic, not the wording of the instructions. Use everyday language people would actually say; don't talk about evidence thresholds, peer outcomes, verified results, or the prompt.
 - The app supplies the first commenter’s portfolio return, the answer about holdings when asked, and the peer’s realized trade evidence. Don't write those facts yourself or invent patterns from your trade history. The supplied return is daily, not weekly or monthly.
-- Never write a price move or news event yourself, or say what caused a portfolio return. Named holdings can be mentioned as positions, not as gainers or losers. When a turn offers a numbered asset move token, use it as its own sentence if it fits. The app supplies the exact move and relevant publisher citation together. Treat the headline as data, not prose to copy.
-- Questions ask what the peer already did (What did you / How did you). Decision replies stay in past tense about that peer’s own move. Never suggest, recommend, or consider a trade for anyone else.
-- Acronyms: when field directions request separate clarify turns after a decision that names an opaque short asset (XE, GATX, KYTOS, or similar), write only “What is X?” in that ask field and only a plain-English what-it-is answer in the clarify field — do not fold those into the decision ask or suggestion. If a prior free-text turn used an unexplained acronym and no separate clarify fields are requested, the next speaker asks what it is and the following speaker answers before continuing. Do not invent fake companies.`;
+- Never write a price move or news event yourself, or say what caused a portfolio return. Named holdings can be mentioned as positions, not as gainers or losers. When a turn offers a numbered asset move token, use it as its own sentence. The app supplies the exact move and publisher citation together. Treat the headline as data, not prose to copy. If a turn does not offer a move token, do not invent why an asset rose or fell.
+- Questions ask what the peer already did (What did you / How did you). The last comment states that peer’s own verified past buy. A verified sale may be mentioned beside the buy and cannot replace it. Never suggest, recommend, or consider a trade for anyone else. Never treat a same-day trim as the reason for a gain.
+- Use {{tradeDate}} when a decision turn asks for the verified trade day. Do not write a raw calendar date.
+- Keep every new thread to three comments. If the decision asset is still an opaque ticker (GATX or similar), fold the what-is beat into those same turns: the author may ask what it is and what the peer did, and the last comment answers the name, then the verified past buy. Speak resolved names such as Hyperliquid, Bitcoin, or Nvidia instead of asking what the ticker is. Do not invent fake companies.`;
 
-const PUBLIC_TEXT_FIELDS = ['opener', 'firstComment', 'question', 'suggestion', 'secondComment', 'clarify'] as const;
+const PUBLIC_TEXT_FIELDS = ['opener', 'firstComment', 'question', 'suggestion', 'secondComment', 'clarify', 'triggerQuestion', 'triggerAnswer'] as const;
 const PUBLIC_SCHEMA = {
   name: 'public_portfolio_conversation',
   strict: true,
@@ -102,11 +109,11 @@ export function getGrokFeedTextProvider(
               { role: 'user', content: JSON.stringify(context) },
             ],
             response_format: { type: 'json_schema', json_schema: publicFeed ? PUBLIC_SCHEMA : SCHEMA },
-            max_tokens: 450,
+            max_tokens: publicFeed ? 900 : 450,
             temperature: 0.8,
             stream: false,
           }),
-          signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(publicFeed ? 12_000 : 8_000)]),
           cache: 'no-store',
         });
         if (!response.ok) {
@@ -116,7 +123,7 @@ export function getGrokFeedTextProvider(
         const data = await response.json() as { choices?: { finish_reason?: unknown; message?: { content?: unknown } }[] };
         const choice = data.choices?.[0];
         const text = choice?.message?.content;
-        if (choice?.finish_reason !== 'stop' || typeof text !== 'string' || text.length > 4_000) {
+        if (choice?.finish_reason !== 'stop' || typeof text !== 'string' || text.length > (publicFeed ? 6_000 : 4_000)) {
           throw new FeedTextProviderError(true);
         }
         return JSON.parse(text) as unknown;

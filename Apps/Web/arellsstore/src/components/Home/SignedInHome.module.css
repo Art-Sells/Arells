@@ -422,33 +422,9 @@
   line-height: 1.25;
 }
 
-.notificationQuestion {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  width: 100%;
-  text-align: center;
-}
-
-.notificationActions {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-}
-
-.notificationActionButton {
-  width: auto;
-  min-height: 28px;
-  padding: 4px 12px;
-  text-transform: none;
-}
-
-:global(.myinv-range-button).notificationAgreed:disabled {
-  opacity: 1;
-  cursor: default;
-  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 35%, transparent);
-  background: transparent !important;
-  color: var(--myinv-accent-color, #222);
+.notificationContent p a {
+  color: inherit;
+  text-decoration: none;
 }
 
 .dismiss {

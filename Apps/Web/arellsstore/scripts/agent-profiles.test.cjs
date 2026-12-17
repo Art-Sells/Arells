@@ -443,7 +443,6 @@ test('logout clears only local auth and investment state, and only after the log
       useRef: (current) => ({ current }),
     },
     'next/navigation': { usePathname: () => '/test-agent' },
-    '../lib/vavity/portfolioValuation': {},
   }, {
     fetch: async (url, options) => {
       calls.push({ url, options });

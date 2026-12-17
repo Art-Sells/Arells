@@ -3,7 +3,7 @@ import {
   fundBadges, fundPositions, fundReturns, readArkHoldings, readArkTrades, readFundCloses, readStockFitHoldings,
   readStockFitNetAssets, withFundDollarReturns, tradesFromPositions,
 } from './fund';
-import { HOUR, TRADE_RETENTION } from './normalize';
+import { asRecord, HOUR, TRADE_RETENTION } from './normalize';
 import { readCappedJson } from './source';
 
 const STOCKFIT = 'https://api.stockfit.io/v1';
@@ -72,9 +72,22 @@ async function holdingsFor(fund: string, deadline: number) {
     return readArkHoldings(await getJson(url, deadline));
   }
   if (!process.env.STOCKFIT_API_KEY?.trim()) return null;
-  const url = new URL(`${STOCKFIT}/api/fund/holdings/daily`);
-  url.search = new URLSearchParams({ symbol: fund, pageSize: String(STOCKFIT_PAGE) }).toString();
-  return readStockFitHoldings(await getJson(url, deadline, stockFitAuth()));
+  const page = async (number: number) => {
+    const url = new URL(`${STOCKFIT}/api/fund/holdings/daily`);
+    url.search = new URLSearchParams({
+      symbol: fund, pageSize: String(STOCKFIT_PAGE), ...(number > 1 ? { page: String(number) } : {}),
+    }).toString();
+    return asRecord(await getJson(url, deadline, stockFitAuth()));
+  };
+  const first = await page(1);
+  const rows = Array.isArray(first?.data) ? [...first.data] : [];
+  const totalPages = typeof first?.totalPages === 'number' && Number.isInteger(first.totalPages) ? first.totalPages : 1;
+  // A bad page count must not stall the snapshot sync. 40 pages is 4,000 rows.
+  for (let number = 2; number <= Math.min(Math.max(totalPages, 1), 40); number++) {
+    const next = await page(number);
+    if (Array.isArray(next?.data)) rows.push(...next.data);
+  }
+  return readStockFitHoldings({ ...first, data: rows });
 }
 
 async function arkTrades(fund: string, now: number, deadline: number) {

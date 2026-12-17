@@ -1,4 +1,4 @@
-import { asRecord, dailyPerformance, normalizeFills, normalizeHoldings, readPortfolio, readSpotMeta } from './normalize';
+import { asRecord, dailyPerformance, normalizeFills, normalizeHoldings, readPortfolio, readSpotMeta, TRADE_RETENTION } from './normalize';
 
 const ENDPOINT = 'https://api.hyperliquid.xyz/info';
 const MAX_WEIGHT = 1050; // 1200/minute documented, leaving room for other callers on the same egress.
@@ -9,6 +9,7 @@ const MAX_DEXES = 24;
 const weights = {
   portfolio: 20,
   userFills: 120, // Base 20 + 1 per 20 results, worst-case 2000.
+  userFillsByTime: 120,
   userNonFundingLedgerUpdates: 20,
   perpDexs: 20,
   spotMeta: 20,
@@ -85,7 +86,9 @@ export async function fetchMarketMeta(info: Info) {
 
 type MarketMeta = Awaited<ReturnType<typeof fetchMarketMeta>>;
 
-export async function fetchVaultSnapshot(info: Info, address: string, markets: MarketMeta) {
+export async function fetchVaultSnapshot(
+  info: Info, address: string, markets: MarketMeta, previous?: { trades?: { occurredAt: string }[] } | null,
+) {
   // userFills provides the latest capped page. Asking for an old startTime can
   // return an old capped page and silently miss the most recent executions.
   const [portfolio, fills, spotState] = await settled([
@@ -146,6 +149,47 @@ export async function fetchVaultSnapshot(info: Info, address: string, markets: M
       ...(dailyPeriod && { '24hr': dailyPeriod }),
     },
     holdings: normalizeHoldings(spotState, derivatives, markets.spot),
-    trades: normalizeFills(fills, markets.spot, address, Date.now()),
+    trades: await vaultTrades(info, address, markets.spot, fills, previous?.trades ?? []),
   };
+}
+
+/** Latest fills, plus older pages so saved history can reach back toward ten years. */
+async function vaultTrades(
+  info: Info, address: string, spot: MarketMeta['spot'], latest: unknown, previous: { occurredAt: string }[],
+) {
+  const now = Date.now();
+  const trades = normalizeFills(latest, spot, address, now);
+  const times = [...trades.map((trade) => Date.parse(trade.occurredAt)), ...previous.map((trade) => Date.parse(trade.occurredAt))]
+    .filter((time) => Number.isFinite(time));
+  const oldestRecent = trades.reduce((oldest, trade) => Math.min(oldest, Date.parse(trade.occurredAt)), now);
+  const previousTimes = previous.map((trade) => Date.parse(trade.occurredAt)).filter((time) => Number.isFinite(time));
+  const oldestSaved = previousTimes.length ? Math.min(...previousTimes) : oldestRecent;
+  const newestSaved = previousTimes.length ? Math.max(...previousTimes) : 0;
+  const horizon = now - TRADE_RETENTION;
+  let start = horizon;
+  let end = oldestRecent - 1;
+  if (previousTimes.length && newestSaved < oldestRecent) {
+    start = newestSaved;
+    end = oldestRecent - 1;
+  } else if (oldestSaved > horizon + 86_400_000) {
+    start = horizon;
+    end = oldestSaved - 1;
+  } else {
+    return trades;
+  }
+  if (!(start < end) || !times.length) return trades;
+  try {
+    for (let page = 0; page < 2 && start < end; page++) {
+      const raw = await info('userFillsByTime', { user: address, startTime: start, endTime: end, aggregateByTime: false });
+      if (!Array.isArray(raw) || !raw.length) break;
+      trades.push(...normalizeFills(raw, spot, address, now));
+      if (raw.length < 2000) break;
+      const last = asRecord(raw.at(-1))?.time;
+      if (typeof last !== 'number' || last <= start) break;
+      start = last;
+    }
+  } catch {
+    // A budget miss still keeps the latest fills and whatever history is already saved.
+  }
+  return trades;
 }

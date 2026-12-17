@@ -12,7 +12,7 @@ function loadHandler(relative, dependencies) {
     fileName: file,
   });
   const exports = {};
-  vm.runInNewContext(outputText, { exports, require: (id) => dependencies[id] ?? require(id) });
+  vm.runInNewContext(outputText, { exports, process, require: (id) => dependencies[id] ?? require(id) });
   return exports.default;
 }
 
@@ -47,6 +47,27 @@ test('public feed accepts only managed profile queries and does not import the p
   const profile = await request(handler, { query: { handle: 'market-orbit-5', activity: 'replies', postId: 'a'.repeat(32) } });
   assert.equal(profile.status, 200);
   assert.deepEqual(calls, [{}, { handle: 'market-orbit-5', activity: 'replies', postId: 'a'.repeat(32) }]);
+});
+
+test('feed status stays on the local development server', async () => {
+  const previous = process.env.NODE_ENV;
+  const handler = loadHandler('internal/feed-status.ts', {
+    '../../../lib/server/publicPortfolioFeed': {
+      readPublicPortfolioFeedBackground() { return { workerAlive: true, published: [] }; },
+    },
+  });
+  try {
+    process.env.NODE_ENV = 'production';
+    assert.equal((await request(handler)).status, 404);
+    process.env.NODE_ENV = 'development';
+    assert.equal((await request(handler, { method: 'POST' })).status, 405);
+    const local = await request(handler);
+    assert.equal(local.status, 200);
+    assert.equal(local.headers['cache-control'], 'no-store');
+    assert.equal(local.body.workerAlive, true);
+  } finally {
+    process.env.NODE_ENV = previous;
+  }
 });
 
 test('public scheduler denies unauthenticated work and sync does not require or spend a model call', async () => {

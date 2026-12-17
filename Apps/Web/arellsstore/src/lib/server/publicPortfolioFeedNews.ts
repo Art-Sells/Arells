@@ -21,16 +21,27 @@ const SOURCES = [
     articlePath: /^\/story\/[a-z0-9-]+-[a-f0-9]{8}\/?$/,
   },
 ] as const;
-type Source = typeof SOURCES[number];
+type Source = {
+  publisher: string;
+  feedUrl: string;
+  hosts: readonly string[];
+  articlePath: RegExp;
+  google?: boolean;
+};
+
+const GOOGLE_HOSTS = ['news.google.com'] as const;
+const GOOGLE_PATH = /^\/(?:rss\/)?articles\/[A-Za-z0-9._=-]+\/?$/;
+const PUBLISHER_NAME = /^[A-Za-z0-9][A-Za-z0-9 .,'’&+-]{1,60}$/;
 
 const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 1_400;
+const GOOGLE_TIMEOUT_MS = 2_500;
 const CACHE_MS = 5 * 60_000;
 const RETRY_MS = 60_000;
 const MAX_FEED_BYTES = 1_048_576;
 const MAX_ITEMS = 100;
 const MAX_TITLE = 240;
-const MAX_URL = 512;
+const MAX_URL = 1_024;
 const TICKER = /^[A-Za-z][A-Za-z0-9]{0,9}(?:[.-][A-Za-z0-9]{1,5})?$/;
 
 const word = (pattern: string, flags = 'iu') =>
@@ -74,11 +85,25 @@ const NAMES = new Map<string, RegExp>([
   ['COIN', word('Coinbase')],
   ['MSTR', word('MicroStrategy')],
   ['HOOD', word('Robinhood')],
+  ['XE', word('X-Energy|X Energy')],
+  ['KTOS', word('Kratos')],
+  ['GATX', word('GATX')],
+  ['SWKS', word('Skyworks')],
+  ['NEAR', word('Near Protocol|NEAR Protocol')],
+  ['MATX', word('Matson')],
 ]);
 const PLAIN_TICKERS = new Set(
-  'BTC ETH BCH BSV SOL XRP BNB ADA TRX XLM LTC XMR ZEC AVAX SHIB USDC USDT NVDA TSLA MSTR AAPL MSFT AMZN GOOGL GME'.split(' '),
+  'BTC ETH BCH BSV SOL XRP BNB ADA TRX XLM LTC XMR ZEC AVAX SHIB USDC USDT NVDA TSLA MSTR AAPL MSFT AMZN GOOGL GME GATX KTOS SWKS MATX'.split(' '),
 );
-const STOCKS = new Set('NVDA TSLA MSTR AAPL MSFT AMZN GOOG GOOGL GME COIN HOOD'.split(' '));
+const STOCKS = new Set('NVDA TSLA MSTR AAPL MSFT AMZN GOOG GOOGL GME COIN HOOD XE KTOS GATX SWKS MATX'.split(' '));
+const SEARCH_NAMES: Record<string, string> = {
+  BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', HYPE: 'Hyperliquid', NVDA: 'Nvidia', AAPL: 'Apple',
+  MSFT: 'Microsoft', AMZN: 'Amazon', GOOGL: 'Alphabet', TSLA: 'Tesla', XE: 'X-Energy', KTOS: 'Kratos',
+  GATX: 'GATX', SWKS: 'Skyworks', NEAR: 'Near Protocol', MATX: 'Matson', ZEC: 'Zcash', BNB: 'Binance Coin',
+  XRP: 'XRP', DOGE: 'Dogecoin', ADA: 'Cardano', AVAX: 'Avalanche', DOT: 'Polkadot', LINK: 'Chainlink',
+  COIN: 'Coinbase', MSTR: 'MicroStrategy', HOOD: 'Robinhood', META: 'Meta', NFLX: 'Netflix',
+  MA: 'Mastercard', V: 'Visa',
+};
 
 function ticker(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -95,45 +120,50 @@ function matchTicker(symbol: string): (title: string) => boolean {
   return (title) => cashtag.test(title) || Boolean(plain?.test(title) || name?.test(title));
 }
 
+function mentionsAsset(symbol: string, title: string): boolean {
+  return matchTicker(symbol)(title) || Boolean(NAMES.get(symbol)?.test(title));
+}
+
 export function mentionsMarketAsset(text: string): boolean {
   return [...NAMES.values()].some((name) => name.test(text));
 }
 
-// Do not infer price direction from a portfolio or a fill. Require an attributed, direct
-// price report about this exact asset and a specific event in the same headline.
-const MOVE_HEAD = /^(?:[’']s)?\s+(?:(?:stock|shares|price|token)\s+)?(?:(?:is|are)\s+)?(up|down|rose|rises?|rising|jump(?:s|ed)?|climb(?:s|ed)?|surge(?:s|d)?|rall(?:y|ies|ied)|gain(?:s|ed)?|fell|falls?|falling|drop(?:s|ped)?|slip(?:s|ped)?|decline(?:s|d)?|sink(?:s)?|sank|tumble(?:s|d)?|plunge(?:s|d)?|slide(?:s)?|slid)\b/i;
-const DOWN = /^(?:down|fell|fall|drop|slip|declin|sink|sank|tumbl|plung|slid)/i;
-const PRICE_TAIL = /^(?:(?:(?:by|about|over|nearly|more than|less than|almost)\s+)?\d+(?:\.\d+)?%|sharply|slightly|modestly)?(?:\s*(?:to|past|above|below|under|over)\s+\$[\d,.]+(?:[km])?)?$/i;
-const CATALYST = /\b(?:earnings|results|guidance|forecast|outlook|revenue|sales|rate (?:decision|cut|hike)|inflation (?:report|data)|(?:etf|fund) (?:approval|launch|flows?|inflows?|outflows?)|(?:regulatory|sec) (?:approval|action|decision|filing)|ruling|lawsuit|settlement|upgrade|downgrade|network (?:outage|upgrade|launch)|hack|exploit|liquidations?|token unlock|buyback|stock split|listing|delisting|acquisition|merger|partnership|ban|tariffs?)\b/i;
+// Do not infer price direction from a portfolio or a fill. Require an attributed
+// price-move headline about this exact asset. Speculative and retrospective titles stay out.
+const MOVE_DOWN = /\b(?:down|fell|falls?|falling|drop(?:s|ped)?|slip(?:s|ped)?|decline(?:s|d)?|sink(?:s)?|sank|tumble(?:s|d)?|plunge(?:s|d)?|slide(?:s)?|sliding|slid|slump(?:s|ed)?|selloff|sold off|rout|crash(?:es|ed)?)\b/i;
+const MOVE_UP = /\b(?:up|rose|rises?|rising|jump(?:s|ed)?|climb(?:s|ed)?|surge(?:s|d)?|rall(?:y|ies|ied)|gain(?:s|ed)?|soar(?:s|ed)?|rebound(?:s|ed)?)\b/i;
+const NOT_PRICE_MOVE = /\b(?:gains? market share|drops? support|raises? (?:concern|concerns)|cuts? (?:jobs|staff)|up to)\b/i;
 const RETROSPECTIVE = /\b(?:last (?:week|month|year)|(?:days?|weeks?|months?|years?) ago|previous (?:week|month|year)|yesterday)\b/i;
+const SPECULATIVE = /\b(?:could|might|may|would|if)\b/i;
 
 function reportedMove(symbol: string, title: string): 'gain' | 'loss' | undefined {
-  if (title.includes('?') || RETROSPECTIVE.test(title)) return;
-  const subject = title.replace(/^why\s+/i, '');
-  const escaped = symbol.replace(/\./g, '\\.');
-  const matches = [
-    NAMES.get(symbol)?.exec(subject),
-    word(`\\$${escaped}(?![.-][A-Z0-9])`, 'iu').exec(subject),
-    PLAIN_TICKERS.has(symbol) ? word(`${escaped}(?![.-][A-Z0-9])`, 'u').exec(subject) : null,
-  ];
-  for (const match of matches) {
-    if (match?.index !== 0) continue;
-    const predicate = subject.slice(match[0].length);
-    const move = MOVE_HEAD.exec(predicate);
-    if (!move) continue;
-    const tail = predicate.slice(move[0].length);
-    const event = /\b(?:after|amid|as|following|on)\s+(.+)/i.exec(tail);
-    // “Gains market share” and “drops support” are not reported price moves.
-    if (event && PRICE_TAIL.test(tail.slice(0, event.index).trim().replace(/,$/, '').trim()) && CATALYST.test(event[1])) {
-      return DOWN.test(move[1]) ? 'loss' : 'gain';
-    }
-  }
+  if (RETROSPECTIVE.test(title) || NOT_PRICE_MOVE.test(title) || SPECULATIVE.test(title)) return;
+  if (title.includes('?') && !/\bwhy\b/i.test(title)) return;
+  if (!mentionsAsset(symbol, title)) return;
+  const down = MOVE_DOWN.test(title);
+  const up = MOVE_UP.test(title);
+  if (down === up) return;
+  return down ? 'loss' : 'gain';
 }
 
 function safeTitle(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > MAX_TITLE * 2) return null;
   const title = value.replace(/\s+/gu, ' ').trim().normalize('NFC');
   return title && title.length <= MAX_TITLE && !/[<>\p{C}]|\{\{|\}\}/u.test(title) ? title : null;
+}
+
+function safePublisher(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const publisher = value.replace(/\s+/gu, ' ').trim();
+  return PUBLISHER_NAME.test(publisher) ? publisher : null;
+}
+
+function splitGoogleTitle(title: string): { title: string; publisher: string | null } {
+  const match = /^(.*) - ([^-]{2,60})$/.exec(title);
+  if (!match) return { title, publisher: null };
+  const publisher = safePublisher(match[2]);
+  const headline = safeTitle(match[1]);
+  return publisher && headline ? { title: headline, publisher } : { title, publisher: null };
 }
 
 function safeUrl(source: Source, value: unknown): string | null {
@@ -175,20 +205,46 @@ function rssTime(value: string): number {
   return isoTime(`${year}-${String(monthNumber).padStart(2, '0')}-${day.padStart(2, '0')}T${time}${offset}`);
 }
 
+function googleSource(query: string): Source {
+  return {
+    publisher: '',
+    feedUrl: `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`,
+    hosts: GOOGLE_HOSTS,
+    articlePath: GOOGLE_PATH,
+    google: true,
+  };
+}
+
+function utcDay(time: number): string {
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+function searchName(symbol: string): string {
+  const display = SEARCH_NAMES[symbol];
+  return display && display.toUpperCase() !== symbol ? display : symbol;
+}
+
 /** Revalidate the public citation and copy only its safe metadata, including when reading older posts. */
 export function copyPublicFeedNews(news: FeedNews): FeedNews | null {
   const symbol = ticker(news?.symbol);
-  const source = SOURCES.find(({ publisher }) => publisher === news?.publisher);
-  if (!symbol || !source) return null;
+  if (!symbol) return null;
   const title = safeTitle(news.title);
-  const url = safeUrl(source, news.url);
   const time = typeof news.publishedAt === 'string' ? isoTime(news.publishedAt) : NaN;
-  if (!title || !url || !Number.isFinite(time) || !matchTicker(symbol)(title)) return null;
-  return { symbol, title, publisher: source.publisher, url, publishedAt: new Date(time).toISOString() };
+  if (!title || !Number.isFinite(time) || !mentionsAsset(symbol, title)) return null;
+  const known = SOURCES.find(({ publisher }) => publisher === news?.publisher);
+  if (known) {
+    const url = safeUrl(known, news.url);
+    return url ? { symbol, title, publisher: known.publisher, url, publishedAt: new Date(time).toISOString() } : null;
+  }
+  const publisher = safePublisher(news.publisher);
+  const google = googleSource(symbol);
+  const url = publisher ? safeUrl(google, news.url) : null;
+  if (!publisher || !url) return null;
+  return { symbol, title, publisher, url, publishedAt: new Date(time).toISOString() };
 }
 
 type Headline = Omit<FeedNews, 'symbol' | 'publishedAt'> & { time: number };
-type Field = 'title' | 'link' | 'pubDate';
+type Field = 'title' | 'link' | 'pubDate' | 'source';
 type Item = Partial<Record<Field, string | null>>;
 
 function parseFeed(source: Source, xml: string): Headline[] {
@@ -206,7 +262,7 @@ function parseFeed(source: Source, xml: string): Headline[] {
     if (path.length === 2 && path[0] === 'rss' && name === 'channel') rss = true;
     if (path.length === 3 && rss && path[1] === 'channel' && name === 'item' && items++ < MAX_ITEMS) item = {};
     if (!item) return;
-    if (path.length === 4 && (name === 'title' || name === 'link' || name === 'pubDate')) {
+    if (path.length === 4 && (name === 'title' || name === 'link' || name === 'pubDate' || (source.google && name === 'source'))) {
       field = name;
       item[field] = field in item ? null : '';
     } else if (field) {
@@ -223,10 +279,18 @@ function parseFeed(source: Source, xml: string): Headline[] {
   parser.on('closetag', () => {
     if (path.length === 4) field = undefined;
     if (path.length === 3 && item) {
-      const title = safeTitle(item.title);
+      let title = safeTitle(item.title);
+      let publisher = source.publisher;
+      if (source.google && title) {
+        const split = splitGoogleTitle(title);
+        title = split.title;
+        publisher = safePublisher(item.source) ?? split.publisher ?? '';
+      }
       const url = safeUrl(source, item.link);
       const time = item.pubDate ? rssTime(item.pubDate) : NaN;
-      if (title && url && Number.isFinite(time)) headlines.push({ title, publisher: source.publisher, url, time });
+      if (title && url && Number.isFinite(time) && publisher) {
+        headlines.push({ title, publisher, url, time });
+      }
       item = undefined;
     }
     path.pop();
@@ -239,7 +303,10 @@ function parseFeed(source: Source, xml: string): Headline[] {
 async function fetchFeed(source: Source, signal: AbortSignal): Promise<Headline[] | undefined> {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const response = await fetch(source.feedUrl, { signal, redirect: 'error', cache: 'no-store', credentials: 'omit' });
+    const response = await fetch(source.feedUrl, {
+      signal, redirect: 'error', cache: 'no-store', credentials: 'omit',
+      headers: source.google ? { 'User-Agent': 'ArellsFeed/1.0' } : undefined,
+    });
     if (!response.ok || Number(response.headers.get('content-length')) > MAX_FEED_BYTES) {
       void response.body?.cancel().catch(() => undefined);
       return;
@@ -265,10 +332,10 @@ async function fetchFeed(source: Source, signal: AbortSignal): Promise<Headline[
 }
 
 type CacheEntry = { headlines?: Headline[]; expiresAt: number; pending?: Promise<Headline[] | undefined> };
-const feedCache = new Map<Source, CacheEntry>();
+const feedCache = new Map<string, CacheEntry>();
 
-function loadFeed(source: Source): Promise<Headline[] | undefined> {
-  const cached = feedCache.get(source);
+function loadFeed(source: Source, timeoutMs = TIMEOUT_MS): Promise<Headline[] | undefined> {
+  const cached = feedCache.get(source.feedUrl);
   if (cached?.pending) return cached.pending;
   if (cached && Date.now() < cached.expiresAt) return Promise.resolve(cached.headlines);
 
@@ -278,40 +345,70 @@ function loadFeed(source: Source): Promise<Headline[] | undefined> {
     timer = setTimeout(() => {
       resolve(undefined);
       controller.abort();
-    }, TIMEOUT_MS);
+    }, timeoutMs);
   });
   const pending = Promise.race([timeout, fetchFeed(source, controller.signal)]).then((headlines) => {
     clearTimeout(timer);
-    feedCache.set(source, { headlines, expiresAt: Date.now() + (headlines ? CACHE_MS : RETRY_MS) });
+    feedCache.set(source.feedUrl, { headlines, expiresAt: Date.now() + (headlines ? CACHE_MS : RETRY_MS) });
     return headlines;
   });
-  feedCache.set(source, { expiresAt: 0, pending });
+  feedCache.set(source.feedUrl, { expiresAt: 0, pending });
   return pending;
 }
 
 export type ReportedAssetMove = FeedNews & { result: 'gain' | 'loss' };
 
-/** At most one report per distinct asset, inside the actual completed return window. */
-export async function getPublicFeedAssetMoves(
-  symbols: readonly string[], start: number, end: number, now: number,
-): Promise<ReportedAssetMove[]> {
-  if (![start, end, now].every(Number.isFinite) || start >= end || end > now) return [];
-  const requested = [...new Set(symbols.map(ticker).filter((symbol): symbol is string => symbol !== null))].slice(0, 8);
-  if (!requested.length) return [];
-  const sources = SOURCES.filter(({ publisher }) => publisher !== 'MarketWatch' || requested.some((symbol) => STOCKS.has(symbol)));
-  const reports = (await Promise.all(sources.map(loadFeed))).flatMap((feed) => feed ?? [])
-    .filter(({ time }) => time >= start && time <= end).sort((a, b) => b.time - a.time);
+function pickMoves(
+  requested: readonly string[], reports: Headline[], direction?: 'gain' | 'loss',
+): ReportedAssetMove[] {
   const matches: ReportedAssetMove[] = [];
   for (const symbol of requested) {
     for (const { time, title, publisher, url } of reports) {
-      if ((publisher === 'MarketWatch') !== STOCKS.has(symbol)) continue;
+      const rssCrypto = publisher === 'Cointelegraph' || publisher === 'The Block';
+      if (publisher === 'MarketWatch' && !STOCKS.has(symbol)) continue;
+      if (rssCrypto && STOCKS.has(symbol)) continue;
       const result = reportedMove(symbol, title);
-      if (!result) continue;
+      if (!result || (direction && result !== direction)) continue;
       matches.push({ symbol, result, title, publisher, url, publishedAt: new Date(time).toISOString() });
       break;
     }
   }
   return matches;
+}
+
+async function collectAssetMoves(
+  requested: readonly string[], start: number, end: number, includeRss: boolean, direction?: 'gain' | 'loss',
+): Promise<ReportedAssetMove[]> {
+  const after = utcDay(start);
+  const before = utcDay(end + DAY_MS);
+  const googleFeeds = await Promise.all(requested.map((symbol) =>
+    loadFeed(googleSource(`${searchName(symbol)} after:${after} before:${before}`), GOOGLE_TIMEOUT_MS)));
+  const rssSources = includeRss
+    ? SOURCES.filter(({ publisher }) => publisher !== 'MarketWatch' || requested.some((symbol) => STOCKS.has(symbol)))
+    : [];
+  const rssFeeds = await Promise.all(rssSources.map((source) => loadFeed(source)));
+  const reports = [...googleFeeds, ...rssFeeds].flatMap((feed) => feed ?? [])
+    .filter(({ time }) => time >= start && time <= end).sort((a, b) => b.time - a.time);
+  return pickMoves(requested, reports, direction);
+}
+
+/** At most one report per distinct asset. Search the requested window first, then earlier days. */
+export async function getPublicFeedAssetMoves(
+  symbols: readonly string[], start: number, end: number, now: number, direction?: 'gain' | 'loss',
+): Promise<ReportedAssetMove[]> {
+  if (![start, end, now].every(Number.isFinite) || start >= end || end > now) return [];
+  const requested = [...new Set(symbols.map(ticker).filter((symbol): symbol is string => symbol !== null))].slice(0, 8);
+  if (!requested.length) return [];
+  const found = await collectAssetMoves(requested, start, end, true, direction);
+  const have = new Set(found.map(({ symbol }) => symbol));
+  const missing = requested.filter((symbol) => !have.has(symbol));
+  if (!missing.length || start <= DAY_MS) return found;
+  const older = await collectAssetMoves(missing, Math.max(0, start - 14 * DAY_MS), start - 1, false, direction);
+  const bySymbol = new Map([...older, ...found].map((report) => [report.symbol, report]));
+  return requested.flatMap((symbol) => {
+    const report = bySymbol.get(symbol);
+    return report ? [report] : [];
+  });
 }
 
 /** Optional attributed headline, independent of any price or portfolio performance explanation. */
@@ -322,7 +419,7 @@ export async function getPublicFeedNews(symbols: readonly string[], now: number)
   if (!requested.length) return;
   const start = Math.floor(now / DAY_MS) * DAY_MS;
   const feeds = await Promise.all(SOURCES.filter(({ publisher }) =>
-    publisher !== 'MarketWatch' || requested.some(({ symbol }) => STOCKS.has(symbol))).map(loadFeed));
+    publisher !== 'MarketWatch' || requested.some(({ symbol }) => STOCKS.has(symbol))).map((source) => loadFeed(source)));
   let newest: (Headline & { symbol: string }) | undefined;
   for (const feed of feeds) {
     for (const headline of feed ?? []) {

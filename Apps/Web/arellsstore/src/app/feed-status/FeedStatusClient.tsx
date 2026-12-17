@@ -1,0 +1,179 @@
+'use client';
+
+import { useEffect, useState, type CSSProperties } from 'react';
+
+type Status = {
+  checkedAt: string;
+  workerAlive: boolean;
+  calls: { used: number; cap: number };
+  mix: { kind: string; remaining: number; lossTarget: number; gainTarget: number } | null;
+  lease: { slot: number; expiresAt: number; active: boolean } | null;
+  authorsPosted: string[];
+  attemptsPerBurst: number;
+  cooldownMs: number;
+  eligibility: {
+    roster: number; snapshots: number; eligible: number; losers: number; gainers: number; advisors: number;
+  };
+  published: { id: string; handle: string; createdAt: string; body: string; replies: number; changePercent: number }[];
+  pending: {
+    id: string; handle: string; changePercent: number | null; stage: string; attempts: number; retryInMs: number;
+    opener: string; firstComment: string; question: string; suggestion: string;
+  }[];
+  recentDrafts: { id: string; opener: string; returns: string; ask: string; suggest: string }[];
+  activity: {
+    lastCheckedAt: string;
+    lastStatus: string;
+    counts: Record<string, number>;
+    ticks: { at: string; status: string; postsPublished: number; providerCalls: number; rejections: string[]; notes: string[] }[];
+    rejections: { at: string; reason: string }[];
+  } | null;
+};
+
+const box: CSSProperties = {
+  background: '#fff',
+  border: '1px solid #d7dde3',
+  borderRadius: 12,
+  padding: '14px 16px',
+  marginBottom: 14,
+};
+
+function when(value: string) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time).toLocaleTimeString() : value;
+}
+
+export default function FeedStatusClient() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      try {
+        const response = await fetch('/api/internal/feed-status', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Could not read feed status.');
+        const next = await response.json() as Status;
+        if (!stop) {
+          setStatus(next);
+          setError('');
+        }
+      } catch (failure) {
+        if (!stop) setError(failure instanceof Error ? failure.message : 'Could not read feed status.');
+      }
+    };
+    void load();
+    const timer = setInterval(() => { void load(); }, 3000);
+    return () => { stop = true; clearInterval(timer); };
+  }, []);
+
+  return (
+    <main style={{ maxWidth: 980, margin: '0 auto', padding: '28px 18px 48px', color: '#1b2430', fontFamily: 'ui-sans-serif, system-ui, sans-serif' }}>
+      <h1 style={{ margin: '0 0 8px', fontSize: 28 }}>Feed background</h1>
+      <p style={{ margin: '0 0 18px', color: '#526070' }}>
+        Local-only view of the discussion worker. This page refreshes every 3 seconds.
+      </p>
+      {error && <p style={{ color: '#9b1c1c' }}>{error}</p>}
+      {!status && !error && <p>Reading the worker…</p>}
+      {status && (
+        <>
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Now</h2>
+            <p style={{ margin: '0 0 8px' }}>
+              Worker {status.workerAlive ? 'is checking in' : 'has not checked in recently'}.
+              Last status: <strong>{status.activity?.lastStatus ?? 'none yet'}</strong>
+              {status.activity?.lastCheckedAt ? ` at ${when(status.activity.lastCheckedAt)}` : ''}.
+            </p>
+            <p style={{ margin: '0 0 8px' }}>
+              Grok calls today: {status.calls.used} / {status.calls.cap}.
+              Mix: {status.mix ? `${status.mix.kind}, ${status.mix.remaining} left (${status.mix.lossTarget} loss / ${status.mix.gainTarget} gain)` : 'not started'}.
+              Lease: {status.lease?.active ? `busy until ${new Date(status.lease.expiresAt).toLocaleTimeString()}` : 'idle'}.
+            </p>
+            <p style={{ margin: 0 }}>
+              Eligible now: {status.eligibility.eligible} of {status.eligibility.roster} agents
+              ({status.eligibility.snapshots} fresh snapshots, {status.eligibility.losers} down, {status.eligibility.gainers} up,
+              {status.eligibility.advisors} gainers with a past buy).
+              Posted today: {status.authorsPosted.join(', ') || 'nobody yet'}.
+            </p>
+          </section>
+
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Tick counts</h2>
+            <p style={{ margin: 0 }}>
+              {status.activity
+                ? Object.entries(status.activity.counts).map(([name, count]) => `${name}: ${count}`).join(' · ') || 'No ticks recorded yet.'
+                : 'The worker has not written a status log yet. The next feed tick will start it.'}
+            </p>
+          </section>
+
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Published threads ({status.published.length})</h2>
+            {status.published.length === 0 && <p style={{ margin: 0 }}>Nothing is on the public feed yet.</p>}
+            {status.published.map((post) => (
+              <article key={post.id} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
+                <div style={{ color: '#526070', fontSize: 13 }}>{when(post.createdAt)} · {post.handle} · {post.changePercent.toFixed(2)}% · {post.replies} comments</div>
+                <div>{post.body}</div>
+              </article>
+            ))}
+          </section>
+
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Hidden drafts in progress ({status.pending.length})</h2>
+            {status.pending.length === 0 && <p style={{ margin: 0 }}>No unfinished hidden draft is saved.</p>}
+            {status.pending.map((draft) => (
+              <article key={draft.id} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
+                <div style={{ color: '#526070', fontSize: 13 }}>
+                  {draft.handle} · stopped before {draft.stage} · {draft.attempts} attempts
+                  {draft.retryInMs > 0 ? ` · retry in ${Math.ceil(draft.retryInMs / 1000)}s` : ''}
+                  {draft.changePercent != null ? ` · ${draft.changePercent.toFixed(2)}%` : ''}
+                </div>
+                {draft.opener && <div>Post: {draft.opener}</div>}
+                {draft.firstComment && <div>Comment 1: {draft.firstComment}</div>}
+                {draft.question && <div>Comment 2: {draft.question}</div>}
+                {draft.suggestion && <div>Comment 3: {draft.suggestion}</div>}
+              </article>
+            ))}
+          </section>
+
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Recent rejections</h2>
+            {!status.activity?.rejections.length && <p style={{ margin: 0 }}>No rejection has been recorded since this log started.</p>}
+            <ol style={{ margin: 0, paddingLeft: 18 }}>
+              {[...(status.activity?.rejections ?? [])].reverse().map((item, index) => (
+                <li key={`${item.at}-${index}`} style={{ marginBottom: 6 }}>
+                  <span style={{ color: '#526070' }}>{when(item.at)}</span> {item.reason}
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Recent worker ticks</h2>
+            {!status.activity?.ticks.length && <p style={{ margin: 0 }}>No generation tick has been recorded yet.</p>}
+            {[...(status.activity?.ticks ?? [])].reverse().map((tick) => (
+              <article key={tick.at} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
+                <div style={{ color: '#526070', fontSize: 13 }}>
+                  {when(tick.at)} · {tick.status} · {tick.postsPublished} published · {tick.providerCalls} Grok calls
+                </div>
+                {tick.notes.map((note) => <div key={note}>{note}</div>)}
+                {tick.rejections.map((reason) => <div key={reason} style={{ color: '#9b1c1c' }}>{reason}</div>)}
+              </article>
+            ))}
+          </section>
+
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Last five accepted drafts</h2>
+            {status.recentDrafts.length === 0 && <p style={{ margin: 0 }}>The redundancy window is still empty.</p>}
+            {status.recentDrafts.map((draft) => (
+              <article key={draft.id} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
+                <div>{draft.opener}</div>
+                <div>{draft.returns}</div>
+                <div>{draft.ask}</div>
+                <div>{draft.suggest}</div>
+              </article>
+            ))}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}

@@ -47,7 +47,7 @@ const HANDLE_UNAVAILABLE = 'Username not available';
 // Top-level pages and redirects win over /[agentName], so a matching handle could never be reached.
 const RESERVED_HANDLES = new Set([
   '404', '500', 'about', 'analytics-internal', 'api', 'arells', 'auth', 'dashboard', 'discussion-preview',
-  'earn-money-weekly', 'favicon', 'forgot-password', 'home', 'images', 'index', 'login', 'logout', 'metrics',
+  'earn-money-weekly', 'favicon', 'feed-status', 'forgot-password', 'home', 'images', 'index', 'login', 'logout', 'metrics',
   'my-account', 'my-character', 'my-characters', 'my-financial-benefits', 'my-investments', 'my-portfolio',
   'my-portfolio-preview', 'my-weekly-earnings', 'privacy', 'contact',
   'reset-password', 'robots', 'settings', 'signin', 'signup', 'sitemap', 'terms', 'thebitcoinalienrace',

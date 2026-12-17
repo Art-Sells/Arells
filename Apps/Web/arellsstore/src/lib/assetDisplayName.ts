@@ -242,7 +242,8 @@ export function cleanIssuerName(raw: string): string | null {
   if (/^[A-Z0-9 .&'+/-]+$/.test(text)) {
     text = text.toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
   }
-  return text;
+  text = text.replace(/\s+(?:Class\s+)?[A-Z]$/i, '').trim();
+  return text.length >= 2 ? text : null;
 }
 
 /** Hyperliquid spotMeta.fullName is often a meme slogan — only keep short proper names. */
@@ -261,12 +262,16 @@ export function usableHyperliquidFullName(fullName: string, ticker: string): str
  * `knownName` wins when provided (StockFit issuer name or validated HL fullName).
  */
 export function assetDisplayName(symbol: string, knownName?: string | null): string {
+  const ticker = assetTicker(symbol);
+  const mapped = NAMES[ticker];
   const cleaned = knownName?.trim() ? cleanIssuerName(knownName) ?? knownName.trim() : null;
-  if (cleaned && cleaned.length >= 2) return cleaned;
+  if (cleaned && cleaned.length >= 2) {
+    if (mapped && cleaned.toLowerCase() === mapped.toLowerCase()) return mapped;
+    return cleaned;
+  }
   const shown = displaySymbol(symbol);
   const futures = /\s+futures$/i.test(shown);
-  const ticker = assetTicker(symbol);
-  const base = NAMES[ticker] ?? (futures ? shown.replace(/\s+futures$/i, '') : shown);
+  const base = mapped ?? (futures ? shown.replace(/\s+futures$/i, '') : shown);
   return futures ? `${base} futures` : base;
 }
 
@@ -297,17 +302,14 @@ export function isOpaqueAssetLabel(label: string, ticker?: string): boolean {
 }
 
 /**
- * Decision assets that still need a separate “What is …?” turn.
- * Household names in NAMES (Nvidia, Bitcoin, …) skip it when we speak the name.
- * Short tickers like KTOS/XE always get it — even if StockFit also supplied a long issuer string —
- * because drafts still emit the ticker and readers need the follow-up.
+ * Decision assets that still need a “What is …?” beat.
+ * Use the resolved API/map name: Hyperliquid, Bitcoin, and Nvidia skip it.
+ * Ask only when the spoken label is still the ticker itself.
  */
 export function decisionNeedsAcronymClarify(label: string, ticker: string): boolean {
   const code = assetTicker(ticker);
   if (!code) return true;
-  if (isOpaqueAssetLabel(label, code)) return true;
-  if (NAMES[code]) return false;
-  return /^[A-Z][A-Z0-9]{1,4}$/.test(code);
+  return isOpaqueAssetLabel(label, code);
 }
 
 const KEEP_TICKERS = new Set(['AI', 'ETF', 'ETFS', 'IPO', 'USD', 'UTC']);
@@ -319,6 +321,7 @@ const KEEP_TICKERS = new Set(['AI', 'ETF', 'ETFS', 'IPO', 'USD', 'UTC']);
 export function preferAssetNamesInProse(text: string, extras?: Readonly<Record<string, string>>): string {
   return text.replace(/\b[A-Z][A-Z0-9]{1,19}\b/g, (token) => {
     if (KEEP_TICKERS.has(token) || KEEP_TICKERS.has(token.toUpperCase())) return token;
+    if (decisionNeedsAcronymClarify(NAMES[token] ?? token, token)) return token;
     const extra = extras?.[token] ?? extras?.[token.toUpperCase()];
     if (extra && extra.trim() && extra.toUpperCase() !== token) return extra.trim();
     return NAMES[token] ?? token;

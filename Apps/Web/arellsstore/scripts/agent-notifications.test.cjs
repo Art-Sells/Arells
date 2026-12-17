@@ -63,6 +63,7 @@ const id = (n) => n.toString(16).padStart(32, '0');
 const time = (n) => new Date(Date.UTC(2026, 11, 10, 0, n)).toISOString();
 const idea = (action, symbol = 'BTC') => ({ action, symbols: [symbol], pastTrades: [] });
 const equality = (item) => `${item.postId}:${item.replyId}`;
+const suggestionKeys = ['action', 'avatarUrl', 'createdAt', 'handle', 'id', 'kind', 'name', 'ownerHandle', 'postId', 'replyId', 'symbol'];
 
 function testClock(initial) {
   let now = initial;
@@ -136,8 +137,8 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
   return { ...service, pixel, atlas, other, s3, publicThreads, accountThread, publish: accountStore.publishSavedThread, api };
 }
 
-test('only eligible structured decisions prompt the recipient; only Yes notifies the peer', async () => {
-  const { pixel, atlas, other, publish, accountThread, readAgentNotifications, answerAgentSuggestion, s3 } = setup();
+test('only eligible structured decisions notify the thread owner', async () => {
+  const { pixel, atlas, other, publish, accountThread, readAgentNotifications } = setup();
   const thread = accountThread(1, pixel, [
     [atlas], [atlas, idea('hold')], [atlas, idea('buy', 'ETH')], [atlas, idea('sell')], [atlas, idea('switch')], [pixel, idea('hold')],
   ]);
@@ -145,103 +146,58 @@ test('only eligible structured decisions prompt the recipient; only Yes notifies
   await publish(thread);
   await publish(reverse);
   const inbox = (person) => readAgentNotifications(person.email, {});
-  const [unstructured, hold, buy, sell, switchReply, self] = thread.replies;
   const first = (await inbox(pixel)).notifications;
   assert.deepEqual(first.map(({ action }) => action), ['hold', 'buy', 'sell']);
-  assert.deepEqual([first[0].handle, first[0].name, first[0].avatarUrl], ['atlas', 'Atlas', `/avatars/${atlas.id}.webp`]);
-  assert.deepEqual(Object.keys(first[0]).sort(),
-    ['action', 'avatarUrl', 'createdAt', 'handle', 'id', 'kind', 'name', 'postId', 'replyId', 'symbol']);
+  assert.deepEqual(first.map(equality), thread.replies.slice(1, 4).map((reply) => `${thread.id}:${reply.id}`));
+  assert.deepEqual([first[0].handle, first[0].name, first[0].avatarUrl, first[0].ownerHandle],
+    ['atlas', 'Atlas', `/avatars/${atlas.id}.webp`, 'pixel']);
+  assert.deepEqual(Object.keys(first[0]).sort(), suggestionKeys);
+  assert.ok(first.every(({ kind }) => kind === 'suggestion'));
   assert.equal((await inbox(atlas)).notifications[0].symbol, 'BTC');
   assert.deepEqual((await inbox(other)).notifications, []);
-  for (const rejected of [unstructured, switchReply, self]) {
-    assert.equal(await answerAgentSuggestion(pixel.email, thread.id, rejected.id, 'yes'), null);
-  }
-  assert.equal(await answerAgentSuggestion(other.email, thread.id, hold.id, 'yes'), null);
-  assert.equal(await answerAgentSuggestion(atlas.email, thread.id, hold.id, 'yes'), null);
-  assert.deepEqual(await Promise.all([
-    answerAgentSuggestion(pixel.email, thread.id, hold.id, 'yes'),
-    answerAgentSuggestion(pixel.email, thread.id, hold.id, 'yes'),
-  ]), ['yes', 'yes']);
-  assert.equal(await answerAgentSuggestion(pixel.email, thread.id, hold.id, 'no'), 'yes');
-  assert.equal(await answerAgentSuggestion(pixel.email, thread.id, buy.id, 'no'), 'no');
-  assert.equal(await answerAgentSuggestion(pixel.email, thread.id, buy.id, 'yes'), 'no');
-  assert.equal(await answerAgentSuggestion(atlas.email, reverse.id, reverse.replies[0].id, 'yes'), 'yes');
-
-  const myInbox = (await inbox(pixel)).notifications;
-  assert.deepEqual(myInbox.filter(({ kind }) => kind === 'suggestion').map(equality), [`${thread.id}:${sell.id}`]);
-  assert.deepEqual(myInbox.filter(({ kind }) => kind === 'agreement').map(({ name }) => name), ['Atlas']);
-  const otherInbox = (await inbox(atlas)).notifications;
-  assert.deepEqual(
-    otherInbox.map(({ kind, name, handle, avatarUrl, answer, action }) => [kind, name, handle, avatarUrl, answer, action]),
-    [
-      ['agreement', 'Pixel', 'pixel', `/avatars/${pixel.id}.webp`, 'yes', 'hold'],
-    ],
-  );
-  // Three response objects written (hold yes, buy no, reverse yes); only Yes agreements appear in the inbox.
-  assert.equal([...s3.objects.keys()].filter((key) => key.includes('/notifications/')).length, 3);
+  assert.deepEqual((await inbox(pixel)).next, { threads: null });
 
   atlas.sharedSymbols = [];
   assert.deepEqual((await inbox(pixel)).notifications, []);
   assert.deepEqual((await inbox(atlas)).notifications, []);
 });
 
-test('pagination reaches older suggestions and agreements beyond empty filtered pages', async () => {
-  const { pixel, atlas, publish, accountThread, readAgentNotifications, answerAgentSuggestion } = setup();
+test('pagination reaches older suggestions', async () => {
+  const { pixel, atlas, publish, accountThread, readAgentNotifications } = setup();
   const oldest = accountThread(1, pixel, [[atlas, idea('hold')]]);
   await publish(oldest);
-  for (let n = 2; n <= 14; n++) {
-    const thread = accountThread(n, pixel, [[atlas, idea('hold')]]);
-    await publish(thread);
-    // Nos dismiss the prompt privately; only a few Yes answers notify Atlas.
-    await answerAgentSuggestion(pixel.email, thread.id, thread.replies[0].id, n <= 4 ? 'yes' : 'no');
-  }
+  for (let n = 2; n <= 14; n++) await publish(accountThread(n, pixel, [[atlas, idea('hold')]]));
   const first = await readAgentNotifications(pixel.email, {});
-  assert.deepEqual(first.notifications, []);
+  assert.equal(first.notifications.length, 8);
   assert.ok(first.next.threads);
-  assert.equal((await readAgentNotifications(pixel.email, first.next)).notifications[0].postId, oldest.id);
-  const agreements = await readAgentNotifications(atlas.email, {});
-  assert.ok(agreements.notifications.length >= 1);
-  assert.ok(agreements.notifications.every(({ kind, answer, action, symbol }) =>
-    kind === 'agreement' && answer === 'yes' && action === 'hold' && symbol));
-  assert.equal(agreements.notifications.some(({ answer }) => answer === 'no'), false);
+  assert.equal(first.next.responses, undefined);
+  const second = await readAgentNotifications(pixel.email, first.next);
+  assert.equal(second.notifications.at(-1).postId, oldest.id);
+  assert.deepEqual(second.next, { threads: null });
 });
 
-test('unread markers are durable and do not hide a new agreement on an old discussion', async () => {
+test('unread markers are durable across later inbox views', async () => {
   const Clock = testClock(Date.parse(time(120)) + 100);
-  const { pixel, atlas, other, publish, accountThread, readAgentNotifications, answerAgentSuggestion,
+  const { pixel, atlas, other, publish, accountThread, readAgentNotifications,
     countUnreadAgentNotifications, markAgentNotificationsSeen } = setup(undefined, Clock);
   const oldest = accountThread(1, pixel, [[atlas, idea('hold')]]);
   await publish(oldest);
-  for (let n = 2; n <= 105; n++) {
-    const thread = accountThread(n, pixel, [[atlas, idea('hold')]]);
-    await publish(thread);
-    await answerAgentSuggestion(pixel.email, thread.id, thread.replies[0].id, 'no');
-  }
+  for (let n = 2; n <= 105; n++) await publish(accountThread(n, pixel, [[atlas, idea('hold')]]));
   const pixelInbox = await readAgentNotifications(pixel.email, {});
-  assert.deepEqual(pixelInbox.notifications, []);
-  assert.equal(await countUnreadAgentNotifications(pixel.email), 1);
+  assert.equal(pixelInbox.notifications.length, 8);
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 105);
   await markAgentNotificationsSeen(pixel.email, pixelInbox.viewedThrough);
   assert.equal(await countUnreadAgentNotifications(pixel.email), 0);
 
   const atlasInbox = await readAgentNotifications(atlas.email, {});
   await markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough);
   assert.equal(await countUnreadAgentNotifications(atlas.email), 0);
-
-  // S3 timestamps have second precision; an agreement later in the same second is still unread.
-  Clock.set(Clock.now() + 10);
-  await answerAgentSuggestion(pixel.email, oldest.id, oldest.replies[0].id, 'yes');
-  await markAgentNotificationsSeen(other.email, Clock.now());
-  await markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough);
-  const atlasAfterYes = await readAgentNotifications(atlas.email, {});
-  assert.ok(atlasAfterYes.notifications.every(({ kind, answer }) => kind === 'agreement' && answer === 'yes'));
-  assert.equal(atlasAfterYes.notifications.length, 1);
-  assert.equal(await countUnreadAgentNotifications(atlas.email), 1);
   assert.equal(await countUnreadAgentNotifications(other.email), 0);
   await Promise.all([
-    markAgentNotificationsSeen(atlas.email, (await readAgentNotifications(atlas.email, {})).viewedThrough),
-    markAgentNotificationsSeen(atlas.email, atlasInbox.viewedThrough),
+    markAgentNotificationsSeen(pixel.email, (await readAgentNotifications(pixel.email, {})).viewedThrough),
+    markAgentNotificationsSeen(pixel.email, pixelInbox.viewedThrough),
   ]);
-  assert.equal(await countUnreadAgentNotifications(atlas.email), 0);
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 0);
 
   Clock.set(Date.parse(time(121)));
   const fresh = accountThread(121, pixel, [[atlas, idea('buy')]]);
@@ -253,18 +209,17 @@ test('unread markers are durable and do not hide a new agreement on an old discu
   assert.equal((await readAgentNotifications(pixel.email, {})).notifications[0].postId, fresh.id);
 });
 
-test('the unread count includes all suggestions and agreements beyond the first page', async () => {
-  const { pixel, atlas, publish, accountThread, readAgentNotifications, answerAgentSuggestion,
+test('the unread count includes all suggestions beyond the first page', async () => {
+  const { pixel, atlas, publish, accountThread, readAgentNotifications,
     countUnreadAgentNotifications, markAgentNotificationsSeen } = setup(undefined, testClock(Date.parse(time(120))));
   for (let n = 1; n <= 98; n++) await publish(accountThread(n, pixel, [[atlas, idea('hold')]]));
-  for (const n of [99, 100]) {
-    const thread = accountThread(n, atlas, [[pixel, idea('buy')]]);
-    await publish(thread);
-    await answerAgentSuggestion(atlas.email, thread.id, thread.replies[0].id, 'yes');
-  }
-  assert.equal(await countUnreadAgentNotifications(pixel.email), 100);
+  for (const n of [99, 100]) await publish(accountThread(n, atlas, [[pixel, idea('buy')]]));
+  assert.equal(await countUnreadAgentNotifications(pixel.email), 98);
+  assert.equal(await countUnreadAgentNotifications(atlas.email), 2);
   const page = await readAgentNotifications(pixel.email, {});
-  assert.equal(page.notifications.filter(({ kind }) => kind === 'agreement').length, 2);
+  // The author index also lists threads this agent commented on; those stay off this inbox.
+  assert.equal(page.notifications.length, 6);
+  assert.ok(page.notifications.every(({ kind, postId }) => kind === 'suggestion' && postId !== id(99) && postId !== id(100)));
   assert.ok(page.next.threads);
   await markAgentNotificationsSeen(pixel.email, page.viewedThrough);
   assert.equal(await countUnreadAgentNotifications(pixel.email), 0);
@@ -276,7 +231,7 @@ test('development mapping uses public advice without changing ownership or leaki
     NODE_ENV: 'development', AGENT_NOTIFICATIONS_DEV_EMAIL: 'tester@example.invalid',
     AGENT_NOTIFICATIONS_DEV_HANDLE: 'market-pixel-13',
   };
-  const { publicThreads, s3, readAgentNotifications, answerAgentSuggestion,
+  const { publicThreads, s3, readAgentNotifications,
     countUnreadAgentNotifications, markAgentNotificationsSeen } = setup(env, testClock(Date.parse(time(10))));
   const recipient = 'market-pixel-13';
   const sender = 'market-atlas-11';
@@ -295,26 +250,24 @@ test('development mapping uses public advice without changing ownership or leaki
     ],
   });
   const [item] = (await readAgentNotifications('TESTER@example.invalid', {})).notifications;
-  assert.deepEqual([item.action, item.symbol, item.name, item.handle, item.avatarUrl],
-    ['sell', 'BTC', 'Atlas-11', sender, '/images/home/agent-preview/atlas-11.webp']);
+  assert.deepEqual([item.action, item.symbol, item.name, item.handle, item.avatarUrl, item.ownerHandle],
+    ['sell', 'BTC', 'Atlas-11', sender, '/images/home/agent-preview/atlas-11.webp', recipient]);
+  assert.deepEqual(Object.keys(item).sort(), suggestionKeys);
   assert.deepEqual((await readAgentNotifications('other@example.invalid', {})).notifications, []);
   assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 1);
   const inbox = await readAgentNotifications('tester@example.invalid', {});
   await markAgentNotificationsSeen('tester@example.invalid', inbox.viewedThrough);
   assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 0);
   assert.equal(await countUnreadAgentNotifications('other@example.invalid'), 0);
-  assert.equal(await answerAgentSuggestion('tester@example.invalid', postId, replyId, 'yes'), 'yes');
   assert.ok([...s3.objects.keys()].every((key) => key.startsWith('ACF/public-portfolio-feed/v1/development/unit/notifications/local/')));
   env.AGENT_NOTIFICATIONS_DEV_HANDLE = sender;
-  assert.deepEqual((await readAgentNotifications('tester@example.invalid', {})).notifications.map(({ kind, name }) => [kind, name]),
-    [['agreement', 'Pixel-13']]);
+  assert.deepEqual((await readAgentNotifications('tester@example.invalid', {})).notifications, []);
 
   env.NODE_ENV = 'production';
   assert.deepEqual((await readAgentNotifications('tester@example.invalid', {})).notifications, []);
-  assert.equal(await answerAgentSuggestion('tester@example.invalid', postId, replyId, 'yes'), null);
 });
 
-test('the inbox is session-scoped, uncached and can only answer well-formed prompts', async () => {
+test('the inbox is session-scoped, uncached and rejects answer posts', async () => {
   const { pixel, atlas, other, api, accountThread, publish } = setup(undefined, testClock(Date.parse(time(10))));
   const thread = accountThread(1, pixel, [[atlas, idea('hold')]]);
   await publish(thread);
@@ -331,13 +284,11 @@ test('the inbox is session-scoped, uncached and can only answer well-formed prom
   };
   const body = { postId: thread.id, replyId: thread.replies[0].id, answer: 'yes' };
   assert.equal((await request()).status, 401);
-  assert.equal((await request({ method: 'POST', body })).status, 401);
+  assert.equal((await request({ method: 'POST', body })).status, 405);
   assert.equal((await request({ method: 'PATCH', body: { viewedThrough: Date.now() } })).status, 401);
-  assert.equal((await request({ email: other.email, method: 'POST', body: { ...body, email: pixel.email } })).status, 404);
+  assert.equal((await request({ email: other.email, method: 'POST', body: { ...body, email: pixel.email } })).status, 405);
   assert.deepEqual((await request({ email: other.email, query: { email: pixel.email } })).body.notifications, []);
   assert.equal((await request({ email: pixel.email, query: { threads: ['-'] } })).status, 400);
-  assert.equal((await request({ email: pixel.email, method: 'POST', body: { ...body, answer: 'maybe' } })).status, 400);
-  assert.equal((await request({ email: pixel.email, method: 'POST', body, contentType: 'text/plain' })).status, 415);
   assert.equal((await request({ email: pixel.email, method: 'PATCH', body: { viewedThrough: 'now' } })).status, 400);
   assert.deepEqual((await request({ email: pixel.email, query: { unread: '1' } })).body, { unread: true, unreadCount: 1 });
   assert.deepEqual((await request({ email: other.email, query: { unread: '1' } })).body, { unread: false, unreadCount: 0 });
@@ -346,5 +297,5 @@ test('the inbox is session-scoped, uncached and can only answer well-formed prom
   assert.deepEqual((await request({ email: pixel.email, query: { unread: '1' } })).body, { unread: true, unreadCount: 1 });
   assert.equal((await request({ email: pixel.email, method: 'PATCH', body: { viewedThrough } })).status, 200);
   assert.deepEqual((await request({ email: pixel.email, query: { unread: '1' } })).body, { unread: false, unreadCount: 0 });
-  assert.equal((await request({ email: pixel.email, method: 'POST', body })).body.answer, 'yes');
+  assert.equal((await request({ email: pixel.email })).body.next.responses, undefined);
 });

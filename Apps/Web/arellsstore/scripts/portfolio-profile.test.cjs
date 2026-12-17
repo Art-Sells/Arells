@@ -50,7 +50,7 @@ const profile = { name: 'Public Account', handle: 'public-account', avatarUrl: n
 const performance = { changePercent: -1.25, periodStart: '2026-12-05', periodEnd: '2026-12-06' };
 const classNames = new Proxy({}, { get: (_, key) => key === '__esModule' ? undefined : key });
 
-function component({ hash = '' } = {}) {
+function component({ hash = '', reload = false } = {}) {
   const state = [];
   const effects = [];
   const listeners = new Map();
@@ -64,6 +64,7 @@ function component({ hash = '' } = {}) {
   const about = load('components/AboutButton.tsx', { 'next/link': Link });
   const window = {
     location: { hash, pathname: '/market-pixel-13', search: '' },
+    performance: { getEntriesByType: () => [{ type: reload ? 'reload' : 'navigate' }] },
     scrollY: 0,
     scrolledTo: [],
     scrollTo: (x, y) => window.scrolledTo.push([x, y]),
@@ -336,19 +337,25 @@ test('owned and public portfolios show Home’s About button in the footer below
   }
 });
 
-test('investments reveal four noninteractive badges at a time without rewriting derivative symbols', () => {
+test('investments reveal six noninteractive badges at a time without rewriting derivative symbols', () => {
   const { render } = component();
-  const badges = ['ONE', 'TWO', 'ETH-PERP', 'FOUR', 'FIVE', 'BTC/USDC:USDC', 'SEVEN', 'EIGHT', 'NINE'].map((symbol) => holding(symbol));
-  const labels = ['ONE', 'TWO', 'Ethereum', 'FOUR', 'FIVE', 'Bitcoin', 'SEVEN', 'EIGHT', 'NINE'];
+  const badges = [
+    'ONE', 'TWO', 'ETH-PERP', 'FOUR', 'FIVE', 'BTC/USDC:USDC', 'SEVEN', 'EIGHT', 'NINE', 'TEN',
+    'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN',
+  ].map((symbol) => holding(symbol));
+  const labels = [
+    'ONE', 'TWO', 'Ethereum', 'FOUR', 'FIVE', 'Bitcoin', 'SEVEN', 'EIGHT', 'NINE', 'TEN',
+    'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN',
+  ];
   const props = { feed: { publicHandle: profile.handle }, badges };
   let view = render(props);
-  for (const count of [4, 8, 9]) {
+  for (const count of [6, 12, 18, 19]) {
     const list = labeled(view, 'Shared investment symbols');
     const items = list.props.children;
     assert.equal(items.length, count);
     assert.deepEqual(Array.from(items, text), labels.slice(0, count));
     assert.ok(items.every((item) => item.type === 'li' && !item.props.onClick && !item.props.href));
-    if (count < 9) {
+    if (count < 19) {
       button(view, 'show more').props.onClick();
       view = render(props);
     }
@@ -393,15 +400,21 @@ test('other agents open on Helped, my own profile opens on Help, and either tab 
   }
 });
 
-test('reloading a post hash lands on the plain profile; in-page post links still open Help', () => {
+test('reloading a post hash lands on the plain profile; arriving with a post hash opens Help', () => {
   const feed = { publicHandle: profile.handle };
   const linked = component({ hash: `#post-${'a'.repeat(32)}` });
-  assert.equal(button(linked.render({ feed }), 'Helped').props['aria-pressed'], true);
+  assert.equal(button(linked.render({ feed }), 'Help').props['aria-pressed'], true);
   linked.runEffects();
-  assert.equal(linked.window.location.hash, '');
-  assert.deepEqual(linked.window.scrolledTo, [[0, 0]], 'a reload starts at the top');
+  assert.equal(linked.window.location.hash, `#post-${'a'.repeat(32)}`);
+  assert.deepEqual(linked.window.scrolledTo, [[0, 0]], 'an inbound comment link still starts the profile at the top');
   assert.equal(linked.window.history.scrollRestoration, 'manual');
-  assert.equal(button(linked.render({ feed }), 'Helped').props['aria-pressed'], true);
+  assert.equal(button(linked.render({ feed }), 'Help').props['aria-pressed'], true);
+
+  const reloaded = component({ hash: `#post-${'a'.repeat(32)}`, reload: true });
+  reloaded.render({ feed });
+  reloaded.runEffects();
+  assert.equal(reloaded.window.location.hash, '');
+  assert.equal(button(reloaded.render({ feed }), 'Helped').props['aria-pressed'], true);
 
   const browsing = component();
   browsing.render({ feed });

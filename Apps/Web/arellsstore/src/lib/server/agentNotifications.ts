@@ -1,17 +1,17 @@
 import type { FeedAuthor } from '../agentFeed';
-import type { AgentNotification, AgentNotificationPage, SuggestionAction, SuggestionAnswer } from '../agentNotifications';
+import type { AgentNotification, AgentNotificationPage, SuggestionAction } from '../agentNotifications';
 import type { PublicPortfolioAgent } from '../publicPortfolio';
 import { getAgentProfileByEmail, getAgentProfileById, type AgentProfile } from './agentProfiles';
 import { consentedSymbols, isSharedTradeIdea } from './agentFeedEvidence';
-import { readReferencedThread, readSavedThread, readSavedThreadRefs, threadTimeFromCursor, type SavedThread } from './agentFeedStore';
+import { readReferencedThread, readSavedThreadRefs, threadTimeFromCursor, type SavedThread } from './agentFeedStore';
 import {
-  listSuggestionAgreements, markInboxSeenThrough, readInboxSeenThrough, readSuggestionResponse, saveSuggestionResponse, type NotificationScope,
+  markInboxSeenThrough, readInboxSeenThrough, type NotificationScope,
 } from './agentNotificationStore';
 import { getLocalAgentPreview } from './localAgentPreview';
 import { isAdviceThread } from './publicPortfolioFeed';
 import { copyPublicReplyTrade } from './publicPortfolioFeedEvidence';
 import {
-  readPublicReferencedThread, readPublicSavedThread, readPublicThreadRefs, type SavedPublicThread,
+  readPublicReferencedThread, readPublicThreadRefs, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
 import { getPublicPortfolioAgentByHandle } from './publicPortfolios';
 import { decisionActionFromTrade } from '../tradeDecision';
@@ -91,17 +91,6 @@ function localSuggestions(thread: SavedPublicThread): Suggestion[] {
   }];
 }
 
-async function readSuggestions(
-  source: NotificationScope['source'], postId: string, deadline: number, profile: ReturnType<typeof profileReader>,
-): Promise<Suggestion[]> {
-  if (source === 'local') {
-    const thread = await readPublicSavedThread(postId, deadline);
-    return thread ? localSuggestions(thread) : [];
-  }
-  const thread = await readSavedThread(postId);
-  return thread ? accountSuggestions(thread, profile) : [];
-}
-
 async function incoming(
   scope: NotificationScope, cursor: string | undefined, deadline: number, profile: ReturnType<typeof profileReader>,
   unreadAfter?: number,
@@ -127,55 +116,32 @@ async function incoming(
       return thread?.authorId === scope.id ? accountSuggestions(thread, profile) : [];
     }));
   }
-  const notifications = await Promise.all(suggestions.flat().map(async (item): Promise<AgentNotification | null> => {
-    const { suggester, postId, replyId, createdAt, action, symbol } = item;
-    if (await readSuggestionResponse({ ...scope, id: suggester.id }, item)) return null;
-    return { kind: 'suggestion', id: `${postId}:${replyId}`, ...author(suggester), createdAt, postId, replyId, action, symbol };
-  }));
-  return { notifications: notifications.filter((item) => item !== null), next };
+  const notifications = suggestions.flat().map((item): AgentNotification => {
+    const { suggester, recipient, postId, replyId, createdAt, action, symbol } = item;
+    return {
+      kind: 'suggestion', id: `${postId}:${replyId}`, ...author(suggester), createdAt,
+      postId, replyId, ownerHandle: recipient.handle, action, symbol,
+    };
+  });
+  return { notifications, next };
 }
 
-async function outgoing(
-  scope: NotificationScope, cursor: string | undefined, deadline: number, profile: ReturnType<typeof profileReader>,
-  unreadAfter?: number,
-) {
-  const { entries, next } = await listSuggestionAgreements(scope, cursor, unreadAfter);
-  const notifications = await Promise.all(entries.map(async (entry): Promise<AgentNotification | null> => {
-    const suggestions = await readSuggestions(scope.source, entry.postId, deadline, profile);
-    const item = suggestions.find(({ replyId, recipient, suggester }) =>
-      replyId === entry.replyId && recipient.id === entry.recipientId && suggester.id === scope.id);
-    return item ? {
-      kind: 'agreement',
-      id: `${entry.postId}:${entry.replyId}`,
-      ...author(item.recipient),
-      createdAt: entry.respondedAt,
-      action: item.action,
-      symbol: item.symbol,
-      answer: entry.answer,
-    } : null;
-  }));
-  return { notifications: notifications.filter((item) => item !== null), next };
-}
-
-type Cursors = { threads?: string | null; responses?: string | null };
+type Cursors = { threads?: string | null };
 async function readInboxPage(scope: NotificationScope, cursors: Cursors, deadline: number, profile: ReturnType<typeof profileReader>, unreadAfter?: number) {
-  const empty = { notifications: [], next: null };
-  const [threads, responses] = await Promise.all([
-    cursors.threads === null ? empty : incoming(scope, cursors.threads, deadline, profile, unreadAfter),
-    cursors.responses === null ? empty : outgoing(scope, cursors.responses, deadline, profile, unreadAfter),
-  ]);
+  if (cursors.threads === null) return { notifications: [], next: { threads: null } };
+  const threads = await incoming(scope, cursors.threads, deadline, profile, unreadAfter);
   return {
-    notifications: [...threads.notifications, ...responses.notifications].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    next: { threads: threads.next, responses: responses.next },
+    notifications: [...threads.notifications].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    next: { threads: threads.next },
   };
 }
 
-/** Derive both inboxes from canonical discussions and private, write-once responses. */
+/** Derive help notifications from verified decisions in the signed-in owner's threads. */
 export async function readAgentNotifications(email: string, cursors: Cursors): Promise<AgentNotificationPage> {
   // Capture before reading so activity that arrives during this request remains unread.
   const viewedThrough = Date.now();
   const scope = await scopeFor(email);
-  if (!scope) return { notifications: [], next: { threads: null, responses: null }, viewedThrough, seenThrough: 0 };
+  if (!scope) return { notifications: [], next: { threads: null }, viewedThrough, seenThrough: 0 };
   const seenThrough = await readInboxSeenThrough(scope);
   return { ...await readInboxPage(scope, cursors, viewedThrough + READ_MS, profileReader()), viewedThrough, seenThrough };
 }
@@ -193,20 +159,11 @@ export async function countUnreadAgentNotifications(email: string): Promise<numb
     const page = await readInboxPage(scope, cursors, deadline, profile, seenThrough);
     for (const { id } of page.notifications) unreadIds.add(id);
     cursors = page.next;
-  } while (cursors.threads || cursors.responses);
+  } while (cursors.threads);
   return unreadIds.size;
 }
 
 export async function markAgentNotificationsSeen(email: string, viewedThrough: number) {
   const scope = await scopeFor(email);
   if (scope) await markInboxSeenThrough(scope, Math.min(viewedThrough, Date.now()));
-}
-
-export async function answerAgentSuggestion(email: string, postId: string, replyId: string, answer: SuggestionAnswer) {
-  const scope = await scopeFor(email);
-  if (!scope) return null;
-  const suggestions = await readSuggestions(scope.source, postId, Date.now() + READ_MS, profileReader());
-  const item = suggestions.find((suggestion) => suggestion.replyId === replyId && suggestion.recipient.id === scope.id);
-  if (!item) return null;
-  return saveSuggestionResponse({ ...scope, id: item.suggester.id }, item, scope.id, answer);
 }

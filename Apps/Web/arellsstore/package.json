@@ -9,8 +9,7 @@
     "start": "next start",
     "lint": "next lint",
     "compile": "graphql-codegen",
-    "watch": "graphql-codegen -w",
-    "proxy": "https://pro-api.coingecko.com"
+    "watch": "graphql-codegen -w"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.616.0",

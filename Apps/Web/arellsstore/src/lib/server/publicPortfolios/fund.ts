@@ -12,7 +12,6 @@ export const MAX_FUND_PRICE_AGE = 6 * DAY;
 const RANGE_DAYS = { '1wk': 7, '1mnth': 30, '3mnth': 90, '1yr': 365 } as const;
 // Weekends and holidays leave no close on many boundaries; the nearest earlier close is used.
 const RANGE_TOLERANCE = 5 * DAY;
-const MAX_BADGES = 6;
 const MIN_TRADE_WEIGHT = 0.25;
 const MIN_NEW_POSITION_WEIGHT = 0.5;
 const TRADE_CHANGE = 0.05;
@@ -237,8 +236,9 @@ export function readStockFitHoldings(raw: unknown): FundHoldings {
   };
 }
 
+/** Every positive-weight holding, largest portfolio weight first. */
 export function fundBadges(holdings: FundHolding[]): PublicPortfolioSnapshot['holdings'] {
-  return holdings.slice(0, MAX_BADGES).map(({ ticker, name }) => ({
+  return holdings.map(({ ticker, name }) => ({
     symbol: ticker,
     tone: 'stock',
     name: assetDisplayName(ticker, name),

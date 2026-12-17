@@ -203,13 +203,24 @@ test('ARK files give holdings and actual trades; other funds infer trades only b
     { symbol: 'ANT', tone: 'stock', name: 'ANT' },
     { symbol: 'TSLA', tone: 'stock', name: 'Tesla' },
   ]);
+  const ranked = fund.readArkHoldings({ date_to: '2026-12-08', holdings: [
+    { date: '2026-12-08', ticker: 'AAA', shares: 1, weight: 1 },
+    { date: '2026-12-08', ticker: 'BBB', shares: 1, weight: 9 },
+    { date: '2026-12-08', ticker: 'CCC', shares: 1, weight: 8 },
+    { date: '2026-12-08', ticker: 'DDD', shares: 1, weight: 7 },
+    { date: '2026-12-08', ticker: 'EEE', shares: 1, weight: 6 },
+    { date: '2026-12-08', ticker: 'FFF', shares: 1, weight: 5 },
+    { date: '2026-12-08', ticker: 'GGG', shares: 1, weight: 4 },
+  ] });
+  assert.deepEqual(fund.fundBadges(ranked.holdings).map(({ symbol }) => symbol),
+    ['BBB', 'CCC', 'DDD', 'EEE', 'FFF', 'GGG', 'AAA']);
   const trades = fund.readArkTrades({ trades: [
     { date: '2026-12-08', ticker: 'TSLA', direction: 'Sell', shares: 5 },
     { date: '2026-11-01', ticker: 'TSLA', direction: 'Buy', shares: 5 },
     { date: '2026-12-08', ticker: 'NVDA', direction: 'Hold', shares: 5 },
   ] }, 'ARKK', now);
   assert.deepEqual(trades.map(({ symbol, action, occurredAt, realizedPnlUsd }) => [symbol, action, occurredAt, realizedPnlUsd]),
-    [['TSLA', 'sold', '2026-12-08T21:00:00.000Z', null]]);
+    [['TSLA', 'sold', '2026-12-08T21:00:00.000Z', null], ['TSLA', 'bought', '2026-11-01T21:00:00.000Z', null]]);
 
   const file = (date, rows, complete = true) => ({
     reportDate: date, complete, holdings: rows.map(([ticker, shares, weight]) => ({ ticker, shares, weight })),
@@ -262,7 +273,8 @@ test('fills preserve spot and derivatives, direction flips, and no fabricated ou
     ['xyz:XYZ100 (perp)', 'closed-short', null],
   ]);
   assert.equal(new Set(fills.map(({ id }) => id)).size, fills.length);
-  assert.equal(normalize.mergeTrades(fills, [...fills, { ...fills[0], id: 'expired', occurredAt: new Date(now - 20 * DAY).toISOString() }], now).length, fills.length);
+  assert.equal(normalize.mergeTrades(fills, [...fills, { ...fills[0], id: 'kept', occurredAt: new Date(now - 20 * DAY).toISOString() }], now).length, fills.length + 1);
+  assert.equal(normalize.mergeTrades(fills, [...fills, { ...fills[0], id: 'expired', occurredAt: new Date(now - 11 * 365 * DAY).toISOString() }], now).length, fills.length);
   assert.doesNotMatch(JSON.stringify(fills), /discard/);
   assert.deepEqual(normalize.normalizeHoldings(
     { balances: [{ token: 0, total: '1200.0' }, { token: 150, total: '2.0' }] },
@@ -272,12 +284,18 @@ test('fills preserve spot and derivatives, direction flips, and no fabricated ou
     { symbol: 'HYPE (spot)', tone: 'crypto', name: 'Hyperliquid' },
   ]);
   const after = Array.from({ length: 310 }, (_, index) => ({
-    ...fills[0], id: `recent-${index}`, occurredAt: new Date(now - 9).toISOString(),
+    ...fills[3], id: `recent-${index}`, occurredAt: new Date(now - 9).toISOString(),
   }));
-  const before = { ...fills[0], id: 'before-close', occurredAt: new Date(now - HOUR).toISOString() };
+  const before = { ...fills[3], id: 'before-close', occurredAt: new Date(now - HOUR).toISOString() };
   const merged = normalize.mergeTrades([], [...after, before], now, new Date(now - 10).toISOString());
-  assert.equal(merged.length, normalize.MAX_SAVED_TRADES);
-  assert.equal(merged.at(-1), before);
+  assert.equal(merged.length, after.length + 1);
+  assert.ok(merged.some((trade) => trade.id === before.id));
+  const crowded = Array.from({ length: normalize.MAX_SAVED_TRADES + 5 }, (_, index) => ({
+    ...fills[3], id: `crowd-${index}`, occurredAt: new Date(now - 9 - index).toISOString(),
+  }));
+  const capped = normalize.mergeTrades([], crowded, now, new Date(now - 10).toISOString());
+  assert.ok(capped.length >= normalize.MAX_SAVED_TRADES);
+  assert.ok(capped.some((trade) => trade.id === crowded.at(-1).id));
 });
 
 function memoryS3() {
@@ -382,6 +400,7 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
       case 'clearinghouseState': response = { assetPositions: [] }; break;
       case 'spotClearinghouseState': response = { balances: [] }; break;
       case 'userFills': response = [{ tid: 23, coin: 'BTC', dir: 'Open Long', side: 'B', time: clock - 10_000, sz: '1' }]; break;
+      case 'userFillsByTime': response = []; break;
       case 'userNonFundingLedgerUpdates': response = []; break;
       default: assert.fail(`Unexpected public endpoint: ${type}`);
     }

@@ -38,7 +38,7 @@ function item(title, url = COIN_ARTICLE, date = TODAY, description = '') {
 }
 const rss = (...items) => `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>${items.join('')}</channel></rss>`;
 
-test('requires a direct report of the exact asset move and a named catalyst in the sampled window', async () => {
+test('requires a direct report of the exact asset move in the sampled window', async () => {
   const { getPublicFeedAssetMoves } = setup({
     [COINTELEGRAPH]: rss(
       item('Markets digest covers BTC as ETF outflows accelerate', COIN_ARTICLE, 'Thu, 10 Dec 2026 15:00:00 +0000'),
@@ -46,6 +46,7 @@ test('requires a direct report of the exact asset move and a named catalyst in t
       item('Bitcoin could rise after ETF inflows', COIN_ARTICLE, 'Thu, 10 Dec 2026 13:00:00 +0000'),
       item('Bitcoin fell yesterday after ETF outflows', COIN_ARTICLE, 'Thu, 10 Dec 2026 13:00:00 +0000'),
       item('Bitcoin gains market share after ETF inflows', COIN_ARTICLE, 'Thu, 10 Dec 2026 13:00:00 +0000'),
+      item('Bitcoin sinks below $43K as investors pull $780M from ETFs', COIN_ARTICLE, 'Thu, 10 Dec 2026 11:00:00 +0000'),
       item('Bitcoin falls after ETF outflows'),
       item('Bitcoin rises after rate decision', COIN_ARTICLE, 'Thu, 10 Dec 2026 17:01:00 +0000'),
     ),
@@ -64,8 +65,56 @@ test('requires a direct report of the exact asset move and a named catalyst in t
   assert.deepEqual(reports.map(({ symbol, result, title }) => [symbol, result, title]), [
     ['BTC', 'loss', 'Bitcoin falls after ETF outflows'],
     ['SOL', 'gain', 'Solana rises after network upgrade'],
+    ['ETH', 'gain', 'Ethereum rises as traders watch the markets'],
     ['NVDA', 'loss', 'Why Nvidia shares fell 3% after earnings'],
   ]);
+  const losses = await getPublicFeedAssetMoves(['BTC', 'SOL', 'ETH', 'NVDA'], Date.parse('2026-12-10T10:00:00Z'),
+    Date.parse('2026-12-10T17:00:00Z'), NOW, 'loss');
+  assert.deepEqual(losses.map(({ symbol, result, title }) => [symbol, result, title]), [
+    ['BTC', 'loss', 'Bitcoin falls after ETF outflows'],
+    ['NVDA', 'loss', 'Why Nvidia shares fell 3% after earnings'],
+  ]);
+});
+
+test('looks back to earlier Google News days when the requested window is empty', async () => {
+  const google = (query) =>
+    `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+  const article = 'https://news.google.com/rss/articles/CBMiHyperliquidFalls';
+  const { getPublicFeedAssetMoves, calls } = setup({
+    [google('Hyperliquid after:2026-12-10 before:2026-12-11')]: rss(),
+    [google('Hyperliquid after:2026-11-26 before:2026-12-10')]: rss(
+      `<item><title>Hyperliquid falls after liquidations - Reuters</title><link>${article}?oc=5</link><pubDate>Wed, 09 Dec 2026 12:00:00 +0000</pubDate><source url="https://www.reuters.com">Reuters</source></item>`,
+    ),
+  });
+  const reports = await getPublicFeedAssetMoves(['HYPE'], Date.parse('2026-12-10T00:00:00Z'),
+    Date.parse('2026-12-10T17:00:00Z'), NOW);
+  assert.deepEqual(reports.map(({ symbol, result, title, publisher }) => [symbol, result, title, publisher]), [
+    ['HYPE', 'loss', 'Hyperliquid falls after liquidations', 'Reuters'],
+  ]);
+  assert.ok(calls.some(({ url }) => url.includes(encodeURIComponent('Hyperliquid after:2026-12-10 before:2026-12-11'))));
+  assert.ok(calls.some(({ url }) => url.includes(encodeURIComponent('Hyperliquid after:2026-11-26 before:2026-12-10'))));
+});
+
+test('date-searches Google News for a trade-day move and keeps the publisher in the citation', async () => {
+  const after = '2026-12-10';
+  const before = '2026-12-11';
+  const google = (query) =>
+    `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+  const article = 'https://news.google.com/rss/articles/CBMiXEnergyFalls';
+  const { getPublicFeedAssetMoves, copyPublicFeedNews } = setup({
+    [google('X-Energy after:2026-12-10 before:2026-12-11')]: rss(
+      `<item><title>X-Energy falls after contract delay - Reuters</title><link>${article}?oc=5</link><pubDate>${TODAY}</pubDate><source url="https://www.reuters.com">Reuters</source></item>`,
+    ),
+  });
+  const reports = await getPublicFeedAssetMoves(['XE'], Date.parse('2026-12-10T00:00:00Z'),
+    Date.parse('2026-12-10T17:00:00Z'), NOW);
+  assert.deepEqual(reports.map(({ symbol, result, title, publisher, url }) => [symbol, result, title, publisher, url]), [
+    ['XE', 'loss', 'X-Energy falls after contract delay', 'Reuters', article],
+  ]);
+  assert.deepEqual(copyPublicFeedNews(reports[0]), {
+    symbol: 'XE', title: 'X-Energy falls after contract delay', publisher: 'Reuters',
+    url: article, publishedAt: '2026-12-10T12:00:00.000Z',
+  });
 });
 
 test('picks the newest attributed story for a requested asset across both publisher formats', async () => {

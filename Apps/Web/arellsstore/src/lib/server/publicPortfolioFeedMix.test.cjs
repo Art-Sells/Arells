@@ -141,7 +141,7 @@ test('takeover reconciles an unacknowledged canonical write once across UTC roll
   await assert.rejects(s.publish(post), /lost canonical acknowledgement/);
   s.hooks.afterPut = undefined;
 
-  s.advance(65_001);
+  s.advance(80_001);
   const next = await s.acquire();
   assert.equal(next.mix, 'gain');
   assert.equal(await s.settle(lease), 'gain');
@@ -187,7 +187,7 @@ test('takeover fences a delayed canonical write and lets the same ID retry witho
   const stale = assert.rejects(s.publish(post), s.store.PublicFeedTimeout);
   await entered;
   try {
-    s.advance(65_001);
+    s.advance(80_001);
     const next = await s.acquire();
     assert.equal(next.mix, 'loss');
     assert.equal(await s.store.readPublicSavedThread(post.id, s.deadline()), null);

@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
+import type { AgentNotification, AgentNotificationPage } from '../../lib/agentNotifications';
 import { displaySymbol } from '../../lib/publicPortfolio';
 import { decisionGerund } from '../../lib/tradeDecision';
 import AboutButton from '../AboutButton';
@@ -40,7 +40,7 @@ function minutesAgo(minutes: number) {
   return new Date(Date.now() - minutes * 60_000).toISOString();
 }
 
-function buildSampleNotifications(): AgentNotification[] {
+function buildSampleNotifications(): Array<AgentNotification & { occurredAt: string }> {
   const hex = (n: number) => n.toString(16).padStart(32, '0');
   const actions = ['buy', 'hold', 'sell'] as const;
   const symbols = ['BTC', 'ETH', 'SOL', 'AAPL', 'NVDA', 'TSLA', 'FIL (perp)', 'HYPE/USDC (spot)', 'MSFT', 'AMD'];
@@ -72,23 +72,8 @@ function buildSampleNotifications(): AgentNotification[] {
   ];
 
   // ~3 pages at NOTIFICATION_PAGE_SIZE so scroll load-more is obvious.
-  // Agreements are every 3rd row — rotate their actions separately so buy/hold/sell all appear
-  // (index % 3 alone would lock every agreement onto "sell").
   return agents.map((agent, index) => {
     const createdAt = minutesAgo([8, 20, 45, 90, 150, 240, 360, 500, 700, 900, 1200, 1500, 1800, 2200, 2800, 3400, 4000, 5000, 6500, 8000, 10000, 12000, 15000, 20000][index] ?? (index + 1) * 90);
-    const symbol = symbols[index % symbols.length];
-    if (index % 3 === 2) {
-      const agreementAction = actions[Math.floor(index / 3) % actions.length];
-      return {
-        kind: 'agreement' as const,
-        id: `sample-agreement-${index}`,
-        ...agent,
-        createdAt,
-        action: agreementAction,
-        symbol,
-        answer: 'yes' as const,
-      };
-    }
     return {
       kind: 'suggestion' as const,
       id: `sample-suggestion-${index}`,
@@ -97,13 +82,14 @@ function buildSampleNotifications(): AgentNotification[] {
       postId: hex(index * 2 + 1),
       replyId: hex(index * 2 + 2),
       action: actions[index % actions.length],
-      symbol,
+      symbol: symbols[index % symbols.length],
+      occurredAt: new Date(Date.parse(createdAt) - 2 * 24 * 60 * 60_000).toISOString(),
     };
   });
 }
 
 async function fetchNotifications(signal: AbortSignal, next?: AgentNotificationPage['next']) {
-  const suffix = next ? `?${new URLSearchParams({ threads: next.threads ?? '-', responses: next.responses ?? '-' })}` : '';
+  const suffix = next ? `?${new URLSearchParams({ threads: next.threads ?? '-' })}` : '';
   const response = await fetch(`/api/agent-notifications${suffix}`, { signal, cache: 'no-store', credentials: 'same-origin' });
   if (!response.ok) throw new Error('Can’t load notifications.');
   return response.json() as Promise<AgentNotificationPage>;
@@ -113,22 +99,32 @@ function notificationUnread(item: AgentNotification, seenThrough: number) {
   return Date.parse(item.createdAt) > seenThrough;
 }
 
-export function NotificationCards({ notifications, answers, seenThrough, disabled, onClose, onAnswer }: {
+function notificationTradeDate(iso: string) {
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return '';
+  const date = new Date(time);
+  const weekday = date.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+  return `${weekday} ${date.getUTCMonth() + 1}/${date.getUTCDate()}/${String(date.getUTCFullYear()).slice(-2)}`;
+}
+
+function sampleTradeDate(item: AgentNotification) {
+  if (!item.id.startsWith('sample-')) return '';
+  const occurredAt = 'occurredAt' in item && typeof item.occurredAt === 'string' ? item.occurredAt : '';
+  return notificationTradeDate(occurredAt);
+}
+
+export function NotificationCards({ notifications, seenThrough, onClose }: {
   notifications: AgentNotification[];
-  answers: Readonly<Record<string, SuggestionAnswer>>;
   seenThrough: number;
-  disabled: boolean;
   onClose: () => void;
-  onAnswer: (item: Extract<AgentNotification, { kind: 'suggestion' }>, answer: SuggestionAnswer) => void;
 }) {
   return (
-    <ul className={styles.notificationList} aria-label="Agent decisions and responses">
+    <ul className={styles.notificationList} aria-label="Agent decisions">
       {notifications.map((item) => {
-        const answer = answers[item.id];
-        const answeredLabel = answer === 'yes' ? 'Agreed' : answer === 'no' ? 'Disagreed' : null;
-        // Answering Yes/No marks this card read — drop the unread tint.
-        const unread = !answer && notificationUnread(item, seenThrough);
+        const preview = item.id.startsWith('sample-');
+        const unread = notificationUnread(item, seenThrough);
         const asset = <strong>{displaySymbol(item.symbol)}</strong>;
+        const tradeDate = sampleTradeDate(item);
         return (
           <li key={item.id} className={`${styles.notification}${unread ? ` ${styles.notificationUnread}` : ''}`}>
             <div className={styles.notificationMain}>
@@ -144,37 +140,24 @@ export function NotificationCards({ notifications, answers, seenThrough, disable
                     {postAge(item.createdAt)}
                   </time>
                 </div>
-                <p>
-                  {item.kind === 'suggestion'
-                    ? <>said {decisionGerund(item.action)} {asset} is how they helped their investments never die.</>
-                    : <>agreed with your decision to {item.action} {asset}.</>}
-                </p>
+                {preview || !item.ownerHandle ? (
+                  <p>
+                    {preview
+                      ? <>responded to your request for help and said {decisionGerund(item.action)} {asset}{tradeDate ? <> on {tradeDate}</> : null} helped their investments never die.</>
+                      : <>said {decisionGerund(item.action)} {asset} is how they helped their investments never die.</>}
+                  </p>
+                ) : (
+                  <p>
+                    <Link
+                      href={`/${encodeURIComponent(item.ownerHandle)}#post-${item.postId}-reply-${item.replyId}`}
+                      onClick={onClose}
+                    >
+                      said {decisionGerund(item.action)} {asset} is how they helped their investments never die.
+                    </Link>
+                  </p>
+                )}
               </div>
             </div>
-            {item.kind === 'suggestion' && (
-              answeredLabel ? (
-                <div className={styles.notificationQuestion}>
-                  <button
-                    type="button"
-                    className={`asset-range-button myinv-range-button ${styles.notificationActionButton} ${styles.notificationAgreed}`}
-                    disabled
-                    aria-label={answeredLabel}
-                  >
-                    {answeredLabel}
-                  </button>
-                </div>
-              ) : (
-                <div className={styles.notificationQuestion}>
-                  <p>Do you agree?</p>
-                  <div className={styles.notificationActions} role="group" aria-label={`Do you agree with ${item.name}’s decision to ${item.action} ${displaySymbol(item.symbol)}?`}>
-                    <button type="button" className={`asset-range-button myinv-range-button ${styles.notificationActionButton}`}
-                      disabled={disabled} onClick={() => onAnswer(item, 'yes')}>Yes</button>
-                    <button type="button" className={`asset-range-button myinv-range-button ${styles.notificationActionButton}`}
-                      disabled={disabled} onClick={() => onAnswer(item, 'no')}>No</button>
-                  </div>
-                </div>
-              )
-            )}
           </li>
         );
       })}
@@ -193,8 +176,6 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
   const [loadingMore, setLoadingMore] = useState(false);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
-  const [status, setStatus] = useState('');
-  const [answers, setAnswers] = useState<Readonly<Record<string, SuggestionAnswer>>>({});
   const [visibleCount, setVisibleCount] = useState(NOTIFICATION_PAGE_SIZE);
   const [seenThrough, setSeenThrough] = useState(0);
   const [listExpanded, setListExpanded] = useState(false);
@@ -288,41 +269,6 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
     }
   }
 
-  async function answer(item: Extract<AgentNotification, { kind: 'suggestion' }>, selected: SuggestionAnswer) {
-    const signal = request.current?.signal;
-    if (!signal || signal.aborted || inFlight.current || answers[item.id]) return;
-    // Temporary samples stay local — no API round-trip.
-    if (item.id.startsWith('sample-')) {
-      setAnswers((current) => ({ ...current, [item.id]: selected }));
-      return;
-    }
-    inFlight.current = true;
-    setBusy(true);
-    setStatus('');
-    setError('');
-    try {
-      const response = await fetch('/api/agent-notifications', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: item.postId, replyId: item.replyId, answer: selected }), signal,
-      });
-      if (!response.ok && response.status !== 404) throw new Error('Can’t save response.');
-      if (signal.aborted) return;
-      if (response.ok) {
-        setAnswers((current) => ({ ...current, [item.id]: selected }));
-        return;
-      }
-      setStatus('This decision is no longer available.');
-      setPage((current) => current && ({ ...current, notifications: current.notifications.filter(({ id }) => id !== item.id) }));
-    } catch {
-      if (!signal.aborted) setError('Couldn’t save your response. Try again.');
-    } finally {
-      if (!signal.aborted) {
-        inFlight.current = false;
-        setBusy(false);
-      }
-    }
-  }
-
   const samples = SHOW_SAMPLE_NOTIFICATIONS ? buildSampleNotifications() : [];
   const loaded = page ? [...samples, ...page.notifications] : [];
   const notifications = loaded.slice(0, visibleCount);
@@ -330,7 +276,7 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
   const showEmpty = Boolean(page) && !initialLoading && notifications.length === 0;
   const showShell = mountLoader || showListBody || showEmpty;
   const hasMoreLoaded = visibleCount < loaded.length;
-  const hasOlder = Boolean(page?.next.threads || page?.next.responses);
+  const hasOlder = Boolean(page?.next.threads);
   const canLoadMore = hasMoreLoaded || hasOlder;
   const loadMoreRef = useRef<() => void>(() => {});
   loadMoreRef.current = () => {
@@ -441,7 +387,7 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
             )}
             {showListBody && (
               <div className={`${styles.listFade}${listFadedIn ? ` ${styles.listFadeVisible}` : ''}`}>
-                <NotificationCards notifications={notifications} answers={answers} seenThrough={seenThrough} disabled={busy} onClose={dismiss} onAnswer={answer} />
+                <NotificationCards notifications={notifications} seenThrough={seenThrough} onClose={dismiss} />
                 {loadingMore && (
                   <div className={styles.notificationLoader} role="status" aria-label="Loading more notifications">
                     <span className={styles.notificationLoaderRing} aria-hidden="true" />
@@ -457,7 +403,6 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
             )}
           </div>
         )}
-        {status && <p role="status">{status}</p>}
         {error && <p role="alert">{error}</p>}
         {!page && error && <button type="button" className={styles.dismiss} onClick={() => setRetry((value) => value + 1)} disabled={busy}>Try again</button>}
         <button type="button" className={`asset-range-button myinv-range-button ${styles.dialogButton}`} onClick={dismiss}>

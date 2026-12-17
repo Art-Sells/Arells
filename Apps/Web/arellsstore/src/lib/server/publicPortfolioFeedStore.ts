@@ -9,7 +9,8 @@ import { s3BucketNameOrThrow } from './s3Bucket';
 const PREFIX = publicPortfolioStoragePrefix('public-portfolio-feed');
 const CONTROL = `${PREFIX}control.json`;
 const TIME_CEILING = 9_999_999_999_999;
-const LEASE_MS = 65_000;
+const LEASE_MS = 80_000;
+const DRAFT_WINDOW = 5;
 const MAX_S3_MS = 4_000;
 const MAX_SCAN = 36;
 const MAX_OBJECT_BYTES = 16_384;
@@ -74,6 +75,27 @@ type ThreadRef = { cursor: string; id: string };
 export const publicFeedDigest = (value: string) => createHash('sha256').update(value).digest('hex');
 const dayAt = (time: number) => new Date(time).toISOString().slice(0, 10);
 const threadKey = (id: string) => `${PREFIX}threads/${id}.json`;
+const recentDraftsKey = `${PREFIX}drafts/recent.json`;
+const pendingDraftKey = (id: string) => `${PREFIX}drafts/pending/${id}.json`;
+const activityKey = `${PREFIX}drafts/activity.json`;
+const ACTIVITY_TICKS = 24;
+const ACTIVITY_REJECTIONS = 36;
+const ACTIVITY_TEXT = 180;
+export type PublicFeedReviewDraft = {
+  id: string;
+  opener: string;
+  returns: string;
+  ask: string;
+  suggest: string;
+};
+export type PendingPublicFeedDraft = {
+  id: string;
+  opener?: string;
+  firstComment?: string;
+  question?: string;
+  suggestion?: string;
+  angle?: string;
+};
 const latestIndex = `${PREFIX}latest/`;
 const profileIndex = (handle: string, activity?: PublicFeedActivity) =>
   `${PREFIX}profile/${publicFeedDigest(handle)}/${activity ?? 'all'}/`;
@@ -259,7 +281,7 @@ function owns(state: Control, lease: Lease, now: number): boolean {
   return state.lease?.token === lease.token && state.lease.expiresAt > now && state.slot === lease.slot;
 }
 
-export const DRAFT_ATTEMPTS_PER_BURST = 2;
+export const DRAFT_ATTEMPTS_PER_BURST = 8;
 export const DRAFT_RETRY_COOLDOWN_MS = 60_000;
 
 export function reservePublicFeedCall(lease: Lease, dailyCap: number, deadline: number, postId?: string): Promise<boolean> {
@@ -408,4 +430,159 @@ export async function readPublicThreadRefs(
 export async function readPublicReferencedThread(ref: ThreadRef, deadline: number): Promise<SavedPublicThread | null> {
   const thread = await readPublicSavedThread(ref.id, deadline);
   return thread && (sortKey(thread) === ref.cursor || legacySortKey(thread) === ref.cursor) ? thread : null;
+}
+
+async function putDraftJson(key: string, value: unknown, deadline: number): Promise<void> {
+  const current = await getJson<unknown>(key, deadline);
+  if (await putJson(key, value, deadline, current?.etag)) return;
+  const latest = await getJson<unknown>(key, deadline);
+  if (!await putJson(key, value, deadline, latest?.etag)) {
+    throw new Error('Public portfolio feed draft contention');
+  }
+}
+
+/** Hidden review drafts. Public feed reads never list this prefix. */
+export async function readRecentPublicFeedDrafts(deadline: number): Promise<PublicFeedReviewDraft[]> {
+  const drafts = (await getJson<PublicFeedReviewDraft[]>(recentDraftsKey, deadline))?.value;
+  return Array.isArray(drafts) ? drafts.filter((draft) => draft?.id && draft.opener) : [];
+}
+
+export async function rememberPublicFeedReviewDraft(draft: PublicFeedReviewDraft, deadline: number): Promise<void> {
+  const current = await readRecentPublicFeedDrafts(deadline);
+  const next = [...current.filter((entry) => entry.id !== draft.id), draft];
+  // Keep every draft until five exist, then keep the newest five.
+  await putDraftJson(recentDraftsKey, next.length > DRAFT_WINDOW ? next.slice(-DRAFT_WINDOW) : next, deadline);
+}
+
+export async function readPendingPublicFeedDraft(id: string, deadline: number): Promise<PendingPublicFeedDraft | null> {
+  if (!PUBLIC_POST_ID.test(id)) return null;
+  const draft = (await getJson<PendingPublicFeedDraft>(pendingDraftKey(id), deadline))?.value;
+  return draft?.id === id ? draft : null;
+}
+
+export async function writePendingPublicFeedDraft(draft: PendingPublicFeedDraft, deadline: number): Promise<void> {
+  if (!PUBLIC_POST_ID.test(draft.id)) throw new Error('Invalid public portfolio feed draft');
+  await putDraftJson(pendingDraftKey(draft.id), draft, deadline);
+}
+
+export async function clearPendingPublicFeedDraft(id: string, deadline: number): Promise<void> {
+  if (!PUBLIC_POST_ID.test(id)) return;
+  const current = await getJson<PendingPublicFeedDraft>(pendingDraftKey(id), deadline);
+  if (!current) return;
+  await putJson(pendingDraftKey(id), { id, opener: '' }, deadline, current.etag);
+}
+
+export type PublicFeedControlView = {
+  day: string;
+  calls: number;
+  slot: number;
+  completedThrough: number;
+  authors: Record<string, string>;
+  postAttempts: Record<string, number>;
+  postRetryAt: Record<string, number>;
+  retryRevision?: string;
+  lastPostAt?: number;
+  mix?: { kind: 'loss' | 'gain'; remaining: number; lossTarget: number; gainTarget: number };
+  lease: { slot: number; expiresAt: number; active: boolean } | null;
+};
+
+export type PublicFeedActivityTick = {
+  at: string;
+  status: string;
+  postsPublished: number;
+  providerCalls: number;
+  rejections: string[];
+  notes: string[];
+};
+
+export type PublicFeedActivityLog = {
+  updatedAt: string;
+  lastCheckedAt: string;
+  lastStatus: string;
+  counts: Record<string, number>;
+  ticks: PublicFeedActivityTick[];
+  rejections: { at: string; reason: string }[];
+};
+
+const clipActivity = (value: string) => value.replace(/\s+/g, ' ').trim().slice(0, ACTIVITY_TEXT);
+
+function emptyActivity(now: string): PublicFeedActivityLog {
+  return { updatedAt: now, lastCheckedAt: now, lastStatus: 'idle', counts: {}, ticks: [], rejections: [] };
+}
+
+function trimActivity(log: PublicFeedActivityLog): PublicFeedActivityLog {
+  const next = {
+    ...log,
+    ticks: log.ticks.slice(-ACTIVITY_TICKS),
+    rejections: log.rejections.slice(-ACTIVITY_REJECTIONS),
+  };
+  while (Buffer.byteLength(JSON.stringify(next)) > MAX_OBJECT_BYTES - 256 && (next.ticks.length || next.rejections.length)) {
+    if (next.ticks.length > 1) next.ticks.shift();
+    else if (next.rejections.length) next.rejections.shift();
+    else break;
+  }
+  return next;
+}
+
+/** Hidden worker log. Public feed reads never open this object. */
+export async function readPublicFeedActivity(deadline: number): Promise<PublicFeedActivityLog | null> {
+  const log = (await getJson<PublicFeedActivityLog>(activityKey, deadline))?.value;
+  return log?.lastCheckedAt ? log : null;
+}
+
+export async function readPublicFeedControl(deadline: number): Promise<PublicFeedControlView | null> {
+  const state = (await getJson<Control>(CONTROL, deadline))?.value;
+  if (!state) return null;
+  return {
+    day: state.day,
+    calls: state.calls,
+    slot: state.slot,
+    completedThrough: state.completedThrough,
+    authors: state.authors ?? {},
+    postAttempts: state.postAttempts ?? {},
+    postRetryAt: state.postRetryAt ?? {},
+    retryRevision: state.retryRevision,
+    lastPostAt: state.lastPostAt,
+    mix: state.mix,
+    lease: state.lease
+      ? { slot: state.lease.slot, expiresAt: state.lease.expiresAt, active: state.lease.expiresAt > Date.now() }
+      : null,
+  };
+}
+
+export async function recordPublicFeedTick(
+  tick: {
+    status: string;
+    postsPublished?: number;
+    providerCalls?: number;
+    rejections?: readonly string[];
+    notes?: readonly string[];
+    acquired?: boolean;
+  },
+  deadline: number,
+): Promise<void> {
+  const now = new Date().toISOString();
+  const current = await readPublicFeedActivity(deadline) ?? emptyActivity(now);
+  const status = clipActivity(tick.status) || 'unknown';
+  const rejections = (tick.rejections ?? []).map(clipActivity).filter(Boolean).slice(0, 8);
+  const notes = (tick.notes ?? []).map(clipActivity).filter(Boolean).slice(0, 8);
+  const next = trimActivity({
+    updatedAt: now,
+    lastCheckedAt: now,
+    lastStatus: status,
+    counts: { ...current.counts, [status]: (current.counts[status] ?? 0) + 1 },
+    ticks: tick.acquired === false ? current.ticks : [...current.ticks, {
+      at: now,
+      status,
+      postsPublished: tick.postsPublished ?? 0,
+      providerCalls: tick.providerCalls ?? 0,
+      rejections,
+      notes,
+    }],
+    rejections: [
+      ...current.rejections,
+      ...rejections.map((reason) => ({ at: now, reason })),
+    ],
+  });
+  await putDraftJson(activityKey, next, deadline);
 }

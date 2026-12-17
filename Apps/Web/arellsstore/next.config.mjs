@@ -114,19 +114,9 @@ const nextConfig = {
         defs['process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID'] = JSON.stringify(googleClientId);
       }
 
-      const massiveApiKey = process.env.MASSIVE_API_KEY?.trim();
-      if (massiveApiKey) {
-        defs['process.env.MASSIVE_API_KEY'] = JSON.stringify(massiveApiKey);
-      }
-
       const stockFitApiKey = process.env.STOCKFIT_API_KEY?.trim();
       if (stockFitApiKey) {
         defs['process.env.STOCKFIT_API_KEY'] = JSON.stringify(stockFitApiKey);
-      }
-
-      const coingeckoApiKey = process.env.COINGECKO_API_KEY?.trim();
-      if (coingeckoApiKey) {
-        defs['process.env.COINGECKO_API_KEY'] = JSON.stringify(coingeckoApiKey);
       }
 
       const stripeSecretKey = process.env.STRIPE_SECRET_KEY?.trim();

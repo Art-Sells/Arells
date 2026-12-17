@@ -3,8 +3,8 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
-import { assetDisplayName, preferAssetNamesInProse } from '../../lib/assetDisplayName';
+import type { FeedAuthor, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
+import { preferAssetNamesInProse } from '../../lib/assetDisplayName';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
@@ -79,21 +79,8 @@ function Performance({ changePercent }: { changePercent: number }) {
   );
 }
 
-function NewsSources({ sources }: { sources?: FeedNews[] }) {
-  if (!sources?.length) return null;
-  return (
-    <div aria-label="Market news sources">
-      {sources.map(({ url, symbol, publisher, title }) => (
-        <a key={`${symbol}:${url}`} className={styles.newsSource} href={url} target="_blank" rel="noopener noreferrer" title={title}>
-          {assetDisplayName(symbol)} news: {publisher}
-        </a>
-      ))}
-    </div>
-  );
-}
-
 function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?: boolean }) {
-  const { id, author, performance, body, replies, newsSources, createdAt } = reply;
+  const { id, author, performance, body, replies, createdAt } = reply;
   return (
     <li id={`reply-${id}`}>
       <div className={guest.reply}>
@@ -109,7 +96,6 @@ function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?
           </div>
           {performance && <Performance changePercent={performance.changePercent} />}
           <p className={guest.replyBody}>{preferAssetNamesInProse(body)}</p>
-          <NewsSources sources={newsSources} />
         </div>
       </div>
       {showChildren && replies.length > 0 && (
@@ -145,12 +131,6 @@ function Post({ post }: { post: FeedPost }) {
           </time>
         </header>
         <Link className={`${guest.post} ${styles.postLink}`} href={postPath(post)}>{preferAssetNamesInProse(post.body)}</Link>
-        <NewsSources sources={post.newsSources} />
-        {!post.newsSources?.length && post.news && (
-          <a className={styles.newsSource} href={post.news.url} target="_blank" rel="noopener noreferrer">
-            News source: {post.news.publisher}
-          </a>
-        )}
         <div className={`${guest.engagement} ${styles.engagement}`}>
           <button
             type="button"
@@ -286,12 +266,15 @@ function Feed({
 
   useEffect(() => {
     if (!profile) return;
-    // Account reload with #post-… should open the plain profile, not deep-link the thread.
-    if (window.location.hash.startsWith('#post-')) {
+    // A reload with #post-… opens the plain profile. Arriving from a notification keeps the comment.
+    const reload = window.performance.getEntriesByType('navigation')[0]?.type === 'reload';
+    if (reload && window.location.hash.startsWith('#post-')) {
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, '', `${pathname}${search}`);
+      setAnchor(null);
+    } else {
+      setAnchor(window.location.hash.match(/^#post-([a-f0-9]{32}(?:-reply-[a-f0-9]{32})?)$/)?.[1] ?? null);
     }
-    setAnchor(null);
     const readHash = () => setAnchor(window.location.hash.match(/^#post-([a-f0-9]{32}(?:-reply-[a-f0-9]{32})?)$/)?.[1] ?? null);
     window.addEventListener('hashchange', readHash);
     return () => window.removeEventListener('hashchange', readHash);
