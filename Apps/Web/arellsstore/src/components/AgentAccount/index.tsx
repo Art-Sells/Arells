@@ -102,11 +102,7 @@ export default function AgentAccount({
   const myAccountHandle = accountHandle ?? owner?.handle;
   const [range, setRange] = useState<PortfolioRange>('24hr');
   const [badgeLimit, setBadgeLimit] = useState(PAGE_SIZE);
-  const [activity, setActivity] = useState<'posts' | 'replies'>(() => {
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#post-') &&
-      window.performance.getEntriesByType('navigation')[0]?.type !== 'reload') return 'posts';
-    return viewingOwnProfile ? 'posts' : 'replies';
-  });
+  const [activity, setActivity] = useState<'posts' | 'replies'>(viewingOwnProfile ? 'posts' : 'replies');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [topNavVisible, setTopNavVisible] = useState(true);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen, viewerSignedIn);
@@ -120,7 +116,8 @@ export default function AgentAccount({
 
   useEffect(() => {
     // A reload with a post hash lands on the plain profile. Arriving from a notification keeps the comment.
-    const reload = window.performance.getEntriesByType('navigation')[0]?.type === 'reload';
+    const navigation = window.performance.getEntriesByType('navigation')[0];
+    const reload = Boolean(navigation && 'type' in navigation && navigation.type === 'reload');
     if (reload && window.location.hash.startsWith('#post-')) {
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, '', `${pathname}${search}`);

@@ -68,6 +68,11 @@ test('requires a direct report of the exact asset move in the sampled window', a
     ['ETH', 'gain', 'Ethereum rises as traders watch the markets'],
     ['NVDA', 'loss', 'Why Nvidia shares fell 3% after earnings'],
   ]);
+  const futures = await getPublicFeedAssetMoves(['BTC (perp)'], Date.parse('2026-12-10T10:00:00Z'),
+    Date.parse('2026-12-10T17:00:00Z'), NOW, 'loss');
+  assert.deepEqual(futures.map(({ symbol, result, title }) => [symbol, result, title]), [
+    ['BTC (perp)', 'loss', 'Bitcoin falls after ETF outflows'],
+  ]);
   const losses = await getPublicFeedAssetMoves(['BTC', 'SOL', 'ETH', 'NVDA'], Date.parse('2026-12-10T10:00:00Z'),
     Date.parse('2026-12-10T17:00:00Z'), NOW, 'loss');
   assert.deepEqual(losses.map(({ symbol, result, title }) => [symbol, result, title]), [

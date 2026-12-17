@@ -1,7 +1,7 @@
 import type { FeedPerformance, FeedReplyTrade } from '../agentFeed';
-import { assetAliases, assetDisplayName, assetTicker, textMentionsAsset } from '../assetDisplayName';
+import { assetAliases, assetDisplayName, assetTicker, namesFuturesAsSpot, textMentionsAsset } from '../assetDisplayName';
 import { FEED_RETURN_TOKEN } from '../feedReturn';
-import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../publicPortfolio';
+import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../publicPortfolio';
 import type { FeedTextContext } from './agentFeedText';
 import { mentionsMarketAsset } from './publicPortfolioFeedNews';
 
@@ -26,7 +26,7 @@ export type PublicFeedEvidence = {
   holdings: string[];
   /** Every current holding, including names the short discussion list leaves out. */
   held: string[];
-  /** Ticker → trusted display name from the snapshot (StockFit / validated HL). */
+  /** Feed asset key → trusted display name from the snapshot (StockFit / validated HL). */
   assetNames: Record<string, string>;
   profitableAssets: string[];
   periodAssetOutcomes: Map<string, 'gain' | 'loss'>;
@@ -39,8 +39,8 @@ export type PublicFeedEvidence = {
 
 /** Resolve a discussion label using snapshot names when the static map has no entry. */
 export function evidenceAssetName(evidence: PublicFeedEvidence, symbol: string): string {
-  const ticker = assetTicker(symbol);
-  return assetDisplayName(symbol, evidence.assetNames[ticker] ?? evidence.assetNames[symbol]);
+  const key = feedAssetKey(symbol) || symbol;
+  return assetDisplayName(key, evidence.assetNames[key] ?? evidence.assetNames[symbol]);
 }
 
 function parseTime(value: unknown): number {
@@ -165,11 +165,9 @@ export function buildPublicFeedEvidence(
     history: null,
   };
 
-  const cleanCoin = (symbol: string) =>
-    symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim();
   const holdingRows = Array.isArray(snapshot.holdings) ? snapshot.holdings.slice(0, MAX_HOLDINGS) : [];
   const rememberName = (symbol: string, knownName?: string | null) => {
-    const coin = cleanCoin(symbol);
+    const coin = feedAssetKey(symbol);
     if (!coin) return;
     const label = assetDisplayName(coin, knownName);
     if (label && label.toUpperCase() !== coin.toUpperCase()) evidence.assetNames[coin] = label;
@@ -186,11 +184,11 @@ export function buildPublicFeedEvidence(
   }
   const positionHeld = Object.entries(snapshot.fundPositions?.shares ?? {})
     .filter(([, count]) => typeof count === 'number' && count > 0)
-    .map(([ticker]) => cleanCoin(ticker))
+    .map(([ticker]) => feedAssetKey(ticker))
     .filter(Boolean);
   evidence.held = [...new Set([
     ...holdingRows.map((holding) => tradeSymbol(holding?.symbol))
-      .filter((symbol): symbol is string => Boolean(symbol)).map(cleanCoin).filter(Boolean),
+      .filter((symbol): symbol is string => Boolean(symbol)).map(feedAssetKey).filter(Boolean),
     ...positionHeld,
   ])];
   evidence.holdings = evidence.held.slice(0, 4);
@@ -206,7 +204,7 @@ export function buildPublicFeedEvidence(
       const verified = copyPublicReplyTrade({ ...trade, sourceUrl: agent.sourceUrl });
       if (!verified) continue;
       if (verified.realizedPnlUsd === null) continue;
-      const coin = cleanCoin(verified.symbol);
+      const coin = feedAssetKey(verified.symbol);
       const entry = byAsset.get(coin) ?? { pnl: 0, periodPnl: 0, count: 0, latest: verified, latestTime: -Infinity };
       entry.count++;
       entry.pnl += verified.realizedPnlUsd;
@@ -229,7 +227,7 @@ export function buildPublicFeedEvidence(
       const time = parseTime(trade.occurredAt);
       if (!Number.isFinite(time) || time > observedAt || observedAt - time > TEN_YEARS) return [];
       const verified = copyPublicReplyTrade({ ...trade, sourceUrl: agent.sourceUrl });
-      return verified ? [{ trade: verified, time, coin: cleanCoin(verified.symbol) }] : [];
+      return verified ? [{ trade: verified, time, coin: feedAssetKey(verified.symbol) }] : [];
     });
     const opens = trades.filter(({ trade }) =>
       trade.action === 'bought' || trade.action === 'opened-long' || trade.action === 'opened-short');
@@ -397,8 +395,8 @@ function claimsAsset(text: string, owner: 'my' | 'your', symbol: string, knownNa
 }
 
 function holdsAsset(held: readonly string[], symbol: string) {
-  const coin = symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim().toUpperCase();
-  return held.some((item) => item.toUpperCase() === coin);
+  const coin = feedAssetKey(symbol).toUpperCase();
+  return held.some((item) => feedAssetKey(item).toUpperCase() === coin);
 }
 
 function reportsReturn(text: string) {
@@ -496,7 +494,7 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
   const allowed = new Set(allowedSymbols.flatMap((symbol) => {
     if (!symbol) return [];
     const label = assetDisplayName(symbol, names[symbol]);
-    return [symbol, label, names[symbol]].filter((value): value is string => Boolean(value));
+    return [symbol, label, names[symbol], assetTicker(symbol)].filter((value): value is string => Boolean(value));
   }));
   const tickers = text.match(/\b[A-Z][A-Z0-9]{1,19}\b/g) ?? [];
   if (tickers.some((ticker) => !allowed.has(ticker) && !['AI', 'ETF', 'ETFs', 'IPO', 'USD', 'UTC'].includes(ticker))) return false;
@@ -524,6 +522,7 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
       asset && DIRECTION_OR_OUTCOME.test(sentence)) return false;
   }
   if (text.includes('{{holdings}}') && !/^[^.!?]*\b(?:holding|held|own(?:ed|ing)?|had|holdings (?:are|were)|included)\b[^.!?]*\{\{holdings\}\}/i.test(text)) return false;
+  if (allowedSymbols.some((symbol) => symbol && namesFuturesAsSpot(text, symbol, names[symbol]))) return false;
   return true;
 }
 

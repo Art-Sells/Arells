@@ -14,8 +14,22 @@ export type PublicPortfolioAgent = {
 /** Hyperliquid symbols read "BTC (perp)", "HYPE (spot)" or "HYPE/USDC (spot)"; other symbols are shown as saved. */
 export function displaySymbol(symbol: string) {
   if (symbol.endsWith(' (perp)')) return `${symbol.slice(0, -' (perp)'.length)} futures`;
+  if (/-PERP$/i.test(symbol)) return `${symbol.replace(/-PERP$/i, '')} futures`;
   const spot = /^([^/]+)(?:\/[^/]+)? \(spot\)$/.exec(symbol);
   return spot ? spot[1] : symbol;
+}
+
+/** Keep a futures contract distinct from the spot coin. Spot pairs collapse to the base ticker. */
+export function feedAssetKey(symbol: string) {
+  const value = symbol.trim();
+  const perp = /^(.*?)(?:\s+\(perp\)|-PERP)$/i.exec(value);
+  if (perp) {
+    const base = (perp[1].split('/')[0] ?? '').trim();
+    return base ? `${base} (perp)` : '';
+  }
+  const spot = /^(.*?)(?:\/[^/]+)?\s+\(spot\)$/i.exec(value);
+  if (spot) return spot[1].trim();
+  return (value.split('/')[0] ?? value).trim();
 }
 
 export type PublicPortfolioTrade = {

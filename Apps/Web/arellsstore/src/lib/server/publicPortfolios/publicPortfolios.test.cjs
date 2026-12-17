@@ -280,7 +280,7 @@ test('fills preserve spot and derivatives, direction flips, and no fabricated ou
     { balances: [{ token: 0, total: '1200.0' }, { token: 150, total: '2.0' }] },
     [{ assetPositions: [{ position: { coin: 'HYPE', szi: '-2', positionValue: '50' } }] }], spot,
   ), [
-    { symbol: 'HYPE (perp)', tone: 'derivative', name: 'Hyperliquid' },
+    { symbol: 'HYPE (perp)', tone: 'derivative', name: 'Hyperliquid futures' },
     { symbol: 'HYPE (spot)', tone: 'crypto', name: 'Hyperliquid' },
   ]);
   const after = Array.from({ length: 310 }, (_, index) => ({

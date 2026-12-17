@@ -1,8 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedReplyTrade } from '../agentFeed';
 import { FEED_RETURN_TOKEN, feedReturnPhrase, normalizeSavedFeedReturn } from '../feedReturn';
-import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, preferAssetNamesInProse } from '../assetDisplayName';
-import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioAgent } from '../publicPortfolio';
+import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, namesFuturesAsSpot, preferAssetNamesInProse } from '../assetDisplayName';
+import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { agentEnvironment } from './agentEnvironment';
 import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
@@ -136,7 +136,7 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
     : thread.body;
   const post: FeedPost = {
     id: thread.id, author: author(owner), createdAt: thread.createdAt,
-    body: legacy ? normalizeSavedFeedReturn(opener, thread.performance.changePercent) : opener,
+    body: withoutNewsTitleParens(legacy ? normalizeSavedFeedReturn(opener, thread.performance.changePercent) : opener),
     performance: copyPublicPerformance(thread.performance), replies: [],
   };
   let replies = post.replies;
@@ -155,6 +155,7 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
       // Legacy “My suggestion:” prefixes are stripped for display.
       body = body.replace(/^\s*(?:my suggestion(?: is)?|i suggest|i recommend)\s*[:.]?\s*/i, '');
     }
+    body = withoutNewsTitleParens(body);
     const newsSources = publicNewsSources(entry.newsSources);
     const reply: FeedReply = {
       id: entry.id, author: author(speaker), body,
@@ -174,6 +175,11 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
   const newsSources = publicNewsSources(thread.newsSources);
   if (newsSources.length > 0) post.newsSources = newsSources;
   return related ? post : null;
+}
+
+/** Older citations wrapped the headline in parentheses. Show the title without them. */
+function withoutNewsTitleParens(body: string) {
+  return body.replace(/ (rose|fell) \(“([\s\S]*?)”\)/g, ' $1: “$2”');
 }
 
 function publicNewsSources(value: FeedNews[] | undefined): FeedNews[] {
@@ -224,10 +230,10 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   return { posts, nextCursor: hasMore || consumed < refs.length ? refs[consumed - 1]?.cursor ?? null : null };
 }
 
-/** Decision asset ticker for prompts/validation: the verified buy/hold coin, else history. */
+/** Decision asset for prompts/validation: the verified buy/hold instrument, else history. */
 function decisionAsset(peer: PublicFeedEvidence): string {
   const symbol = peer.trade?.symbol ?? peer.history?.symbol ?? '';
-  return symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim();
+  return feedAssetKey(symbol);
 }
 
 /** Only a gainer up more than the author, with a verified past trade (realized $ optional), may run the decision thread. */
@@ -364,7 +370,7 @@ function threadContext(
   const opaqueAsset = Boolean(asset && assetLabel && decisionNeedsAcronymClarify(assetLabel, asset));
   const hasHistory = Boolean(advice?.history);
   const sale = advice?.sale ?? null;
-  const saleAsset = sale ? sale.symbol.replace(/(?:\s+\((?:spot|perp)\)|-PERP)$/i, '').split('/')[0].trim() : '';
+  const saleAsset = sale ? feedAssetKey(sale.symbol) : '';
   const saleLabel = saleAsset && advice ? evidenceAssetName(advice, saleAsset) : '';
   const add = (speaker: SlotSpeaker, field: FeedTextContext['replies'][number]['field'], instruction: string) => {
     parts.push(`${field}: ${instruction}`);
@@ -537,6 +543,17 @@ function renderDraftLine(
   const history = peer?.history;
   const amount = history ? Math.abs(history.realizedPnlUsd).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
   const names = { ...owner.assetNames, ...(peer?.assetNames ?? {}) };
+  const proseNames = { ...names };
+  const labelsByTicker = new Map<string, Set<string>>();
+  for (const [symbol, label] of Object.entries(names)) {
+    const ticker = assetTicker(symbol);
+    const labels = labelsByTicker.get(ticker) ?? new Set<string>();
+    labels.add(label);
+    labelsByTicker.set(ticker, labels);
+  }
+  for (const [ticker, labels] of labelsByTicker) {
+    if (labels.size === 1) proseNames[ticker] = [...labels][0];
+  }
   const rendered = body.replace(FEED_RETURN_TOKEN, () => feedReturnPhrase((peer ?? owner).performance.changePercent))
     .replace('{{holdings}}', () => owner.holdings.slice(0, 2).map((symbol) => evidenceAssetName(owner, symbol)).join(' and '))
     .replace('{{basis}}', () => history ? (history.realizedPnlUsd > 0 ? 'my strongest realized gain' : 'my smallest realized loss') : '')
@@ -550,10 +567,11 @@ function renderDraftLine(
     })
     .replace(/\{\{assetMove([12])\}\}/g, (_token, index: string) => {
       const move = moves[Number(index) - 1];
-      return move ? `${move.publisher} reported that ${assetDisplayName(move.symbol, names[move.symbol])} ${move.result === 'gain' ? 'rose' : 'fell'} (“${move.title}”)` : '';
+      const known = move ? names[move.symbol] ?? names[feedAssetKey(move.symbol)] : undefined;
+      return move ? `${move.publisher} reported that ${assetDisplayName(move.symbol, known)} ${move.result === 'gain' ? 'rose' : 'fell'}: “${move.title}”` : '';
     });
   // Keep an unexplained decision ticker visible until the follow-up “What is …?” turn.
-  const rewritten = preferAssetNamesInProse(rendered, names);
+  const rewritten = preferAssetNamesInProse(rendered, proseNames);
   if (!keepTicker) return rewritten;
   const label = evidenceAssetName(peer ?? owner, keepTicker);
   return label && label.toUpperCase() !== keepTicker.toUpperCase()
@@ -830,7 +848,10 @@ export async function generatePublicPortfolioFeed(
       let incomplete = false;
       for (const field of TURN_ORDER) {
         const saved = pendingDraft[field];
-        if (saved) {
+        const savedNamesFutures = saved && [owner, advice].some((evidence) =>
+          [...evidence.held, evidence.trade?.symbol, evidence.sale?.symbol, evidence.history?.symbol]
+            .some((symbol) => symbol && namesFuturesAsSpot(saved, symbol, evidence.assetNames[feedAssetKey(symbol)])));
+        if (saved && !savedNamesFutures) {
           acceptedSoFar.push(saved);
           continue;
         }
@@ -939,7 +960,7 @@ export async function readPublicPortfolioFeedBackground() {
       id: thread.id,
       handle: thread.handle,
       createdAt: thread.createdAt,
-      body: thread.body,
+      body: withoutNewsTitleParens(thread.body),
       replies: thread.replies.length,
       changePercent: thread.performance.changePercent,
     }] : []);

@@ -1,6 +1,7 @@
 import type { FeedAuthor } from './agentFeed';
 
 export type SuggestionAction = 'hold' | 'buy' | 'sell';
+export type SuggestionAnswer = 'yes' | 'no';
 
 /** The handle, name and avatar belong to the peer who shared a decision. */
 type NotificationBase = FeedAuthor & {
@@ -8,15 +9,22 @@ type NotificationBase = FeedAuthor & {
   createdAt: string;
 };
 
-export type AgentNotification = NotificationBase & {
-  kind: 'suggestion';
-  postId: string;
-  replyId: string;
-  /** Profile that owns the thread where this comment appears. */
-  ownerHandle: string;
-  action: SuggestionAction;
-  symbol: string;
-};
+export type AgentNotification = NotificationBase & (
+  | {
+    kind: 'suggestion';
+    postId: string;
+    replyId: string;
+    /** Profile that owns the thread where this comment appears. */
+    ownerHandle?: string;
+    action: SuggestionAction;
+    symbol: string;
+    /** Saved Yes/No for this card. Absent until the owner answers. */
+    answer?: SuggestionAnswer;
+  }
+  | {
+    kind: 'response';
+  }
+);
 
 export type AgentNotificationPage = {
   notifications: AgentNotification[];

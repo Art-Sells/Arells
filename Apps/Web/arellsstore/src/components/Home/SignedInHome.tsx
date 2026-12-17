@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import type { AgentNotification, AgentNotificationPage } from '../../lib/agentNotifications';
+import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
 import { displaySymbol } from '../../lib/publicPortfolio';
 import { decisionGerund } from '../../lib/tradeDecision';
 import AboutButton from '../AboutButton';
@@ -40,7 +40,7 @@ function minutesAgo(minutes: number) {
   return new Date(Date.now() - minutes * 60_000).toISOString();
 }
 
-function buildSampleNotifications(): Array<AgentNotification & { occurredAt: string }> {
+function buildSampleNotifications(): Array<AgentNotification & { occurredAt?: string }> {
   const hex = (n: number) => n.toString(16).padStart(32, '0');
   const actions = ['buy', 'hold', 'sell'] as const;
   const symbols = ['BTC', 'ETH', 'SOL', 'AAPL', 'NVDA', 'TSLA', 'FIL (perp)', 'HYPE/USDC (spot)', 'MSFT', 'AMD'];
@@ -72,8 +72,17 @@ function buildSampleNotifications(): Array<AgentNotification & { occurredAt: str
   ];
 
   // ~3 pages at NOTIFICATION_PAGE_SIZE so scroll load-more is obvious.
+  // Every third card is the helper’s Yes notice, so the inbox shows both sides.
   return agents.map((agent, index) => {
     const createdAt = minutesAgo([8, 20, 45, 90, 150, 240, 360, 500, 700, 900, 1200, 1500, 1800, 2200, 2800, 3400, 4000, 5000, 6500, 8000, 10000, 12000, 15000, 20000][index] ?? (index + 1) * 90);
+    if (index % 3 === 2) {
+      return {
+        kind: 'response' as const,
+        id: `sample-response-${index}`,
+        ...agent,
+        createdAt,
+      };
+    }
     return {
       kind: 'suggestion' as const,
       id: `sample-suggestion-${index}`,
@@ -108,23 +117,29 @@ function notificationTradeDate(iso: string) {
 }
 
 function sampleTradeDate(item: AgentNotification) {
-  if (!item.id.startsWith('sample-')) return '';
+  if (item.kind !== 'suggestion' || !item.id.startsWith('sample-')) return '';
   const occurredAt = 'occurredAt' in item && typeof item.occurredAt === 'string' ? item.occurredAt : '';
   return notificationTradeDate(occurredAt);
 }
 
-export function NotificationCards({ notifications, seenThrough, onClose }: {
+export function NotificationCards({ notifications, seenThrough, onClose, answers = {}, answering = {}, onAnswer }: {
   notifications: AgentNotification[];
   seenThrough: number;
   onClose: () => void;
+  answers?: Record<string, SuggestionAnswer>;
+  answering?: Record<string, boolean>;
+  onAnswer?: (item: AgentNotification, answer: SuggestionAnswer) => void;
 }) {
   return (
     <ul className={styles.notificationList} aria-label="Agent decisions">
       {notifications.map((item) => {
         const preview = item.id.startsWith('sample-');
         const unread = notificationUnread(item, seenThrough);
-        const asset = <strong>{displaySymbol(item.symbol)}</strong>;
+        const help = item.kind === 'suggestion';
+        const asset = help ? <strong>{displaySymbol(item.symbol)}</strong> : null;
         const tradeDate = sampleTradeDate(item);
+        const answer = help ? answers[item.id] ?? item.answer : undefined;
+        const locked = Boolean(answer) || Boolean(answering[item.id]);
         return (
           <li key={item.id} className={`${styles.notification}${unread ? ` ${styles.notificationUnread}` : ''}`}>
             <div className={styles.notificationMain}>
@@ -140,21 +155,31 @@ export function NotificationCards({ notifications, seenThrough, onClose }: {
                     {postAge(item.createdAt)}
                   </time>
                 </div>
-                {preview || !item.ownerHandle ? (
-                  <p>
-                    {preview
+                <p>
+                  {item.kind === 'response'
+                    ? <>You helped {item.name}’s investments never die.</>
+                    : preview
                       ? <>responded to your request for help and said {decisionGerund(item.action)} {asset}{tradeDate ? <> on {tradeDate}</> : null} helped their investments never die.</>
                       : <>said {decisionGerund(item.action)} {asset} is how they helped their investments never die.</>}
-                  </p>
-                ) : (
-                  <p>
-                    <Link
-                      href={`/${encodeURIComponent(item.ownerHandle)}#post-${item.postId}-reply-${item.replyId}`}
-                      onClick={onClose}
-                    >
-                      said {decisionGerund(item.action)} {asset} is how they helped their investments never die.
-                    </Link>
-                  </p>
+                </p>
+                {help && (
+                  <div className={styles.notificationQuestion}>
+                    <p>Did this help you rethink your investment strategy?</p>
+                    <div className={styles.notificationActions}>
+                      {(['yes', 'no'] as const).map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          className={`asset-range-button myinv-range-button ${styles.notificationActionButton}${answer === choice ? ` ${styles.notificationSelected}` : ''}`}
+                          disabled={locked}
+                          aria-pressed={answer === choice}
+                          onClick={() => onAnswer?.(item, choice)}
+                        >
+                          {choice === 'yes' ? 'Yes' : 'No'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
@@ -178,6 +203,8 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
   const [error, setError] = useState('');
   const [visibleCount, setVisibleCount] = useState(NOTIFICATION_PAGE_SIZE);
   const [seenThrough, setSeenThrough] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, SuggestionAnswer>>({});
+  const [answering, setAnswering] = useState<Record<string, boolean>>({});
   const [listExpanded, setListExpanded] = useState(false);
   const [listFadedIn, setListFadedIn] = useState(false);
   const [mountLoader, setMountLoader] = useState(true);
@@ -322,6 +349,42 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
     return () => observer.disconnect();
   }, [canLoadMore, busy, loadingMore, notifications.length]);
 
+  async function answer(item: AgentNotification, selected: SuggestionAnswer) {
+    if (item.kind !== 'suggestion' || answers[item.id] || item.answer || answering[item.id]) return;
+    // Temporary samples stay on the sample cards only.
+    if (item.id.startsWith('sample-')) {
+      setAnswers((current) => ({ ...current, [item.id]: selected }));
+      return;
+    }
+    const signal = request.current?.signal;
+    if (!signal || signal.aborted) return;
+    setAnswering((current) => ({ ...current, [item.id]: true }));
+    setError('');
+    try {
+      const response = await fetch('/api/agent-notifications', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postId: item.postId, replyId: item.replyId, answer: selected }), signal,
+      });
+      if (!response.ok) throw new Error('Can’t save response.');
+      const data = await response.json().catch(() => null);
+      const recorded = data?.answer === 'yes' || data?.answer === 'no' ? data.answer : selected;
+      if (signal.aborted) return;
+      setAnswers((current) => ({ ...current, [item.id]: recorded }));
+      setPage((current) => current && {
+        ...current,
+        notifications: current.notifications.map((row) => row.id === item.id ? { ...row, answer: recorded } : row),
+      });
+    } catch {
+      if (!signal.aborted) setError('Couldn’t save your answer. Try again.');
+    } finally {
+      setAnswering((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+    }
+  }
+
   const pressedBackdrop = useRef(false);
 
   function dismiss() {
@@ -387,7 +450,14 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
             )}
             {showListBody && (
               <div className={`${styles.listFade}${listFadedIn ? ` ${styles.listFadeVisible}` : ''}`}>
-                <NotificationCards notifications={notifications} seenThrough={seenThrough} onClose={dismiss} />
+                <NotificationCards
+                  notifications={notifications}
+                  seenThrough={seenThrough}
+                  onClose={dismiss}
+                  answers={answers}
+                  answering={answering}
+                  onAnswer={answer}
+                />
                 {loadingMore && (
                   <div className={styles.notificationLoader} role="status" aria-label="Loading more notifications">
                     <span className={styles.notificationLoaderRing} aria-hidden="true" />

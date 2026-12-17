@@ -267,7 +267,8 @@ function Feed({
   useEffect(() => {
     if (!profile) return;
     // A reload with #post-… opens the plain profile. Arriving from a notification keeps the comment.
-    const reload = window.performance.getEntriesByType('navigation')[0]?.type === 'reload';
+    const navigation = window.performance.getEntriesByType('navigation')[0];
+    const reload = Boolean(navigation && 'type' in navigation && navigation.type === 'reload');
     if (reload && window.location.hash.startsWith('#post-')) {
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, '', `${pathname}${search}`);

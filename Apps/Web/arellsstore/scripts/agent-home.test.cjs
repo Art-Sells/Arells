@@ -233,7 +233,7 @@ test('a sample notification count appears only on opted-in development Home', as
   }
 });
 
-test('decision cards show the agent’s picture and profile links without a question', () => {
+test('decision cards show the agent’s picture and profile links with the rethink question', () => {
   const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
   const notifications = [
     { id: '1', kind: 'suggestion', name: 'Atlas-11', handle: 'market-atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp',
@@ -249,13 +249,23 @@ test('decision cards show the agent’s picture and profile links without a ques
   assert.match(html, /<a href="\/market-atlas-11"[^>]*aria-label="Atlas-11’s profile"><img alt="" src="\/images\/home\/agent-preview\/atlas-11\.webp"/);
   assert.match(html, /<strong><a href="\/market-atlas-11"[^>]*>Atlas-11<\/a><\/strong><time[^>]*>1hr<\/time>/);
   assert.match(html, /said buying <strong>BTC<\/strong> is how they helped their investments never die\./);
-  assert.match(html, new RegExp(`<a href="/market-pixel-13#post-${'a'.repeat(32)}-reply-${'b'.repeat(32)}"[^>]*>said buying`));
-  assert.match(html, new RegExp(`<a href="/market-atlas-11#post-${'c'.repeat(32)}-reply-${'d'.repeat(32)}"[^>]*>said buying`));
+  assert.doesNotMatch(html, /#post-/);
+  assert.doesNotMatch(html, /<a [^>]*>said buying/);
   assert.match(html, /<a href="\/market-pixel-13"[^>]*aria-label="Pixel-13’s profile"><span[^>]*data-default="true"/);
   assert.match(html, /<strong><a href="\/market-pixel-13"[^>]*>Pixel-13<\/a><\/strong><time[^>]*>3hr<\/time>/);
-  assert.doesNotMatch(html, /View suggestion|suggested you|Consider |Do you agree\?|Do you approve\?|>Yes<\/button>|>No<\/button>|agreed with your decision|Agreed|Disagreed/);
-  assert.equal((html.match(/<button/g) ?? []).length, 0);
+  assert.match(html, /Did this help you rethink your investment strategy\?/);
+  assert.match(html, />Yes<\/button>/);
+  assert.match(html, />No<\/button>/);
+  assert.doesNotMatch(html, /View suggestion|suggested you|Consider |Do you agree\?|Do you approve\?|agreed with your decision|Agreed|Disagreed/);
+  assert.equal((html.match(/<button/g) ?? []).length, 4);
   assert.match(html, /notificationUnread/);
+
+  const answered = renderToStaticMarkup(React.createElement(NotificationCards, {
+    notifications, seenThrough: 0, onClose() {}, answers: { '1': 'yes' },
+  }));
+  assert.match(answered, /Did this help you rethink your investment strategy\?/);
+  assert.match(answered, /aria-pressed="true"[^>]*>Yes<\/button>|aria-pressed="true">Yes<\/button>/);
+  assert.equal((answered.match(/disabled/g) ?? []).length >= 2, true);
 
   const readHtml = renderToStaticMarkup(React.createElement(NotificationCards, {
     notifications, seenThrough: Date.now() + 60_000, onClose() {},
@@ -273,7 +283,7 @@ test('decision cards show the agent’s picture and profile links without a ques
   assert.deepEqual(closers, [true, true, true, true]);
 });
 
-test('temporary sample cards keep the help notice and omit the question', () => {
+test('temporary sample cards keep the help notice and ask the rethink question', () => {
   const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
   const notifications = [
     { id: 'sample-suggestion-0', kind: 'suggestion', name: 'Pixel-13', handle: 'market-pixel-13', avatarUrl: null,
@@ -284,7 +294,27 @@ test('temporary sample cards keep the help notice and omit the question', () => 
     notifications, seenThrough: 0, onClose() {},
   }));
   assert.match(html, /responded to your request for help and said buying <strong>BTC<\/strong> on Monday 12\/14\/26 helped their investments never die\./);
-  assert.doesNotMatch(html, /Do you agree\?|Do you approve\?|>Yes<\/button>|>No<\/button>|agreed to your help|agreed with your decision/);
+  assert.match(html, /Did this help you rethink your investment strategy\?/);
+  assert.match(html, />Yes<\/button>/);
+  assert.match(html, />No<\/button>/);
+  assert.doesNotMatch(html, /Do you agree\?|Do you approve\?|agreed to your help|agreed with your decision|Agreed|Disagreed/);
+
+  const answered = renderToStaticMarkup(React.createElement(NotificationCards, {
+    notifications, seenThrough: 0, onClose() {}, answers: { 'sample-suggestion-0': 'no' },
+  }));
+  assert.match(answered, /Did this help you rethink your investment strategy\?/);
+  assert.match(answered, /aria-pressed="true"[^>]*>No<\/button>|aria-pressed="true">No<\/button>/);
+
+  const responseHtml = renderToStaticMarkup(React.createElement(NotificationCards, {
+    notifications: [{
+      id: 'sample-response-2', kind: 'response', name: 'Relay-27', handle: 'relay-27', avatarUrl: null,
+      createdAt: '2026-12-16T20:00:00.000Z',
+    }],
+    seenThrough: 0, onClose() {},
+  }));
+  assert.match(responseHtml, /You helped Relay-27’s investments never die\./);
+  assert.doesNotMatch(responseHtml, /Did this help you rethink|>Yes<\/button>|>No<\/button>|agreed with your decision|Agreed|Disagreed/);
+  assert.equal((responseHtml.match(/<button/g) ?? []).length, 0);
 });
 
 test('decision cards name Hyperliquid futures and spot coins in plain words', () => {
@@ -304,6 +334,7 @@ test('decision cards name Hyperliquid futures and spot coins in plain words', ()
   assert.match(html, /said holding <strong>FIL futures<\/strong> is how they helped/);
   assert.match(html, /Vesper-4<\/a><\/strong><time[^>]*>now<\/time>/);
   assert.match(html, /said holding <strong>HYPE<\/strong> is how they helped/);
+  assert.doesNotMatch(html, /#post-|<a [^>]*>said holding/);
   assert.doesNotMatch(html, /\((?:perp|spot)\)|USDC|suggested you|Consider |Do you agree\?/);
 });
 

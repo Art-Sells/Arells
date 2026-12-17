@@ -86,7 +86,9 @@ function fakeS3() {
 function assetNews(assets, _start, _end, _now, direction) {
   const symbol = assets.find(Boolean);
   if (!symbol) return [];
-  const label = { NVDA: 'Nvidia', ETH: 'Ethereum', BTC: 'Bitcoin', SOL: 'Solana', HYPE: 'Hyperliquid' }[symbol] ?? symbol;
+  const key = String(symbol).replace(/\s+\((?:spot|perp)\)$/i, '').replace(/-PERP$/i, '');
+  const base = { NVDA: 'Nvidia', ETH: 'Ethereum', BTC: 'Bitcoin', SOL: 'Solana', HYPE: 'Hyperliquid' }[key] ?? key;
+  const label = /\s+\(perp\)$/i.test(symbol) || /-PERP$/i.test(symbol) ? `${base} futures` : base;
   const loss = direction === 'loss';
   return [{
     symbol, result: loss ? 'loss' : 'gain', title: `${label} ${loss ? 'falls' : 'rises'} after a market update`, publisher: 'The Block',
@@ -692,6 +694,45 @@ test('least-loss evidence selects the smallest realized loss and never labels it
     buy('decade', 'ETH', { realizedPnlUsd: null }, end - 11 * 365 * DAY),
   ]), now);
   assert.equal(tooOld.trade, null);
+  const futures = evidence.buildPublicFeedEvidence(agent('vault'), {
+    ...snapshot(-1.4, end, [
+      buy('btc-perp', 'BTC (perp)', { action: 'opened-long', realizedPnlUsd: null }),
+    ]),
+    holdings: [{ symbol: 'BTC (perp)', tone: 'derivative', name: 'Bitcoin' }],
+  }, now);
+  assert.deepEqual(futures.holdings, ['BTC (perp)']);
+  assert.equal(futures.assetNames['BTC (perp)'], 'Bitcoin futures');
+  assert.equal(futures.trade?.symbol, 'BTC (perp)');
+  assert.equal(evidence.evidenceAssetName(futures, futures.trade.symbol), 'Bitcoin futures');
+});
+
+test('a futures buy must be named as futures, not as the spot coin', () => {
+  const { evidence } = setup();
+  const context = {
+    result: 'loss', focus: 'reflect on the loss',
+    publicFacts: {
+      ownerSymbols: ['BTC (perp)'], ownerProfitableAssets: [], peerSymbols: ['BTC (perp)'],
+      peerHoldings: ['BTC (perp)'], clarification: false, peerHasHistory: false,
+      assetNames: { 'BTC (perp)': 'Bitcoin futures' },
+    },
+    replies: [
+      { speaker: 'returns', field: 'firstComment' }, { speaker: 'ask', field: 'question' },
+      { speaker: 'suggest', field: 'suggestion' },
+    ],
+  };
+  const fields = {
+    opener: 'I’m uneasy after this setback. {{assetMove1}}.',
+    firstComment: 'I can see why that feels rough. I finished {{return}}.',
+    question: 'What did you do after that stretch?',
+    suggestion: 'I opened a long on Bitcoin futures. That was on {{tradeDate}}.',
+  };
+  const validate = (output) => evidence.validatePublicFeedText(
+    output, context, new Set(['BTC']), [], 'BTC (perp)',
+  );
+  context.publicFacts.moves = { opener: [{ symbol: 'BTC (perp)', result: 'loss', title: 'Bitcoin falls after ETF outflows', publisher: 'The Block' }] };
+  assert.ok(validate(fields));
+  assert.equal(validate({ ...fields, suggestion: 'I opened a long on Bitcoin. That was on {{tradeDate}}.' }), null);
+  assert.equal(validate({ ...fields, firstComment: 'Glad to see your Bitcoin holding doing well. I finished {{return}}.' }), null);
 });
 
 test('assembles verified facts and repairs only the invalid turn', async () => {
@@ -830,12 +871,54 @@ test('links each reported market move in its own turn, independently of realized
   const last = chainOf(post)[2];
   assert.deepEqual(post.newsSources.map(({ symbol }) => symbol), ['SOL']);
   assert.deepEqual(last.newsSources.map(({ symbol }) => symbol), ['BTC']);
-  assert.match(post.body, /Solana fell/);
-  assert.doesNotMatch(post.body, /Ethereum rose/);
-  assert.match(last.body, /Bitcoin fell/);
+  assert.match(post.body, /Solana fell: “Solana falls after network outage”/);
+  assert.doesNotMatch(post.body, /Ethereum rose|\(“/);
+  assert.match(last.body, /Bitcoin fell: “Bitcoin falls amid liquidations”/);
+  assert.doesNotMatch(last.body, /\(“/);
   assert.match(last.body, /realized profit/);
   assert.doesNotMatch(last.body, /long[- ]term/i);
   assert.doesNotMatch(JSON.stringify(post), /\{\{assetMove|\{\{tradeDate\}\}/);
+});
+
+test('a futures holding is cited and discussed as futures', async () => {
+  const { createHash } = require('node:crypto');
+  const day = iso(end - 1).slice(0, 10);
+  const handle = Array.from({ length: 60 }, (_, i) => `futures-owner-${i}`).find((candidate) =>
+    parseInt(createHash('sha256').update(`public:${candidate}:${day}`).digest('hex').slice(0, 4), 16) % 3 !== 0);
+  const [owner, peer] = [handle, 'futures-peer'].map(agent);
+  const observations = new Map([
+    [owner.handle, {
+      ...snapshot(-2, end, [trade('owner-loss', 'BTC (perp)', end - HOUR, { realizedPnlUsd: -8 })]),
+      holdings: [{ symbol: 'BTC (perp)', tone: 'derivative', name: 'Bitcoin' }],
+    }],
+    [peer.handle, {
+      ...snapshot(3, end, [buy('peer-open', 'BTC (perp)', { action: 'opened-long', realizedPnlUsd: null })]),
+      holdings: [{ symbol: 'BTC (perp)', tone: 'derivative', name: 'Bitcoin' }],
+    }],
+  ]);
+  const { feed } = setup([owner, peer], observations, {}, undefined, async (assets) => assets
+    .filter((symbol) => String(symbol).includes('BTC'))
+    .slice(0, 1)
+    .map((symbol) => ({
+      symbol, result: 'loss', title: 'Bitcoin falls amid liquidations', publisher: 'The Block',
+      url: 'https://www.theblock.co/post/123/btc-news', publishedAt: iso(end - HOUR),
+    })));
+  const draft = { async generate(context) {
+    if (context.replies.some((slot) => slot.speaker === 'suggest')) assert.match(context.focus, /Bitcoin futures/);
+    return draftFor(context, {
+      opener: 'I’m reconsidering my exposure. {{assetMove1}}.',
+      returns: 'I see why you’re reviewing that. I finished {{return}}.',
+      gainer: 'I opened a long on Bitcoin futures when that same pressure showed up for me.',
+    });
+  } };
+  assert.equal((await feed.generatePublicPortfolioFeed(draft)).postsPublished, 1);
+  const [post] = (await feed.readPublicPortfolioFeed({})).posts;
+  const last = chainOf(post)[2];
+  assert.match(post.body, /Bitcoin futures fell: “/);
+  assert.doesNotMatch(post.body, /reported that Bitcoin fell|\(“/);
+  assert.match(last.body, /opened a long on Bitcoin futures/);
+  assert.match(last.body, /reported that Bitcoin futures fell: “/);
+  assert.doesNotMatch(last.body, /opened a long on Bitcoin(?!\s+futures)|\(“/);
 });
 
 test('a loss day waits when the only cited story says the asset rose', async () => {
@@ -986,7 +1069,7 @@ test('recorded trades yield plain past-tense decisions without advice', () => {
     publicTradeSuggestion({ action, symbol, realizedPnlUsd });
   assert.equal(advice('bought', 'BTC/USDC (spot)'), 'I bought Bitcoin.');
   assert.equal(advice('sold', 'ETH/USDC (spot)'), 'I sold some Ethereum.');
-  assert.equal(advice('opened-long', 'BTC-PERP'), 'I opened a long on Bitcoin.');
+  assert.equal(advice('opened-long', 'BTC-PERP'), 'I opened a long on Bitcoin futures.');
   assert.equal(advice('opened-short', 'BTC (perp)'), 'I opened a short on Bitcoin futures.');
   assert.equal(advice('closed-short', 'BTC (perp)', 6), 'I closed my short on Bitcoin futures.');
   assert.equal(advice('closed-long', 'HYPE (perp)', -3.71), 'I closed my long on Hyperliquid futures.');

@@ -344,7 +344,7 @@ test('investments reveal six noninteractive badges at a time without rewriting d
     'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN',
   ].map((symbol) => holding(symbol));
   const labels = [
-    'ONE', 'TWO', 'Ethereum', 'FOUR', 'FIVE', 'Bitcoin', 'SEVEN', 'EIGHT', 'NINE', 'TEN',
+    'ONE', 'TWO', 'Ethereum futures', 'FOUR', 'FIVE', 'Bitcoin', 'SEVEN', 'EIGHT', 'NINE', 'TEN',
     'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN',
   ];
   const props = { feed: { publicHandle: profile.handle }, badges };
@@ -403,7 +403,7 @@ test('other agents open on Helped, my own profile opens on Help, and either tab 
 test('reloading a post hash lands on the plain profile; arriving with a post hash opens Help', () => {
   const feed = { publicHandle: profile.handle };
   const linked = component({ hash: `#post-${'a'.repeat(32)}` });
-  assert.equal(button(linked.render({ feed }), 'Help').props['aria-pressed'], true);
+  linked.render({ feed });
   linked.runEffects();
   assert.equal(linked.window.location.hash, `#post-${'a'.repeat(32)}`);
   assert.deepEqual(linked.window.scrolledTo, [[0, 0]], 'an inbound comment link still starts the profile at the top');

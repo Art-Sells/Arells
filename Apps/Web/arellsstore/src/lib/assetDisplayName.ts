@@ -261,18 +261,28 @@ export function usableHyperliquidFullName(fullName: string, ticker: string): str
  * Resolve a badge/discussion label for a symbol.
  * `knownName` wins when provided (StockFit issuer name or validated HL fullName).
  */
+function futuresLabel(symbol: string) {
+  const shown = displaySymbol(symbol);
+  return /\s+futures$/i.test(shown) || /\s+\(perp\)$/i.test(symbol.trim()) || /-PERP$/i.test(symbol.trim());
+}
+
+function withFutures(label: string, futures: boolean) {
+  const base = label.replace(/\s+futures$/i, '').trim();
+  return futures ? `${base} futures` : base;
+}
+
 export function assetDisplayName(symbol: string, knownName?: string | null): string {
   const ticker = assetTicker(symbol);
   const mapped = NAMES[ticker];
   const cleaned = knownName?.trim() ? cleanIssuerName(knownName) ?? knownName.trim() : null;
+  const futures = futuresLabel(symbol);
   if (cleaned && cleaned.length >= 2) {
-    if (mapped && cleaned.toLowerCase() === mapped.toLowerCase()) return mapped;
-    return cleaned;
+    if (mapped && cleaned.replace(/\s+futures$/i, '').toLowerCase() === mapped.toLowerCase()) return withFutures(mapped, futures);
+    return withFutures(cleaned, futures);
   }
   const shown = displaySymbol(symbol);
-  const futures = /\s+futures$/i.test(shown);
   const base = mapped ?? (futures ? shown.replace(/\s+futures$/i, '') : shown);
-  return futures ? `${base} futures` : base;
+  return withFutures(base, futures);
 }
 
 function escapeRegExp(value: string) {
@@ -284,9 +294,21 @@ export function assetAliases(symbol: string, knownName?: string | null): string[
   const ticker = assetTicker(symbol);
   const name = assetDisplayName(symbol, knownName);
   const aliases = new Set<string>([ticker, name].filter(Boolean));
-  if (knownName?.trim()) aliases.add(knownName.trim());
-  if (/\s+futures$/i.test(name)) aliases.add(name.replace(/\s+futures$/i, ''));
+  if (knownName?.trim()) aliases.add(withFutures(knownName.trim(), /\s+futures$/i.test(name)));
+  if (/\s+futures$/i.test(name)) aliases.add(`${ticker} futures`);
   return [...aliases];
+}
+
+/** True when prose names the spot coin or ticker and leaves a futures holding unlabeled. */
+export function namesFuturesAsSpot(text: string, symbol: string, knownName?: string | null): boolean {
+  const name = assetDisplayName(symbol, knownName);
+  if (!/\s+futures$/i.test(name)) return false;
+  const base = name.replace(/\s+futures$/i, '');
+  const ticker = assetTicker(symbol);
+  const spoken = text.replace(/\{\{[^}]+\}\}/g, ' ');
+  const bareName = new RegExp(`\\b${escapeRegExp(base)}\\b(?!\\s+futures\\b)(?![ -](?:Cash|SV|Gold|Diamond|ABC)\\b)`, 'i');
+  const bareTicker = new RegExp(`\\b${escapeRegExp(ticker)}\\b(?!\\s+futures\\b)`);
+  return spoken.split(/[.!?]\s+/).some((sentence) => bareName.test(sentence) || bareTicker.test(sentence));
 }
 
 export function textMentionsAsset(text: string, symbol: string, knownName?: string | null): boolean {

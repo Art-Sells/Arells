@@ -267,7 +267,19 @@ test('development mapping uses public advice without changing ownership or leaki
   assert.deepEqual((await readAgentNotifications('tester@example.invalid', {})).notifications, []);
 });
 
-test('the inbox is session-scoped, uncached and rejects answer posts', async () => {
+test('yes or no is saved on the help card and does not notify the helper', async () => {
+  const { pixel, atlas, publish, accountThread, readAgentNotifications, answerAgentSuggestion } = setup();
+  const thread = accountThread(1, pixel, [[atlas, idea('hold')]]);
+  await publish(thread);
+  assert.equal(await answerAgentSuggestion(atlas.email, thread.id, thread.replies[0].id, 'yes'), null);
+  assert.equal(await answerAgentSuggestion(pixel.email, thread.id, thread.replies[0].id, 'yes'), 'yes');
+  assert.equal(await answerAgentSuggestion(pixel.email, thread.id, thread.replies[0].id, 'no'), 'yes');
+  const [card] = (await readAgentNotifications(pixel.email, {})).notifications;
+  assert.equal(card.answer, 'yes');
+  assert.deepEqual((await readAgentNotifications(atlas.email, {})).notifications, []);
+});
+
+test('the inbox is session-scoped, uncached and saves answer posts for the owner', async () => {
   const { pixel, atlas, other, api, accountThread, publish } = setup(undefined, testClock(Date.parse(time(10))));
   const thread = accountThread(1, pixel, [[atlas, idea('hold')]]);
   await publish(thread);
@@ -284,9 +296,12 @@ test('the inbox is session-scoped, uncached and rejects answer posts', async () 
   };
   const body = { postId: thread.id, replyId: thread.replies[0].id, answer: 'yes' };
   assert.equal((await request()).status, 401);
-  assert.equal((await request({ method: 'POST', body })).status, 405);
+  assert.equal((await request({ method: 'POST', body })).status, 401);
   assert.equal((await request({ method: 'PATCH', body: { viewedThrough: Date.now() } })).status, 401);
-  assert.equal((await request({ email: other.email, method: 'POST', body: { ...body, email: pixel.email } })).status, 405);
+  assert.equal((await request({ email: other.email, method: 'POST', body: { ...body, email: pixel.email } })).status, 404);
+  assert.equal((await request({ email: pixel.email, method: 'POST', body })).status, 200);
+  assert.equal((await request({ email: pixel.email })).body.notifications[0].answer, 'yes');
+  assert.deepEqual((await request({ email: atlas.email })).body.notifications, []);
   assert.deepEqual((await request({ email: other.email, query: { email: pixel.email } })).body.notifications, []);
   assert.equal((await request({ email: pixel.email, query: { threads: ['-'] } })).status, 400);
   assert.equal((await request({ email: pixel.email, method: 'PATCH', body: { viewedThrough: 'now' } })).status, 400);

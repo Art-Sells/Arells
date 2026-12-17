@@ -1,17 +1,17 @@
 import type { FeedAuthor } from '../agentFeed';
-import type { AgentNotification, AgentNotificationPage, SuggestionAction } from '../agentNotifications';
+import type { AgentNotification, AgentNotificationPage, SuggestionAction, SuggestionAnswer } from '../agentNotifications';
 import type { PublicPortfolioAgent } from '../publicPortfolio';
 import { getAgentProfileByEmail, getAgentProfileById, type AgentProfile } from './agentProfiles';
 import { consentedSymbols, isSharedTradeIdea } from './agentFeedEvidence';
-import { readReferencedThread, readSavedThreadRefs, threadTimeFromCursor, type SavedThread } from './agentFeedStore';
+import { readReferencedThread, readSavedThread, readSavedThreadRefs, threadTimeFromCursor, type SavedThread } from './agentFeedStore';
 import {
-  markInboxSeenThrough, readInboxSeenThrough, type NotificationScope,
+  markInboxSeenThrough, readInboxSeenThrough, readSuggestionResponse, saveSuggestionResponse, type NotificationScope,
 } from './agentNotificationStore';
 import { getLocalAgentPreview } from './localAgentPreview';
 import { isAdviceThread } from './publicPortfolioFeed';
 import { copyPublicReplyTrade } from './publicPortfolioFeedEvidence';
 import {
-  readPublicReferencedThread, readPublicThreadRefs, type SavedPublicThread,
+  readPublicReferencedThread, readPublicSavedThread, readPublicThreadRefs, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
 import { getPublicPortfolioAgentByHandle } from './publicPortfolios';
 import { decisionActionFromTrade } from '../tradeDecision';
@@ -116,14 +116,27 @@ async function incoming(
       return thread?.authorId === scope.id ? accountSuggestions(thread, profile) : [];
     }));
   }
-  const notifications = suggestions.flat().map((item): AgentNotification => {
+  const notifications = await Promise.all(suggestions.flat().map(async (item): Promise<AgentNotification> => {
     const { suggester, recipient, postId, replyId, createdAt, action, symbol } = item;
+    const saved = await readSuggestionResponse({ ...scope, id: suggester.id }, item);
     return {
       kind: 'suggestion', id: `${postId}:${replyId}`, ...author(suggester), createdAt,
       postId, replyId, ownerHandle: recipient.handle, action, symbol,
+      ...(saved?.recipientId === recipient.id ? { answer: saved.answer } : {}),
     };
-  });
+  }));
   return { notifications, next };
+}
+
+async function readSuggestions(
+  source: NotificationScope['source'], postId: string, deadline: number, profile: ReturnType<typeof profileReader>,
+): Promise<Suggestion[]> {
+  if (source === 'local') {
+    const thread = await readPublicSavedThread(postId, deadline);
+    return thread ? localSuggestions(thread) : [];
+  }
+  const thread = await readSavedThread(postId);
+  return thread ? accountSuggestions(thread, profile) : [];
 }
 
 type Cursors = { threads?: string | null };
@@ -166,4 +179,13 @@ export async function countUnreadAgentNotifications(email: string): Promise<numb
 export async function markAgentNotificationsSeen(email: string, viewedThrough: number) {
   const scope = await scopeFor(email);
   if (scope) await markInboxSeenThrough(scope, Math.min(viewedThrough, Date.now()));
+}
+
+export async function answerAgentSuggestion(email: string, postId: string, replyId: string, answer: SuggestionAnswer) {
+  const scope = await scopeFor(email);
+  if (!scope) return null;
+  const suggestions = await readSuggestions(scope.source, postId, Date.now() + READ_MS, profileReader());
+  const item = suggestions.find((suggestion) => suggestion.replyId === replyId && suggestion.recipient.id === scope.id);
+  if (!item) return null;
+  return saveSuggestionResponse({ ...scope, id: item.suggester.id }, item, scope.id, answer);
 }

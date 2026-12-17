@@ -111,17 +111,39 @@ function ticker(value: unknown): string | null {
   return TICKER.test(symbol) ? symbol.toUpperCase() : null;
 }
 
+function marketTicker(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const symbol = value.trim();
+  const bare = ticker(symbol);
+  if (bare) return bare;
+  const instrument = /^(.*?)(?:\s+\((?:spot|perp)\)|-PERP)$/i.exec(symbol);
+  if (!instrument) return null;
+  const base = instrument[1].split('/')[0]?.split(':').at(-1)?.trim() ?? '';
+  return ticker(base);
+}
+
+/** Keep the caller's futures label, while news matching uses the underlying ticker. */
+function requestedAsset(value: unknown): string | null {
+  const market = marketTicker(value);
+  if (!market || typeof value !== 'string') return null;
+  const symbol = value.trim();
+  if (/\s+\(perp\)$/i.test(symbol) || /-PERP$/i.test(symbol)) return `${market} (perp)`;
+  return market;
+}
+
 function matchTicker(symbol: string): (title: string) => boolean {
-  const escaped = symbol.replace(/\./g, '\\.');
+  const market = marketTicker(symbol) ?? symbol;
+  const escaped = market.replace(/\./g, '\\.');
   // An unfamiliar or ambiguous ticker needs an explicit cashtag.
   const cashtag = word(`\\$${escaped}(?![.-][A-Z0-9])`, 'iu');
-  const plain = PLAIN_TICKERS.has(symbol) ? word(`${escaped}(?![.-][A-Z0-9])`, 'u') : undefined;
-  const name = NAMES.get(symbol);
+  const plain = PLAIN_TICKERS.has(market) ? word(`${escaped}(?![.-][A-Z0-9])`, 'u') : undefined;
+  const name = NAMES.get(market);
   return (title) => cashtag.test(title) || Boolean(plain?.test(title) || name?.test(title));
 }
 
 function mentionsAsset(symbol: string, title: string): boolean {
-  return matchTicker(symbol)(title) || Boolean(NAMES.get(symbol)?.test(title));
+  const market = marketTicker(symbol) ?? symbol;
+  return matchTicker(market)(title) || Boolean(NAMES.get(market)?.test(title));
 }
 
 export function mentionsMarketAsset(text: string): boolean {
@@ -137,9 +159,10 @@ const RETROSPECTIVE = /\b(?:last (?:week|month|year)|(?:days?|weeks?|months?|yea
 const SPECULATIVE = /\b(?:could|might|may|would|if)\b/i;
 
 function reportedMove(symbol: string, title: string): 'gain' | 'loss' | undefined {
+  const market = marketTicker(symbol) ?? symbol;
   if (RETROSPECTIVE.test(title) || NOT_PRICE_MOVE.test(title) || SPECULATIVE.test(title)) return;
   if (title.includes('?') && !/\bwhy\b/i.test(title)) return;
-  if (!mentionsAsset(symbol, title)) return;
+  if (!mentionsAsset(market, title)) return;
   const down = MOVE_DOWN.test(title);
   const up = MOVE_UP.test(title);
   if (down === up) return;
@@ -220,17 +243,19 @@ function utcDay(time: number): string {
 }
 
 function searchName(symbol: string): string {
-  const display = SEARCH_NAMES[symbol];
-  return display && display.toUpperCase() !== symbol ? display : symbol;
+  const market = marketTicker(symbol) ?? symbol;
+  const display = SEARCH_NAMES[market];
+  return display && display.toUpperCase() !== market ? display : market;
 }
 
 /** Revalidate the public citation and copy only its safe metadata, including when reading older posts. */
 export function copyPublicFeedNews(news: FeedNews): FeedNews | null {
-  const symbol = ticker(news?.symbol);
-  if (!symbol) return null;
+  const symbol = requestedAsset(news?.symbol);
+  const market = marketTicker(news?.symbol);
+  if (!symbol || !market) return null;
   const title = safeTitle(news.title);
   const time = typeof news.publishedAt === 'string' ? isoTime(news.publishedAt) : NaN;
-  if (!title || !Number.isFinite(time) || !mentionsAsset(symbol, title)) return null;
+  if (!title || !Number.isFinite(time) || !mentionsAsset(market, title)) return null;
   const known = SOURCES.find(({ publisher }) => publisher === news?.publisher);
   if (known) {
     const url = safeUrl(known, news.url);
@@ -365,8 +390,9 @@ function pickMoves(
   for (const symbol of requested) {
     for (const { time, title, publisher, url } of reports) {
       const rssCrypto = publisher === 'Cointelegraph' || publisher === 'The Block';
-      if (publisher === 'MarketWatch' && !STOCKS.has(symbol)) continue;
-      if (rssCrypto && STOCKS.has(symbol)) continue;
+      const market = marketTicker(symbol) ?? symbol;
+      if (publisher === 'MarketWatch' && !STOCKS.has(market)) continue;
+      if (rssCrypto && STOCKS.has(market)) continue;
       const result = reportedMove(symbol, title);
       if (!result || (direction && result !== direction)) continue;
       matches.push({ symbol, result, title, publisher, url, publishedAt: new Date(time).toISOString() });
@@ -384,7 +410,7 @@ async function collectAssetMoves(
   const googleFeeds = await Promise.all(requested.map((symbol) =>
     loadFeed(googleSource(`${searchName(symbol)} after:${after} before:${before}`), GOOGLE_TIMEOUT_MS)));
   const rssSources = includeRss
-    ? SOURCES.filter(({ publisher }) => publisher !== 'MarketWatch' || requested.some((symbol) => STOCKS.has(symbol)))
+    ? SOURCES.filter(({ publisher }) => publisher !== 'MarketWatch' || requested.some((symbol) => STOCKS.has(marketTicker(symbol) ?? symbol)))
     : [];
   const rssFeeds = await Promise.all(rssSources.map((source) => loadFeed(source)));
   const reports = [...googleFeeds, ...rssFeeds].flatMap((feed) => feed ?? [])
@@ -397,7 +423,7 @@ export async function getPublicFeedAssetMoves(
   symbols: readonly string[], start: number, end: number, now: number, direction?: 'gain' | 'loss',
 ): Promise<ReportedAssetMove[]> {
   if (![start, end, now].every(Number.isFinite) || start >= end || end > now) return [];
-  const requested = [...new Set(symbols.map(ticker).filter((symbol): symbol is string => symbol !== null))].slice(0, 8);
+  const requested = [...new Set(symbols.map(requestedAsset).filter((symbol): symbol is string => symbol !== null))].slice(0, 8);
   if (!requested.length) return [];
   const found = await collectAssetMoves(requested, start, end, true, direction);
   const have = new Set(found.map(({ symbol }) => symbol));
@@ -414,12 +440,12 @@ export async function getPublicFeedAssetMoves(
 /** Optional attributed headline, independent of any price or portfolio performance explanation. */
 export async function getPublicFeedNews(symbols: readonly string[], now: number): Promise<FeedNews | undefined> {
   if (!Number.isFinite(now) || Math.abs(now) > 8.64e15) return;
-  const requested = [...new Set(symbols.map(ticker).filter((symbol): symbol is string => symbol !== null))]
+  const requested = [...new Set(symbols.map(requestedAsset).filter((symbol): symbol is string => symbol !== null))]
     .map((symbol) => ({ symbol, matches: matchTicker(symbol) }));
   if (!requested.length) return;
   const start = Math.floor(now / DAY_MS) * DAY_MS;
   const feeds = await Promise.all(SOURCES.filter(({ publisher }) =>
-    publisher !== 'MarketWatch' || requested.some(({ symbol }) => STOCKS.has(symbol))).map((source) => loadFeed(source)));
+    publisher !== 'MarketWatch' || requested.some(({ symbol }) => STOCKS.has(marketTicker(symbol) ?? symbol))).map((source) => loadFeed(source)));
   let newest: (Headline & { symbol: string }) | undefined;
   for (const feed of feeds) {
     for (const headline of feed ?? []) {
