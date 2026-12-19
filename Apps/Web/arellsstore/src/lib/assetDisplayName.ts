@@ -232,14 +232,19 @@ export function assetTicker(symbol: string): string {
 export function cleanIssuerName(raw: string): string | null {
   let text = raw.trim();
   if (!text) return null;
+  // Drop listing parentheticals like "(Class A)" or "(ADR)" before anything else so no "(" is left behind.
+  text = text.replace(/\(.*$/, ' ');
   text = text.split(/\b(?:COMMON STOCK|ORDINARY SHARE|CAPITAL STOCK|CLASS [A-Z]\b)/i)[0]?.trim() ?? text;
   text = text
     .replace(/\b(?:INCORPORATED|INC|CORP|LTD|PLC|LLC|LP|CO|COMPANY|HOLDINGS|GROUP|THE)\.?\b/gi, ' ')
+    .replace(/\s+N\.?V\.?$/i, ' ')
     .replace(/\s+/g, ' ')
-    .replace(/^[\s,./-]+|[\s,./-]+$/g, '')
+    .replace(/^[\s,./()&-]+|[\s,./()&-]+$/g, '')
     .trim();
   if (text.length < 2 || text.length > 40) return null;
-  if (/^[A-Z0-9 .&'+/-]+$/.test(text)) {
+  // Short all-caps single tokens (PDD, AMD, NXP) are tickers or acronyms; keep them as written.
+  const acronym = /^[A-Z0-9]{2,4}$/.test(text);
+  if (!acronym && /^[A-Z0-9 .&'+/-]+$/.test(text)) {
     text = text.toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
   }
   text = text.replace(/\s+(?:Class\s+)?[A-Z]$/i, '').trim();

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { PORTFOLIO_RANGES, type PublicPortfolioAgent, type PublicPortfolioSnapshot } from '../publicPortfolio';
 import { fundSnapshotNeedsDollars } from './publicPortfolios/fund';
 import { enrichFundSnapshotDollars, fetchFundSnapshot } from './publicPortfolios/fundSource';
@@ -72,9 +73,11 @@ const profiles = Object.freeze(roster.map(({ profile }) => profile));
 const sources = new Map<string, PortfolioSource>(
   [...roster, ...retiredRoster].map((source) => [source.profile.handle, source]),
 );
-const handles = [...sources.keys()];
+const syncTargets = [...sources.values()].map(({ profile, kind }) => ({ handle: profile.handle, kind }));
 const MAX_SNAPSHOT_AGE = 6 * HOUR;
-const FETCH_BUDGET = 14_000;
+const FETCH_BUDGET = 22_000;
+// Core Hyperliquid weight per account (portfolio + userFills + spot + ~11 dexes + 2 ledgers).
+const VAULT_CORE_WEIGHT = 210;
 
 /** The agents that write discussions. */
 export function listPublicPortfolioAgents(): readonly PublicPortfolioAgent[] {
@@ -92,7 +95,7 @@ export function isPublicPortfolioSnapshotStale(snapshot: Pick<PublicPortfolioSna
 /** Discussions need fresh data; profiles pass `maxAgeMs: Infinity` to show the last saved observation. */
 export async function readPublicPortfolioSnapshot(
   handle: string,
-  { maxAgeMs = MAX_SNAPSHOT_AGE }: { maxAgeMs?: number } = {},
+  { maxAgeMs = MAX_SNAPSHOT_AGE, repair = true }: { maxAgeMs?: number; repair?: boolean } = {},
 ): Promise<PublicPortfolioSnapshot | null> {
   const source = sources.get(handle.toLowerCase());
   if (!source) return null;
@@ -102,7 +105,7 @@ export async function readPublicPortfolioSnapshot(
     const age = Date.now() - Date.parse(saved.observedAt);
     if (!Number.isFinite(age) || age < -60_000 || age > maxAgeMs) return null;
     // Vault profiles with $ moves but a flat/missing % get opening equity repaired from Hyperliquid.
-    if (source.kind === 'vault') return repairVaultSnapshot(source, saved);
+    if (repair && source.kind === 'vault') return repairVaultSnapshot(source, saved);
     return saved;
   } catch {
     // An unavailable object is not a zero return.
@@ -110,43 +113,56 @@ export async function readPublicPortfolioSnapshot(
   }
 }
 
-/** Call every five minutes: each invocation processes at most four portfolios in the current UTC hour. */
+/** Call every five minutes: each invocation processes up to 4 Hyperliquid accounts + 8 StockFit ETFs. */
 export async function syncPublicPortfolioSnapshots() {
   const deadline = Date.now() + FETCH_BUDGET;
-  const claim = await acquireSync(handles);
+  const claim = await acquireSync(syncTargets);
   if (claim.status !== 'claimed') return claim;
 
   const info = hyperliquidClient(deadline);
   let markets: ReturnType<typeof fetchMarketMeta> | undefined;
   const succeeded: string[] = [];
   const failed: string[] = [];
-  try {
-    await Promise.all(claim.handles.map(async (handle) => {
-      try {
-        const source = sources.get(handle)!;
-        const saved = await savedSnapshotForSlot(source, claim.slot);
-        if (saved) {
-          // Same-hour hourly is immutable; still backfill fund AUM dollars onto latest.
-          const snapshot = source.kind === 'fund' && fundSnapshotNeedsDollars(saved)
-            ? await enrichFundSnapshotDollars(source.fund, saved, deadline)
-            : saved;
-          await publishSnapshot(source, claim.slot, snapshot);
-        } else {
-          const previous = await latestSnapshot(source);
-          const fresh = source.kind === 'vault'
-            ? await fetchVaultSnapshot(info, source.address, await (markets ??= fetchMarketMeta(info)), previous)
-            : await fetchFundSnapshot(source.fund, previous, deadline);
-          if (previous && Date.parse(previous.observedAt) > Date.parse(fresh.observedAt)) throw new Error('Public API clock moved backward');
-          await publishSnapshot(source, claim.slot, {
-            ...fresh,
-            trades: mergeTrades(previous?.trades ?? [], fresh.trades, Date.now(), fresh.discussionPerformance?.periodEnd),
-          });
-        }
-        succeeded.push(handle);
-      } catch {
-        failed.push(handle);
+  const syncHandle = async (handle: string, reserveWeight = 0) => {
+    try {
+      const source = sources.get(handle)!;
+      const saved = await savedSnapshotForSlot(source, claim.slot);
+      if (saved) {
+        // Same-hour hourly is immutable; still backfill fund AUM dollars onto latest.
+        const snapshot = source.kind === 'fund' && fundSnapshotNeedsDollars(saved)
+          ? await enrichFundSnapshotDollars(source.fund, saved, deadline)
+          : saved;
+        await publishSnapshot(source, claim.slot, snapshot);
+      } else {
+        const previous = await latestSnapshot(source);
+        const fresh = source.kind === 'vault'
+          ? await fetchVaultSnapshot(info, source.address, await (markets ??= fetchMarketMeta(info)), previous, reserveWeight)
+          : await fetchFundSnapshot(source.fund, previous, deadline);
+        if (previous && Date.parse(previous.observedAt) > Date.parse(fresh.observedAt)) throw new Error('Public API clock moved backward');
+        await publishSnapshot(source, claim.slot, {
+          ...fresh,
+          trades: mergeTrades(previous?.trades ?? [], fresh.trades, Date.now(), fresh.discussionPerformance?.periodEnd),
+        });
       }
-    }));
+      succeeded.push(handle);
+    } catch {
+      failed.push(handle);
+    }
+  };
+  const vaultHandles = claim.handles.filter((handle) => sources.get(handle)?.kind === 'vault');
+  const fundHandles = claim.handles.filter((handle) => sources.get(handle)?.kind === 'fund');
+  try {
+    // Run StockFit ETFs concurrently while pacing Hyperliquid accounts sequentially to prevent 429 bursts.
+    await Promise.all([
+      Promise.all(fundHandles.map((handle) => syncHandle(handle))),
+      (async () => {
+        for (let i = 0; i < vaultHandles.length; i++) {
+          if (i > 0 && deadline - Date.now() > 2_000) await delay(200);
+          const remaining = vaultHandles.length - 1 - i;
+          await syncHandle(vaultHandles[i], remaining * VAULT_CORE_WEIGHT);
+        }
+      })(),
+    ]);
     return {
       status: failed.length ? 'partial' as const : 'synced' as const,
       slot: new Date(claim.slot).toISOString(),

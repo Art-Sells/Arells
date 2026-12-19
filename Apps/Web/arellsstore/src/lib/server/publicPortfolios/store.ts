@@ -16,12 +16,13 @@ function snapshotAddsFundDollars(current: PublicPortfolioSnapshot, next: PublicP
 
 const PREFIX = publicPortfolioStoragePrefix('public-portfolios');
 const CONTROL = `${PREFIX}control.json`;
-// Hyperliquid's shared weight budget only fits about four vault refreshes per tick.
-const CHUNK = 4;
+// Hyperliquid's shared weight budget fits 4 accounts per tick; StockFit ETFs can batch faster.
+const VAULT_CHUNK = 4;
+const FUND_CHUNK = 8;
 const COOLDOWN = 20_000;
 const LEASE_DURATION = 45_000;
 const ATTEMPTS_PER_HOUR = 3;
-const S3_TIMEOUT = 3_000;
+const S3_TIMEOUT = 8_000;
 
 type Versioned<T> = { value: T; etag: string };
 type Budget = { attempts: number; done: boolean };
@@ -78,22 +79,35 @@ async function put(key: string, value: unknown, etag?: string): Promise<boolean>
   }
 }
 
-export async function acquireSync(handles: readonly string[]): Promise<Claim | Skip> {
+type SyncTarget = string | { handle: string; kind: 'vault' | 'fund' };
+
+export async function acquireSync(targets: readonly SyncTarget[]): Promise<Claim | Skip> {
+  const entries = targets.map((target) => typeof target === 'string'
+    ? { handle: target, kind: 'vault' as const }
+    : target);
+  const handles = entries.map((entry) => entry.handle);
   for (let attempt = 0; attempt < 4; attempt++) {
     const current = await get<Control>(CONTROL);
     const now = Date.now();
     const slot = now - (now % HOUR);
     const state = current?.value;
     if (state && (state.slot > slot || (state.lease && state.lease.expiresAt > now))) return { status: 'busy' };
-    const budget = state?.slot === slot ? state.budget : {};
-    const pending = handles.filter((handle) => !budget[handle]?.done);
+    // Keep finishing an in-progress pass across UTC hour boundaries so tail accounts never starve.
+    const prior = state?.budget ?? {};
+    const priorIncomplete = state && state.slot < slot && handles.some((handle) => !prior[handle]?.done);
+    const budget = state?.slot === slot || priorIncomplete ? prior : {};
+    const pending = entries.filter(({ handle }) => !budget[handle]?.done);
     if (!pending.length) return { status: 'complete' };
-    const eligible = pending.filter((handle) => (budget[handle]?.attempts ?? 0) < ATTEMPTS_PER_HOUR);
+    const eligible = pending.filter(({ handle }) => (budget[handle]?.attempts ?? 0) < ATTEMPTS_PER_HOUR);
     if (!eligible.length) return { status: 'retry-exhausted' };
     // Covers requests made late in the prior invocation, even after cold starts
     // or an hourly boundary; reserve across all handles before any provider I/O.
     if (state && now - state.lastStartedAt < COOLDOWN + LEASE_DURATION) return { status: 'cooled-down' };
-    const selection = eligible.sort((a, b) => (budget[a]?.attempts ?? 0) - (budget[b]?.attempts ?? 0)).slice(0, CHUNK);
+    const byAttempts = (a: { handle: string }, b: { handle: string }) =>
+      (budget[a.handle]?.attempts ?? 0) - (budget[b.handle]?.attempts ?? 0);
+    const vaultBatch = eligible.filter((entry) => entry.kind === 'vault').sort(byAttempts).slice(0, VAULT_CHUNK);
+    const fundBatch = eligible.filter((entry) => entry.kind === 'fund').sort(byAttempts).slice(0, FUND_CHUNK);
+    const selection = [...vaultBatch, ...fundBatch].map((entry) => entry.handle);
     const token = randomUUID();
     const next = {
       slot,

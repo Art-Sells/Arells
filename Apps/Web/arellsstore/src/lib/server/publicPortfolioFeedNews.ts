@@ -177,15 +177,28 @@ function safeTitle(value: unknown): string | null {
 
 function safePublisher(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const publisher = value.replace(/\s+/gu, ' ').trim();
-  return PUBLISHER_NAME.test(publisher) ? publisher : null;
+  const cleaned = value.replace(/\s+/gu, ' ').trim()
+    .replace(/\s+(?:[-–—|:]\s+.*|Breaking News\b.*)$/iu, '')
+    .trim();
+  return PUBLISHER_NAME.test(cleaned) ? cleaned : null;
+}
+
+function cleanHeadline(title: string, publisher: string | null): string | null {
+  let cleaned = title
+    .replace(/^(?:video|watch|live|breaking|analysis|opinion|update)\s*[:|-]?\s+/iu, '')
+    .trim();
+  if (publisher) {
+    const escaped = publisher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleaned = cleaned.replace(new RegExp(`\\s+[-–—|]\\s+${escaped}(?:\\s+[-–—|].*)?$`, 'iu'), '').trim();
+  }
+  return safeTitle(cleaned);
 }
 
 function splitGoogleTitle(title: string): { title: string; publisher: string | null } {
   const match = /^(.*) - ([^-]{2,60})$/.exec(title);
   if (!match) return { title, publisher: null };
   const publisher = safePublisher(match[2]);
-  const headline = safeTitle(match[1]);
+  const headline = cleanHeadline(match[1], publisher);
   return publisher && headline ? { title: headline, publisher } : { title, publisher: null };
 }
 
@@ -308,8 +321,10 @@ function parseFeed(source: Source, xml: string): Headline[] {
       let publisher = source.publisher;
       if (source.google && title) {
         const split = splitGoogleTitle(title);
-        title = split.title;
         publisher = safePublisher(item.source) ?? split.publisher ?? '';
+        title = cleanHeadline(split.title, publisher || split.publisher);
+      } else if (title) {
+        title = cleanHeadline(title, publisher || null);
       }
       const url = safeUrl(source, item.link);
       const time = item.pubDate ? rssTime(item.pubDate) : NaN;

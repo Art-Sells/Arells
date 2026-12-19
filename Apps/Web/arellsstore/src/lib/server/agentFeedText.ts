@@ -16,6 +16,10 @@ export type PublicDraftFacts = {
   peerHasHistory?: boolean;
   /** Verified sell the last comment may mention. The buy is still required. */
   peerSaleSymbol?: string;
+  /** True when the verified sell is on the same asset as the cited buy. */
+  peerSaleSameAsset?: boolean;
+  /** True when the verified sell occurred on the same UTC calendar day as the cited buy. */
+  peerSaleSameDay?: boolean;
   /** True when the decision names a short ticker that still needs a What-is / trigger / why path. */
   tickerFollowUp?: boolean;
   /** Ticker → display name for this draft (snapshot names + static map). */

@@ -185,10 +185,12 @@ function holdingsFrom(rows: unknown[], read: (row: Record<string, unknown>) => F
 }
 
 const holding = (ticker: unknown, shares: unknown, weight: unknown, name?: unknown): FundHolding | null => {
-  const symbol = typeof ticker === 'string' ? ticker.trim().toUpperCase() : '';
+  // StockFit includes Bloomberg-style US exchange suffixes (e.g. "NTSK US") on some issuers.
+  const symbol = typeof ticker === 'string' ? ticker.trim().toUpperCase().replace(/\s+US$/, '') : '';
   const percent = finite(weight);
   const count = finite(shares);
-  if (!TICKER.test(symbol) || percent === null || percent <= 0) return null;
+  // 5-letter US tickers ending in XXX (e.g. FGXXX, SPAXX-style sweeps) are money-market cash funds, not stocks.
+  if (!TICKER.test(symbol) || /^[A-Z]{2}XXX$/.test(symbol) || percent === null || percent <= 0) return null;
   const label = typeof name === 'string' ? cleanIssuerName(name) ?? undefined : undefined;
   return {
     ticker: symbol,

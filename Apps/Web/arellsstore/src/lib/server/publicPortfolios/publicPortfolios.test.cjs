@@ -342,17 +342,16 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
   const roster = api.listPublicPortfolioAgents();
   const stable = roster[0].handle;
   const everyone = [...sources, ...retiredRoster].map(({ profile }) => profile);
-  assert.equal(roster.length, 63);
+  assert.equal(roster.length, 100);
   assert.equal(retiredRoster.length, 0);
-  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [20, 43]);
-  assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 63);
-  assert.equal(new Set(everyone.map((p) => p.handle)).size, 63);
-  assert.ok(everyone.every((p) => p.handle.startsWith('market-') && fs.existsSync(path.resolve(__dirname, '../../../../public', '.' + p.avatarUrl))));
+  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [50, 50]);
+  assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 100);
+  assert.equal(new Set(everyone.map((p) => p.handle)).size, 100);
+  assert.ok(everyone.every((p) => p.handle.startsWith('market-') && (!p.avatarUrl || fs.existsSync(path.resolve(__dirname, '../../../../public', '.' + p.avatarUrl)))));
   assert.equal(api.getPublicPortfolioAgentByHandle(stable.toUpperCase()), roster[0]);
   assert.ok(roster.some((agent) => agent.handle === 'market-kite-9'));
   assert.equal(api.getPublicPortfolioAgentByHandle('missing'), null);
-  const fund = sources.find((source) => source.kind === 'fund' && source.fund !== 'ARKK').profile.handle;
-  const ark = sources.find((source) => source.kind === 'fund' && source.fund === 'ARKK').profile.handle;
+  const fund = sources.find((source) => source.kind === 'fund').profile.handle;
   const savedFetch = global.fetch;
   const savedClock = Date.now;
   const savedKey = process.env.STOCKFIT_API_KEY;
@@ -373,7 +372,7 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     }
     if (href.startsWith('https://api.stockfit.io/v1/api/fund/holdings/daily?')) {
       return Response.json({ totalResults: 1, reportDate: '2026-12-08', data: [
-        { ticker: 'MSFT', title: 'Equity', name: 'MICROSOFT CORP', pctVal: 5.29, balance: 100, units: 'NS' },
+        { ticker: 'MSFT US', title: 'Equity', name: 'MICROSOFT CORP', pctVal: 5.29, balance: 100, units: 'NS' },
       ] });
     }
     if (href.startsWith('https://api.stockfit.io/v1/api/fund/profile?')) {
@@ -414,14 +413,12 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.equal(portfolioRequests, 4);
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
     let sawFundsDone = false;
-    // Stay inside the same UTC hour: cooldown is ~65s, and 63 agents need ~16 ticks.
+    // Stay inside the same UTC hour: 4 Hyperliquid + 8 StockFit ETFs per tick finish all 100 in 13 ticks.
     for (let i = 0; i < 20; i++) {
       clock += 2 * 60_000;
       const status = (await api.syncPublicPortfolioSnapshots()).status;
-      // Active list is 20 vaults then 43 funds. Funds finish after the vault pass.
-      if (!sawFundsDone && priceRequests === 43) {
+      if (!sawFundsDone && priceRequests === 50) {
         sawFundsDone = true;
-        assert.equal(portfolioRequests, 20, 'all vaults sync before the fund pass completes');
       }
       if (status === 'complete') break;
       assert.equal(status, 'synced');
@@ -429,10 +426,9 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     clock += 2 * 60_000;
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'complete');
     assert.ok(sawFundsDone, 'all funds refresh before the hour completes');
-    assert.equal(portfolioRequests, 20);
-    assert.equal(priceRequests, 43);
-    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 63);
-    assert.ok([...s3.entries.keys()].some((key) => key.endsWith(`/${ark}/etf-arkk/latest.json`)));
+    assert.equal(portfolioRequests, 50);
+    assert.equal(priceRequests, 50);
+    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 100);
     assert.equal((await api.readPublicPortfolioSnapshot('market-kite-9')).pnlUsd['24hr'], 1);
     const snapshot = await api.readPublicPortfolioSnapshot(stable);
     assert.equal(snapshot.pnlUsd['24hr'], 1);
@@ -447,11 +443,6 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.deepEqual(etf.holdings, [{ symbol: 'MSFT', tone: 'stock', name: 'Microsoft' }]);
     assert.equal(etf.holdingsUnavailable, undefined);
     assert.deepEqual(etf.trades, []);
-    const arkk = await api.readPublicPortfolioSnapshot(ark);
-    assert.deepEqual(arkk.holdings, [{ symbol: 'TSLA', tone: 'stock', name: 'Tesla' }]);
-    assert.equal(arkk.holdingsUnavailable, undefined);
-    assert.ok(Math.abs(arkk.pnlUsd['24hr'] - 500_000) < 1e-6);
-    assert.deepEqual(arkk.trades.map(({ symbol, action, realizedPnlUsd }) => [symbol, action, realizedPnlUsd]), [['TSLA', 'bought', null]]);
     clock += HOUR;
     upstreamFailure = true;
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'partial');
@@ -460,6 +451,123 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
   } finally {
     Date.now = savedClock;
+    global.fetch = savedFetch;
+    if (savedKey === undefined) delete process.env.STOCKFIT_API_KEY;
+    else process.env.STOCKFIT_API_KEY = savedKey;
+  }
+});
+
+test('incomplete hourly sync pass carries remaining accounts across UTC hour boundaries instead of starving tail accounts', async () => {
+  const s3 = memoryS3();
+  const store = loader({
+    '../awsS3': { getServerS3: () => s3.io, isMissingS3Object: (err) => err?.statusCode === 404 },
+    '../s3Bucket': { s3BucketNameOrThrow: () => 'no-real-bucket' },
+  })('./store');
+  const targets = [
+    ...Array.from({ length: 6 }, (_, i) => ({ handle: `v-${i}`, kind: 'vault' })),
+    ...Array.from({ length: 10 }, (_, i) => ({ handle: `f-${i}`, kind: 'fund' })),
+  ];
+  const savedClock = Date.now;
+  let clock = Date.parse('2026-12-09T11:58:00.000Z');
+  Date.now = () => clock;
+  try {
+    const first = await store.acquireSync(targets);
+    assert.equal(first.status, 'claimed');
+    assert.deepEqual(first.handles, ['v-0', 'v-1', 'v-2', 'v-3', 'f-0', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6', 'f-7']);
+    await store.finishSync(first, first.handles);
+
+    // Advance across the UTC hour boundary before the pass finishes.
+    clock = Date.parse('2026-12-09T12:02:00.000Z');
+    const second = await store.acquireSync(targets);
+    assert.equal(second.status, 'claimed');
+    assert.deepEqual(second.handles, ['v-4', 'v-5', 'f-8', 'f-9'], 'tail accounts finish before restarting the roster');
+    await store.finishSync(second, second.handles);
+
+    clock += 4 * 60_000;
+    const done = await store.acquireSync(targets);
+    assert.equal(done.status, 'complete');
+  } finally {
+    Date.now = savedClock;
+  }
+});
+
+test('StockFit fund sync backfills verified historical buys across daily and quarterly N-PORT reportDates and filters cash sweep tickers', async () => {
+  const fundSource = loader()('./fundSource');
+  const savedFetch = global.fetch;
+  const savedKey = process.env.STOCKFIT_API_KEY;
+  process.env.STOCKFIT_API_KEY = 'test-key';
+  const calls = [];
+  const priceBars = [
+    [Date.parse('2026-12-07T21:00:00Z'), 100],
+    [Date.parse('2026-12-08T21:00:00Z'), 102],
+  ];
+  const steady = [
+    { ticker: 'NVDA', name: 'NVIDIA CORP', pctVal: 18, balance: 1_000, units: 'NS' },
+    { ticker: 'TSM', name: 'TAIWAN SEMI', pctVal: 12, balance: 900, units: 'NS' },
+    { ticker: 'ASML', name: 'ASML HOLDING', pctVal: 10, balance: 800, units: 'NS' },
+    { ticker: 'QCOM', name: 'QUALCOMM INC', pctVal: 8, balance: 700, units: 'NS' },
+    { ticker: 'TXN', name: 'TEXAS INSTRUMENTS', pctVal: 7, balance: 650, units: 'NS' },
+    { ticker: 'MU', name: 'MICRON TECH', pctVal: 6, balance: 600, units: 'NS' },
+  ];
+  global.fetch = async (url) => {
+    const parsed = new URL(String(url));
+    const reportDate = parsed.searchParams.get('reportDate');
+    calls.push(`${parsed.pathname}:${reportDate ?? 'latest'}`);
+    if (parsed.pathname.endsWith('/api/price/history')) return Response.json({ data: priceBars });
+    if (parsed.pathname.endsWith('/api/fund/profile')) return Response.json({ netAssets: 500_000_000 });
+    if (parsed.pathname.endsWith('/api/fund/holdings/daily') && !reportDate) {
+      return Response.json({
+        reportDate: '2026-12-08',
+        data: [
+          ...steady,
+          { ticker: 'AMD', name: 'AMD INC', pctVal: 12, balance: 600, units: 'NS' },
+          { ticker: 'AVGO', name: 'BROADCOM INC', pctVal: 10, balance: 500, units: 'NS' },
+          { ticker: 'INTC', name: 'INTEL CORP', pctVal: 8, balance: 400, units: 'NS' },
+          { ticker: 'FGXXX', name: 'FIRST AMERICAN GOVT OBLIG', pctVal: 2, balance: 999, units: 'NS' },
+        ],
+      });
+    }
+    if (parsed.pathname.endsWith('/api/fund/holdings/daily') && reportDate) {
+      // Simulate daily history showing identical positions (no buy yet) so backfill steps into quarterly N-PORT.
+      return Response.json({
+        reportDate,
+        data: [
+          ...steady,
+          { ticker: 'AMD', name: 'AMD INC', pctVal: 12, balance: 600, units: 'NS' },
+          { ticker: 'AVGO', name: 'BROADCOM INC', pctVal: 10, balance: 500, units: 'NS' },
+          { ticker: 'INTC', name: 'INTEL CORP', pctVal: 8, balance: 400, units: 'NS' },
+        ],
+      });
+    }
+    if (parsed.pathname.endsWith('/api/fund/holdings') && reportDate) {
+      // Earlier quarterly N-PORT filing had steady core holdings and fewer shares in AMD/AVGO/INTC -> 3 verified buys!
+      return Response.json({
+        reportDate,
+        data: [
+          ...steady,
+          { ticker: 'AMD', name: 'AMD INC', pctVal: 6, balance: 300, units: 'NS' },
+          { ticker: 'AVGO', name: 'BROADCOM INC', pctVal: 5, balance: 250, units: 'NS' },
+          { ticker: 'INTC', name: 'INTEL CORP', pctVal: 3, balance: 150, units: 'NS' },
+        ],
+      });
+    }
+    return new Response(null, { status: 404 });
+  };
+  const savedNow = Date.now;
+  Date.now = () => now;
+  try {
+    const first = await fundSource.fetchFundSnapshot('SMH', null, now + 15_000);
+    assert.ok(!first.holdings.some((h) => h.symbol === 'FGXXX'), 'money-market sweep ticker is filtered out');
+    const buys = first.trades.filter((t) => t.action === 'bought');
+    assert.ok(buys.length >= 3, `expected >= 3 backfilled buys, got ${buys.length}`);
+    assert.ok(calls.some((c) => c.startsWith('/v1/api/fund/holdings:')), 'quarterly N-PORT endpoint was queried');
+
+    // Once verified buys are already saved in previous.trades, later syncs skip historical backfill.
+    calls.length = 0;
+    await fundSource.fetchFundSnapshot('SMH', first, now + 15_000);
+    assert.ok(!calls.some((c) => c.includes(':202')), `expected no historical backfill calls, got ${JSON.stringify(calls)}`);
+  } finally {
+    Date.now = savedNow;
     global.fetch = savedFetch;
     if (savedKey === undefined) delete process.env.STOCKFIT_API_KEY;
     else process.env.STOCKFIT_API_KEY = savedKey;

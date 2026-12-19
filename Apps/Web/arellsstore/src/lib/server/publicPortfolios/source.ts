@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { asRecord, dailyPerformance, normalizeFills, normalizeHoldings, readPortfolio, readSpotMeta, TRADE_RETENTION } from './normalize';
 
 const ENDPOINT = 'https://api.hyperliquid.xyz/info';
@@ -43,26 +44,33 @@ export async function readCappedJson(response: Response): Promise<unknown> {
 export function hyperliquidClient(deadline: number) {
   let spent = 0;
   let throttled = false;
-  return async function info(type: keyof typeof weights, params: Record<string, unknown> = {}): Promise<unknown> {
-    const timeLeft = deadline - Date.now();
+  async function info(type: keyof typeof weights, params: Record<string, unknown> = {}): Promise<unknown> {
     const weight = weights[type];
-    if (throttled || spent + weight > MAX_WEIGHT || timeLeft <= 0) throw new Error('Public API budget exhausted');
-    spent += weight;
-    const response = await fetch(ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...params, type }),
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(Math.min(timeLeft, REQUEST_MS)),
-    });
-    if (!response.ok) {
-      if (response.status === 429) throttled = true;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const timeLeft = deadline - Date.now();
+      if (throttled || spent + weight > MAX_WEIGHT || timeLeft <= 0) throw new Error('Public API budget exhausted');
+      spent += weight;
+      const response = await fetch(ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...params, type }),
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(Math.min(timeLeft, REQUEST_MS)),
+      });
+      if (response.ok) return readCappedJson(response);
       await response.body?.cancel();
+      if (response.status === 429 && attempt === 0 && deadline - Date.now() > 1_500 && spent + weight <= MAX_WEIGHT) {
+        await delay(750);
+        continue;
+      }
+      if (response.status === 429) throttled = true;
       throw new Error(`Public API returned HTTP ${response.status}`);
     }
-    return readCappedJson(response);
-  };
+    throw new Error('Public API budget exhausted');
+  }
+  info.remainingWeight = () => (throttled ? 0 : Math.max(0, MAX_WEIGHT - spent));
+  return info;
 }
 
 type Info = ReturnType<typeof hyperliquidClient>;
@@ -87,7 +95,11 @@ export async function fetchMarketMeta(info: Info) {
 type MarketMeta = Awaited<ReturnType<typeof fetchMarketMeta>>;
 
 export async function fetchVaultSnapshot(
-  info: Info, address: string, markets: MarketMeta, previous?: { trades?: { occurredAt: string }[] } | null,
+  info: Info,
+  address: string,
+  markets: MarketMeta,
+  previous?: { trades?: { occurredAt: string }[] } | null,
+  reserveWeight = 0,
 ) {
   // userFills provides the latest capped page. Asking for an old startTime can
   // return an old capped page and silently miss the most recent executions.
@@ -99,9 +111,9 @@ export async function fetchVaultSnapshot(
   const parsed = readPortfolio(portfolio, Date.now());
   const dailyWindow = parsed.dailyWindow;
   const derivatives: unknown[] = [];
-  // Limit in-flight requests per vault and wait for every reservation to settle.
-  for (let i = 0; i < markets.dexes.length; i += 4) {
-    derivatives.push(...await settled(markets.dexes.slice(i, i + 4)
+  // Keep per-second burst low across Hyperliquid's perp dexes to avoid IP 429s.
+  for (let i = 0; i < markets.dexes.length; i += 2) {
+    derivatives.push(...await settled(markets.dexes.slice(i, i + 2)
       .map((dex) => info('clearinghouseState', { user: address, ...(dex ? { dex } : {}) }))));
   }
   const performanceFor = async (window: typeof dailyWindow) => {
@@ -128,13 +140,23 @@ export async function fetchVaultSnapshot(
     periodStart: new Date(dailyWindow.start.time).toISOString(),
     periodEnd: new Date(dailyWindow.end.time).toISOString(),
   } : null;
+  const discussionWindow = parsed.discussionWindow;
+  const discussionFallback = discussionWindow && discussionWindow.start.equity > 0
+    ? {
+      changePercent: ((discussionWindow.end.pnl - discussionWindow.start.pnl) / discussionWindow.start.equity) * 100,
+      periodStart: new Date(discussionWindow.start.time).toISOString(),
+      periodEnd: new Date(discussionWindow.end.time).toISOString(),
+    }
+    : null;
   return {
     observedAt: parsed.observedAt,
     performance: daily?.performance ?? (dailyPercent != null && dailyPeriod
       ? { changePercent: dailyPercent, ...dailyPeriod }
       : null),
     discussionDay: parsed.discussionDay,
-    discussionPerformance: discussion?.performance ?? null,
+    discussionPerformance: discussion?.performance ?? (
+      discussionFallback && Number.isFinite(discussionFallback.changePercent) ? discussionFallback : null
+    ),
     pnlUsd: { ...parsed.pnlUsd, '24hr': dailyAmount != null && Number.isFinite(dailyAmount) ? dailyAmount : null },
     pnlPercent: {
       ...parsed.pnlPercent,
@@ -149,13 +171,18 @@ export async function fetchVaultSnapshot(
       ...(dailyPeriod && { '24hr': dailyPeriod }),
     },
     holdings: normalizeHoldings(spotState, derivatives, markets.spot),
-    trades: await vaultTrades(info, address, markets.spot, fills, previous?.trades ?? []),
+    trades: await vaultTrades(info, address, markets.spot, fills, previous?.trades ?? [], reserveWeight),
   };
 }
 
-/** Latest fills, plus older pages so saved history can reach back toward ten years. */
+/** Latest fills, plus older pages when leftover weight budget permits. */
 async function vaultTrades(
-  info: Info, address: string, spot: MarketMeta['spot'], latest: unknown, previous: { occurredAt: string }[],
+  info: Info,
+  address: string,
+  spot: MarketMeta['spot'],
+  latest: unknown,
+  previous: { occurredAt: string }[],
+  reserveWeight = 0,
 ) {
   const now = Date.now();
   const trades = normalizeFills(latest, spot, address, now);
@@ -179,7 +206,9 @@ async function vaultTrades(
   }
   if (!(start < end) || !times.length) return trades;
   try {
+    // Only spend backfill weight that won't starve the remaining accounts in this sync tick.
     for (let page = 0; page < 2 && start < end; page++) {
+      if (info.remainingWeight() - weights.userFillsByTime < reserveWeight) break;
       const raw = await info('userFillsByTime', { user: address, startTime: start, endTime: end, aggregateByTime: false });
       if (!Array.isArray(raw) || !raw.length) break;
       trades.push(...normalizeFills(raw, spot, address, now));

@@ -13,6 +13,7 @@
 
 After launch, fix:
 - Size of long names?
+- We have the top 100 top performing ETFs of the last 5 years listed as Agents ready to help your investments never die.
 
 
 ### Daily:

@@ -306,7 +306,7 @@ export function reservePublicFeedCall(lease: Lease, dailyCap: number, deadline: 
 
 export function reservePublicFeedPost(
   lease: Lease, id: string, postCap: number, deadline: number,
-  options: { author?: string; commenters: readonly string[]; maxPerCommenter: number; spacingMs: number; result?: PostResult } =
+  options: { author?: string; commenters: readonly string[]; maxPerCommenter: number; spacingMs: number; result?: PostResult; allowMixFallback?: boolean } =
     { commenters: [], maxPerCommenter: 2, spacingMs: 0 },
 ): Promise<boolean> {
   return changeControl(deadline, async (state, now) => {
@@ -314,7 +314,9 @@ export function reservePublicFeedPost(
     const result = options.result;
     const pending = state.pendingPost;
     if (result !== undefined) {
-      if (!PUBLIC_POST_ID.test(id) || (result !== 'flat' && result !== state.mix?.kind)) return { result: false };
+      if (!PUBLIC_POST_ID.test(id) || (result !== 'flat' && result !== state.mix?.kind && !options.allowMixFallback)) {
+        return { result: false };
+      }
       if (pending) return { result: pending.id === id && pending.result === result };
     }
     const authoredId = options.author && state.authors?.[options.author];

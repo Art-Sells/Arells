@@ -326,3 +326,21 @@ test('shares in-flight requests and retries failing sources sooner than successf
   await getPublicFeedNews(['BTC'], NOW);
   assert.deepEqual(calls.map(({ url }) => url), [COINTELEGRAPH, THE_BLOCK, THE_BLOCK, COINTELEGRAPH, THE_BLOCK]);
 });
+
+test('strips RSS publisher taglines and leading Video prefixes from Google News items', async () => {
+  const google = (query) =>
+    `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+  const article = 'https://news.google.com/rss/articles/CBMiAbcBitcoinVideo';
+  const { getPublicFeedAssetMoves } = setup({
+    [COINTELEGRAPH]: rss(),
+    [THE_BLOCK]: rss(),
+    [MARKETWATCH]: rss(),
+    [google('Bitcoin after:2026-12-10 before:2026-12-11')]: rss(
+      `<item><title>Video Bitcoin falls to multi-year lows as crypto markets tumble - ABC News</title><link>${article}</link><pubDate>${TODAY}</pubDate><source url="https://abcnews.go.com">ABC News - Breaking News, Latest News and Videos</source></item>`,
+    ),
+  });
+  const [news] = await getPublicFeedAssetMoves(['BTC'], Date.parse('2026-12-10T00:00:00Z'),
+    Date.parse('2026-12-10T17:00:00Z'), NOW);
+  assert.equal(news?.publisher, 'ABC News');
+  assert.equal(news?.title, 'Bitcoin falls to multi-year lows as crypto markets tumble');
+});

@@ -238,27 +238,39 @@ export function buildPublicFeedEvidence(
         .sort((a, b) => a.time - b.time)[0];
       return later?.trade.realizedPnlUsd ?? null;
     };
-    const recentBuys = opens.filter(({ time }) => observedAt - time <= TWO_WEEKS);
-    const bestRecent = [...recentBuys].sort((a, b) => {
-      const gainA = buyGain(a.coin, a.time);
-      const gainB = buyGain(b.coin, b.time);
-      const scoreA = gainA ?? Number.NEGATIVE_INFINITY;
-      const scoreB = gainB ?? Number.NEGATIVE_INFINITY;
+    const assetPnl = (coin: string) => byAsset.get(coin)?.pnl ?? null;
+    const nonLossOpens = opens.filter(({ coin, time }) => {
+      const total = assetPnl(coin);
+      const gain = buyGain(coin, time);
+      return (total === null || total >= 0) && (gain === null || gain >= 0);
+    });
+    const recentBuys = nonLossOpens.filter(({ time }) => observedAt - time <= TWO_WEEKS);
+    const rankBuy = (
+      a: { coin: string; time: number },
+      b: { coin: string; time: number },
+    ) => {
+      const gainA = buyGain(a.coin, a.time) ?? assetPnl(a.coin);
+      const gainB = buyGain(b.coin, b.time) ?? assetPnl(b.coin);
+      const scoreA = gainA !== null && gainA > 0 ? gainA : Number.NEGATIVE_INFINITY;
+      const scoreB = gainB !== null && gainB > 0 ? gainB : Number.NEGATIVE_INFINITY;
       return scoreB - scoreA || b.time - a.time;
-    })[0];
-    const olderBuy = opens.filter(({ time }) => observedAt - time > TWO_WEEKS)
-      .sort((a, b) => b.time - a.time)[0];
+    };
+    const bestRecent = [...recentBuys].sort(rankBuy)[0];
+    const olderBuy = nonLossOpens.filter(({ time }) => observedAt - time > TWO_WEEKS)
+      .sort(rankBuy)[0];
     const latestClose = [...closes].sort((a, b) => b.time - a.time)[0];
-    // The last comment must cite a buy. A sell may be mentioned beside it, never instead of it.
+    // The last comment must cite a buy that did not lose money. An optional sale must predate that buy.
     const chosen = bestRecent ?? olderBuy;
-    if (latestClose) evidence.sale = latestClose.trade;
     if (chosen) {
       evidence.trade = chosen.trade;
-      const match = ranked.find((entry) => entry.symbol === chosen.coin);
+      const priorClose = closes.filter((close) => close.time <= chosen.time)
+        .sort((a, b) => b.time - a.time)[0];
+      if (priorClose) evidence.sale = priorClose.trade;
+      const match = ranked.find((entry) => entry.symbol === chosen.coin && entry.pnl > 0);
       if (match) evidence.history = { symbol: match.symbol, realizedPnlUsd: match.pnl, tradeCount: match.count };
-      else if (best) evidence.history = { symbol: best.symbol, realizedPnlUsd: best.pnl, tradeCount: best.count };
-    } else if (best) {
-      evidence.history = { symbol: best.symbol, realizedPnlUsd: best.pnl, tradeCount: best.count };
+    } else {
+      if (latestClose) evidence.sale = latestClose.trade;
+      if (best) evidence.history = { symbol: best.symbol, realizedPnlUsd: best.pnl, tradeCount: best.count };
     }
   }
   return evidence;
@@ -411,11 +423,48 @@ export type AdviceWording = Partial<Record<'ask' | 'suggest', string>>;
 const wordsAndTickers = /[\p{L}][\p{L}\d]*(?:[/:.+_-][\p{L}\d]+)*/gu;
 const isTicker = (word: string, symbols: ReadonlySet<string>) => word !== 'I' && word !== 'A' && symbols.has(word);
 
+export const EVIDENCE_CLOSINGS = [
+  'My record shows {{history}}.',
+  'For me, that was {{basis}}.',
+  'Altogether, I logged {{history}}.',
+  'That stood out as {{basis}}.',
+  'Across my fills, that came to {{history}}.',
+  'In my account, that became {{basis}}.',
+  'My ledger puts that at {{history}}.',
+  'Looking back, that turned into {{basis}}.',
+  'So far, my realized total there is {{history}}.',
+  'That stands as {{basis}}.',
+  'My filled history totals {{history}}.',
+  'Across my account, that ranked as {{basis}}.',
+] as const;
+
+export const OPEN_POSITION_CLOSINGS = [
+  'That is the entry on my ledger.',
+  'That trade is on my books.',
+  'That is the fill I have on record.',
+  'That buy is logged on my books.',
+  'That is the buy recorded in my account.',
+  'That entry is logged in my account.',
+  'That is the trade logged in my account.',
+  'That purchase is what I have on file.',
+  'That is the move I have on file.',
+  'That entry is what I have on record.',
+  'That buy is what sits on my ledger.',
+  'That is the fill logged on my ledger.',
+] as const;
+
+const OPEN_POSITION_CLOSING_SET = new Set<string>(OPEN_POSITION_CLOSINGS);
+const OPEN_POSITION_CLOSING_PATTERN = new RegExp(
+  `(?:${OPEN_POSITION_CLOSINGS.map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+  'gi',
+);
+
 function normalizeWording(text: string, symbols: ReadonlySet<string>) {
   return text
     .replace(/\b(?:i (?:ended|finished)|my (?:own result was|portfolio finished)) (?:\{\{return\}\}|(?:up|down) (?:less than )?\d[\d,.]*%|unchanged)\.?/gi, '')
-    .replace(/\bmy (?:trade )?record shows (?:\{\{history\}\}|about \$\d[\d,.]*(?: in realized (?:profit|loss) across \d+ trades?)?)\.?/gi, '')
-    .replace(/\bfor me, that was (?:\{\{basis\}\}|my (?:strongest realized gain|smallest realized loss))\.?/gi, '')
+    .replace(/\b(?:my (?:trade )?record shows|altogether, i logged|across my fills, that came to|my ledger puts that at|so far, my realized total there is|my filled history totals) (?:\{\{history\}\}|about \$\d[\d,.]*(?: in realized (?:profit|loss) across \d+ trades?)?)\.?/gi, '')
+    .replace(/\b(?:for me, that was|that stood out as|in my account, that became|looking back, that turned into|that stands as|across my account, that ranked as) (?:\{\{basis\}\}|my (?:strongest realized gain|smallest realized loss))\.?/gi, '')
+    .replace(OPEN_POSITION_CLOSING_PATTERN, '')
     .replace(/\bthat was on \{\{tradeDate\}\}\.?/gi, '')
     .replace(/\{\{(?:return|holdings|history|basis|tradeDate|saleDate|assetMove[12])\}\}/g, '')
     .replace(/\b(?:my suggestion(?: is)?|i suggest|i recommend|consider(?:ing)?)\b/gi, '')
@@ -458,7 +507,9 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
     allowedTokens.add('{{tradeDate}}');
     if (role === 'suggest') requiredTokens.add('{{tradeDate}}');
   }
-  if (role === 'suggest' && facts.peerSaleSymbol) allowedTokens.add('{{saleDate}}');
+  if (role === 'suggest' && facts.peerSaleSymbol && !(facts.peerSaleSameAsset && facts.peerSaleSameDay)) {
+    allowedTokens.add('{{saleDate}}');
+  }
   if (role === 'ask' && facts.clarification) requiredTokens.add('{{holdings}}');
   if (role === 'acronymAnswer') {
     const peerLabel = peerAsset ? assetDisplayName(peerAsset, facts.assetNames?.[peerAsset]) : '';
@@ -466,14 +517,34 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
     if (needsName) requiredTokens.add('{{assetName}}');
   }
   if (role === 'suggest') {
+    if (/\bbought\b/i.test(text) && !/\bbought some\b/i.test(text)) return false;
+    if (/\bsold\b/i.test(text) && !/\bsold some\b/i.test(text)) return false;
+    if (STATES_SALE.test(text) || text.includes('{{saleDate}}')) {
+      const saleIndex = STATES_SALE.exec(text)?.index;
+      const buyIndex = /\b(?:bought|opened)\b/i.exec(text)?.index;
+      if (saleIndex === undefined || buyIndex === undefined || saleIndex > buyIndex) return false;
+      const saleDateIndex = text.indexOf('{{saleDate}}');
+      const tradeDateIndex = text.indexOf('{{tradeDate}}');
+      if (saleDateIndex !== -1 && tradeDateIndex !== -1 && saleDateIndex > tradeDateIndex) return false;
+      if (facts.peerSaleSameAsset) {
+        if (!/\bbought some back\b/i.test(text)) return false;
+        if (facts.peerSaleSameDay && !/\bbought some back on the same day\b/i.test(text)) return false;
+      }
+    }
+    const replySentences = sentences(text);
+    const lastSentence = replySentences.at(-1) ?? '';
     if (facts.peerHasHistory) {
       allowedTokens.add('{{history}}');
       allowedTokens.add('{{basis}}');
       if (Number(text.includes('{{history}}')) + Number(text.includes('{{basis}}')) !== 1 ||
+        replySentences.length < 2 ||
+        !/\{\{(?:history|basis)\}\}/.test(lastSentence) ||
+        /\{\{(?:tradeDate|assetMove[12])\}\}/.test(lastSentence) ||
         /\b(?:strongest|biggest|top|largest|smallest|least|best) realized (?:gain|profit|loss)\b/i.test(text) ||
         /\bbecause\s+\{\{(?:history|basis)\}\}[.!]?$/i.test(text)) return false;
-    } else if (/\{\{(?:history|basis)\}\}/.test(text)) {
-      return false;
+    } else {
+      if (/\{\{(?:history|basis)\}\}/.test(text)) return false;
+      if (replySentences.length < 2 || !OPEN_POSITION_CLOSING_SET.has(lastSentence)) return false;
     }
   }
   const tokens: string[] = text.match(FIELD_TOKEN) ?? [];
@@ -507,10 +578,16 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
     WRONG_RETURN_WINDOW.test(text) || /\{\{return\}\}\s+(?:on|from|because of)\b/i.test(text))) return false;
   if (role === 'returns' && (!/[\p{L}][^.!?,;]{5,}[.!?,;]\s+\S/u.test(text.split(FEED_RETURN_TOKEN)[0]) ||
     (context.result !== 'gain' && /\{\{return\}\}\s+(?:too|as well)\b/i.test(text)))) return false;
-  for (const sentence of text.split(/[.!?]\s+/)) {
+  for (const rawSentence of text.split(/[.!?]\s+/)) {
+    let sentence = rawSentence;
     if (/\{\{assetMove[12]\}\}/.test(sentence)) {
-      if (!/^\s*\{\{assetMove[12]\}\}\s*\.?\s*$/.test(sentence)) return false;
-      continue;
+      if (/^\s*\{\{assetMove[12]\}\}\s*\.?\s*$/.test(sentence)) continue;
+      if (role === 'suggest' && /\bwhen\s+\{\{assetMove[12]\}\}\s*\.?\s*$/i.test(sentence)) {
+        sentence = sentence.replace(/\s*\bwhen\s+\{\{assetMove[12]\}\}\s*\.?\s*$/i, '').trim();
+        if (!sentence) continue;
+      } else {
+        return false;
+      }
     }
     // Decision replies may state the verified past trade; invented history without a token still fails.
     if (role === 'suggest' && RAW_HISTORY.test(sentence) && !/\{\{(?:history|basis)\}\}/.test(sentence)
@@ -677,11 +754,20 @@ export function validatePublicFeedText(
       problems.push(`${slot.field}: do not call the author’s holding yours unless you currently hold it.`);
       continue;
     }
-    if (slot.speaker === 'ask' && named.some((symbol) =>
-      claimsAsset(reply, 'your', symbol, names[symbol]) && !holdsAsset(peerHeld, symbol) &&
-      symbol.toUpperCase() !== (peerAsset ?? '').toUpperCase())) {
-      problems.push(`${slot.field}: ask what they did. Name an asset as theirs only if they hold it or it is the verified decision asset.`);
-      continue;
+    if (slot.speaker === 'ask') {
+      const askQuestion = sentences(reply).at(-1) ?? reply;
+      const askNames = context.publicFacts?.assetNames ?? {};
+      const askSymbols = [
+        ...named,
+        ...(context.publicFacts?.moves?.opener?.map(({ symbol }) => symbol) ?? []),
+        ...(context.publicFacts?.moves?.decision?.map(({ symbol }) => symbol) ?? []),
+      ];
+      const namesAssetInQuestion = mentionsMarketAsset(askQuestion) ||
+        askSymbols.some((symbol) => symbol && textMentionsAsset(askQuestion, symbol, askNames[symbol]));
+      if (namesAssetInQuestion) {
+        problems.push(`${slot.field}: keep the decision question general about their portfolio or past moves — do not name any specific stock, ETF, coin, or futures asset.`);
+        continue;
+      }
     }
     if ((slot.speaker !== 'returns' && (reply.includes(FEED_RETURN_TOKEN) || /%|\bpercent(?:age)?\b/i.test(reply))) ||
       !factsAccept(reply, slot.speaker, context, peerAsset)) {
@@ -691,13 +777,15 @@ export function validatePublicFeedText(
           `${slot.field}: give only the question about your own decision. Leave the holdings answer to the app.` :
         slot.speaker === 'suggest' ?
           (context.publicFacts?.peerHasHistory
-            ? `${slot.field}: state the verified buy of ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'}; a verified sale may be added and cannot replace the buy; use exactly one of {{history}} or {{basis}} for verified evidence and add no raw figures, trade history or market claims.`
-            : `${slot.field}: state the verified buy of ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'}; a verified sale may be added and cannot replace the buy; use no dollar figures, trade counts, or market claims.`) :
+            ? `${slot.field}: state the verified buy of ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'} using “bought some” if you use “bought”; if you mention an earlier verified sale, put it first (“sold some … and bought some${context.publicFacts?.peerSaleSameAsset ? (context.publicFacts?.peerSaleSameDay ? ' back on the same day' : ' back') : ''}”); end with a separate closing sentence using exactly one of {{history}} or {{basis}} and add no raw figures, trade history or market claims.`
+            : `${slot.field}: state the verified buy of ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'} using “bought some” if you use “bought”; if you mention an earlier verified sale, put it first (“sold some … and bought some${context.publicFacts?.peerSaleSameAsset ? (context.publicFacts?.peerSaleSameDay ? ' back on the same day' : ' back') : ''}”); leave the closing sentence to the app and use no dollar figures, trade counts, or market claims.`) :
           `${slot.field}: copy required tokens literally. Use only assets verified for this speaker and no raw numbers.`);
     } else if (!slotAccepts(
       slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification, context.publicFacts?.assetNames,
     ) || (slot.speaker === 'suggest' && STATES_SALE.test(reply) && !(
-      context.publicFacts?.peerSaleSymbol && sentences(reply).some((sentence) =>
+      context.publicFacts?.peerSaleSymbol &&
+      sentences(reply).some((sentence) =>
+        STATES_SALE.test(sentence) &&
         textMentionsAsset(sentence, context.publicFacts!.peerSaleSymbol!, context.publicFacts?.assetNames?.[context.publicFacts.peerSaleSymbol!]))
     ))) {
       const correction = slot.speaker === 'ask' ? 'ask what they already did with “What did you” or “How did you”.' :

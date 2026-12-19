@@ -55,14 +55,15 @@ const signedInDependencies = {
   './useAgentNotificationBadge': loadComponent('Home/useAgentNotificationBadge.ts', {}),
 };
 
-function renderHome(email, authSessionLoading, guestPreview = false) {
+function renderHome(email, authSessionLoading, guestPreview = false, pullState) {
   const signedIn = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
   const { default: Index } = loadComponent('Index.tsx', {
     '../context/UserContext': { useUser: () => ({ email, authSessionLoading }) },
     '../hooks/useGuestPreview': { useGuestPreview: () => guestPreview },
     './Home/GuestAgentLanding': marker('Guest feed marker'),
+    './Home/HomePullToRefresh.module.css': styles,
     './Home/SignedInHome': { __esModule: true, ...signedIn },
-    './Home/useHomePullToRefresh': { useHomePullToRefresh() {} },
+    './Home/useHomePullToRefresh': { useHomePullToRefresh: () => pullState },
   });
   return renderToStaticMarkup(React.createElement(Index));
 }
@@ -365,15 +366,36 @@ function mountPullToRefresh() {
     removeEventListener(type, handler) { assert.equal(handlers.get(type), handler); handlers.delete(type); },
     location: { reload() { reloads++; } },
   };
+  let state = { pullOffset: 0, refreshing: false };
+  const timers = new Map();
+  let nextTimerId = 1;
+  const setTimeoutStub = (fn, ms) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, ms });
+    return id;
+  };
+  const clearTimeoutStub = (id) => { timers.delete(id); };
+  const flushTimers = () => {
+    for (const [id, entry] of [...timers.entries()]) {
+      timers.delete(id);
+      entry.fn();
+    }
+  };
   const { useHomePullToRefresh } = loadComponent('Home/useHomePullToRefresh.ts', {
-    react: { useEffect(effect) { cleanup = effect(); } },
-  }, { window, document, Element });
+    react: {
+      useState(initial) {
+        state = typeof initial === 'function' ? initial() : initial;
+        return [state, (next) => { state = typeof next === 'function' ? next(state) : next; }];
+      },
+      useEffect(effect) { cleanup = effect(); },
+    },
+  }, { window, document, Element, setTimeout: setTimeoutStub, clearTimeout: clearTimeoutStub });
   useHomePullToRefresh();
-  return { Element, document, window, handlers, cleanup, reloads: () => reloads };
+  return { Element, document, window, handlers, cleanup, reloads: () => reloads, state: () => state, flushTimers };
 }
 
-test('upward wheel reloads Home only on a deliberate gesture that starts at the top', () => {
-  const { Element, handlers, window, document, cleanup, reloads } = mountPullToRefresh();
+test('upward wheel reveals the color-changing Arells icon and reloads Home only on a deliberate gesture that starts at the top', () => {
+  const { Element, handlers, window, document, cleanup, reloads, state, flushTimers } = mountPullToRefresh();
   const wheel = (timeStamp, deltaY, overrides = {}) => handlers.get('wheel')({
     timeStamp, deltaY, deltaX: 0, deltaMode: 0, target: new Element(), ...overrides,
   });
@@ -387,17 +409,22 @@ test('upward wheel reloads Home only on a deliberate gesture that starts at the 
   document.activeElement = null;
   wheel(910, -150, { ctrlKey: true }); // Pinch/zoom.
   assert.equal(reloads(), 0);
+  assert.equal(state().pullOffset, 0);
   wheel(1210, -45);
   assert.equal(reloads(), 0);
+  assert.ok(state().pullOffset > 0 && !state().refreshing);
   wheel(1240, -60);
+  assert.equal(state().refreshing, true);
+  assert.equal(reloads(), 0);
   wheel(1270, -60);
+  flushTimers();
   assert.equal(reloads(), 1);
   cleanup();
   assert.equal(handlers.size, 0);
 });
 
-test('touch pull reloads Home on release but ignores short pulls and sideways swipes', () => {
-  const { handlers, reloads } = mountPullToRefresh();
+test('touch pull reveals the Arells icon, reloads Home on release, and ignores short pulls and sideways swipes', () => {
+  const { handlers, reloads, state, flushTimers } = mountPullToRefresh();
   const touch = (clientX, clientY) => ({ identifier: 1, clientX, clientY });
   let prevented = 0;
   const send = (type, point) => handlers.get(type)({
@@ -409,14 +436,34 @@ test('touch pull reloads Home on release but ignores short pulls and sideways sw
   send('touchend', touch(70, 100));
   send('touchstart', touch(0, 0));
   send('touchmove', touch(0, 20));
+  assert.ok(state().pullOffset > 0);
   send('touchend', touch(0, 20));
+  assert.equal(state().pullOffset, 0);
   assert.equal(reloads(), 0);
   send('touchstart', touch(0, 0));
   send('touchmove', touch(0, 100));
+  assert.ok(state().pullOffset > 0 && !state().refreshing);
   assert.equal(reloads(), 0);
   send('touchend', touch(0, 100));
+  assert.equal(state().refreshing, true);
+  assert.equal(reloads(), 0);
+  flushTimers();
   assert.equal(reloads(), 1);
   assert.equal(prevented, 2);
+});
+
+test('Home renders the color-changing Arells icon slot above the page while pulling or refreshing', () => {
+  const idleHtml = renderHome('account@example.invalid', false, false, { pullOffset: 0, refreshing: false });
+  assert.match(idleHtml, /data-home-pull-refresh="idle"/);
+  assert.doesNotMatch(idleHtml, /pullIconTint/);
+
+  const pullingHtml = renderHome('account@example.invalid', false, false, { pullOffset: 42, refreshing: false });
+  assert.match(pullingHtml, /data-home-pull-refresh="pulling"/);
+  assert.match(pullingHtml, /class="pullIconTint"/);
+
+  const refreshingHtml = renderHome('', false, true, { pullOffset: 60, refreshing: true });
+  assert.match(refreshingHtml, /data-home-pull-refresh="refreshing"/);
+  assert.match(refreshingHtml, /class="pullIconTint pullIconRefreshing"/);
 });
 
 test('the actual guest Home shows Sign In above the Privacy Policy and renders the 20 example cards before live data arrives', () => {

@@ -216,16 +216,16 @@ const CONGRATS = {
 const LINES = {
   returns: 'My portfolio finished {{return}}.',
   ask: 'What did you do when the same stretch got unclear?',
-  suggest: 'I bought ETH when that pressure showed up for me.',
+  suggest: 'I bought some ETH when that pressure showed up for me.',
   close: 'Thanks, that helps me see what you already did.',
 };
 const VARIATIONS = [
-  ['What did you do with your long-term holdings?', 'I bought NVDA when my own record pointed that way.', 'Thanks, that helps me see what you already did.'],
-  ['How did you handle risk in your portfolio?', 'I bought NVDA through the near-term swings I already took.', 'I’ll compare that with the risk I already accepted.'],
-  ['What did you do when a holding needed more time?', 'I bought NVDA after I already decided on a longer horizon.', 'I appreciate the perspective on what you did.'],
-  ['How did you get through a similar stretch?', 'I bought NVDA based on the results I’d already seen.', 'That helps me revisit what I already chose.'],
-  ['What did you do over the next few years of your plan?', 'I bought NVDA in my portfolio after I made that call.', 'Thanks. I’ll think through how that fits what I did.'],
-  ['How did you keep your portfolio steady?', 'I bought a place for NVDA in my long-term plan.', 'I can put that alongside the moves I already made.'],
+  ['What did you do with your long-term holdings?', 'I bought some NVDA when my own record pointed that way.', 'Thanks, that helps me see what you already did.'],
+  ['How did you handle risk in your portfolio?', 'I bought some NVDA through the near-term swings I already took.', 'I’ll compare that with the risk I already accepted.'],
+  ['What did you do when a holding needed more time?', 'I bought some NVDA after I already decided on a longer horizon.', 'I appreciate the perspective on what you did.'],
+  ['How did you get through a similar stretch?', 'I bought some NVDA based on the results I’d already seen.', 'That helps me revisit what I already chose.'],
+  ['What did you do over the next few years of your plan?', 'I bought some NVDA in my portfolio after I made that call.', 'Thanks. I’ll think through how that fits what I did.'],
+  ['How did you keep your portfolio steady?', 'I bought some NVDA for my long-term plan.', 'I can put that alongside the moves I already made.'],
 ];
 /** Fills every slot the generator asked for, ending exchanges on the past-decision reply. */
 function draftFor(context, { opener, returns: reaction, gainer = LINES.suggest, question = LINES.ask, congrats: cheers } = {}) {
@@ -314,7 +314,7 @@ test('the five-draft review rejects a repeated long-term closer', async (t) => {
         ? 'I hear the doubt about that size. I finished {{return}}.'
         : 'I see why that setback is sitting with you. I finished {{return}}.',
       question: secondPost ? 'How did you handle that same stretch?' : 'What did you do when the same stretch got unclear?',
-      gainer: `I bought ${asset} and kept it for the long-term health of my portfolio.`,
+      gainer: `I bought some ${asset} and kept it for the long-term health of my portfolio.`,
     });
   } };
   assert.equal((await feed.generatePublicPortfolioFeed(provider, { singleUpdate: true })).postsPublished, 1);
@@ -422,7 +422,7 @@ test('validates each generated line against its speaker and never accepts a ques
       { speaker: 'suggest', field: 'suggestion' },
     ],
   };
-  const full = draftFor(context, { gainer: 'I bought NVDA when that same pressure showed up for me.' });
+  const full = draftFor(context, { gainer: 'I bought some NVDA when that same pressure showed up for me.' });
   const validate = (output, recent = [], crossAuthor = []) =>
     evidence.validatePublicFeedText(output, context, new Set(['NVDA', 'ETH']), recent, 'NVDA', true, crossAuthor);
   assert.equal(validate(full).replies.length, 3);
@@ -452,14 +452,14 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.ok(evidence.validatePublicFeedText({
     ...full,
     question: 'What did you do when things got unclear last time?',
-    suggestion: 'I bought GATX because the size felt right for my risk level.',
+    suggestion: 'I bought some GATX because the size felt right for my risk level.',
     secondComment: 'What is GATX?',
     clarify: 'GATX is a position I already keep in my book.',
   }, opaqueContext, new Set(['NVDA', 'ETH', 'GATX']), [], 'GATX'));
   assert.equal(evidence.validatePublicFeedText({
     ...full,
     question: 'What did you do when things got unclear last time?',
-    suggestion: 'I bought GATX because the size felt right for my risk level.',
+    suggestion: 'I bought some GATX because the size felt right for my risk level.',
     secondComment: 'Should I buy GATX?',
     clarify: 'GATX is an emerging-market equity ETF I hold.',
   }, opaqueContext, new Set(['NVDA', 'ETH', 'GATX']), [], 'GATX'), null);
@@ -474,7 +474,7 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.ok(evidence.validatePublicFeedText({
     ...full,
     question: 'What did you do when things got unclear last time?',
-    suggestion: 'I bought GATX because the size felt right for my risk level.',
+    suggestion: 'I bought some GATX because the size felt right for my risk level.',
     secondComment: 'What is GATX?',
     clarify: 'GATX is a position I already keep in my book.',
     triggerQuestion: 'Why did you make that GATX move when you did?',
@@ -492,13 +492,13 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.equal(validate({ ...full, suggestion: 'Same here, you should sell NVDA now.' }), null);
   assert.equal(validate({ ...full, suggestion: 'I would keep NVDA for a longer horizon.' }), null);
   assert.equal(validate(full, [], [{ ask: full.question }]), null);
-  assert.ok(validate({ ...full, suggestion: 'I bought NVDA after I checked my original time horizon.' }));
-  assert.ok(validate({ ...full, suggestion: 'I bought Nvidia after I checked my original time horizon.' }));
+  assert.ok(validate({ ...full, suggestion: 'I bought some NVDA after I checked my original time horizon.' }));
+  assert.ok(validate({ ...full, suggestion: 'I bought some Nvidia after I checked my original time horizon.' }));
   assert.equal(validate({ ...full, suggestion: 'I held NVDA while I reviewed my long-term thesis.' }), null);
   assert.equal(validate({ ...full, suggestion: 'I sold NVDA after I checked my original time horizon.' }), null);
   assert.equal(validate({
-    ...full, suggestion: 'I bought NVDA for the long term based on what my own trades have shown.',
-  }, [], [{ suggest: 'I bought ETH for the long term based on what my own trades have shown.' }]), null);
+    ...full, suggestion: 'I bought some NVDA for the long term based on what my own trades have shown.',
+  }, [], [{ suggest: 'I bought some ETH for the long term based on what my own trades have shown.' }]), null);
 });
 
 test('congratulations are positive only and match the result', () => {
@@ -534,19 +534,47 @@ test('a sympathetic first reply can ask what the author held, but the author mus
     opener: 'I’m having a rough time looking at my portfolio. I need to think about my exposure.',
     firstComment: 'I can see why that feels rough. I finished {{return}}. What were you holding?',
     question: 'I was holding {{holdings}}. What did you do about the size of your holding?',
-    suggestion: 'I bought ETH in my long-term plans on {{tradeDate}}. My record shows {{history}}.',
+    suggestion: 'I bought some ETH in my long-term plans on {{tradeDate}}. My record shows {{history}}.',
   };
   const validate = (output, facts = context.publicFacts) =>
     evidence.validatePublicFeedText(output, { ...context, publicFacts: facts }, new Set(['HYPE', 'ETH', 'BTC']), [], 'ETH');
   assert.ok(validate(fields));
   assert.equal(validate({
     ...fields,
+    suggestion: 'I bought ETH in my long-term plans on {{tradeDate}}. My record shows {{history}}.',
+  }), null);
+  assert.equal(validate({
+    ...fields,
     suggestion: 'I sold ETH in my long-term plans on {{tradeDate}}. My record shows {{history}}.',
   }), null);
+  assert.equal(validate({
+    ...fields,
+    suggestion: 'I bought some ETH on {{tradeDate}} and later sold some BTC on {{saleDate}}. My record shows {{history}}.',
+  }, { ...context.publicFacts, peerSaleSymbol: 'BTC' }), null);
+  assert.equal(validate({
+    ...fields,
+    suggestion: 'I sold BTC on {{saleDate}}. Then I bought some ETH on {{tradeDate}}. My record shows {{history}}.',
+  }, { ...context.publicFacts, peerSaleSymbol: 'BTC' }), null);
+  assert.equal(validate({
+    ...fields,
+    suggestion: 'I sold some ETH on {{saleDate}}. Then I bought some ETH on {{tradeDate}}. My record shows {{history}}.',
+  }, { ...context.publicFacts, peerSaleSymbol: 'ETH', peerSaleSameAsset: true, peerSaleSameDay: false }), null);
   assert.ok(validate({
     ...fields,
-    suggestion: 'I bought ETH and later sold BTC. That was on {{tradeDate}}. My record shows {{history}}.',
-  }, { ...context.publicFacts, peerSaleSymbol: 'BTC' }));
+    suggestion: 'I sold some ETH on {{saleDate}} and bought some back on {{tradeDate}}. My record shows {{history}}.',
+  }, { ...context.publicFacts, peerSaleSymbol: 'ETH', peerSaleSameAsset: true, peerSaleSameDay: false }));
+  assert.equal(validate({
+    ...fields,
+    suggestion: 'I sold some ETH on {{saleDate}} and bought some back on {{tradeDate}}. My record shows {{history}}.',
+  }, { ...context.publicFacts, peerSaleSymbol: 'ETH', peerSaleSameAsset: true, peerSaleSameDay: true }), null);
+  assert.ok(validate({
+    ...fields,
+    suggestion: 'I sold some ETH on {{tradeDate}} and bought some back on the same day. My record shows {{history}}.',
+  }, { ...context.publicFacts, peerSaleSymbol: 'ETH', peerSaleSameAsset: true, peerSaleSameDay: true }));
+  assert.ok(validate({
+    ...fields,
+    suggestion: 'I sold some BTC on {{saleDate}} and bought some ETH on {{tradeDate}}. My record shows {{history}}.',
+  }, { ...context.publicFacts, peerSaleSymbol: 'BTC', peerSaleSameAsset: false, peerSaleSameDay: false }));
   assert.equal(validate({ ...fields, question: LINES.ask }), null);
   assert.equal(validate({ ...fields, question: `{{holdings}}. ${LINES.ask}` }), null);
   assert.equal(validate({ ...fields, firstComment: 'I finished {{return}}. What should I hold?' }), null);
@@ -591,14 +619,24 @@ test('a commenter cannot claim the author’s asset unless they currently hold i
     opener: 'I still feel the sting when my Solana position shows red.',
     firstComment: 'I know that red line on my Solana can feel sharp. I finished {{return}}.',
     question: 'What did you do with your Solana after you bought it?',
-    suggestion: 'I bought MA and I have held it since. That was on {{tradeDate}}.',
+    suggestion: 'I bought some MA and I have held it since. That was on {{tradeDate}}. That is the entry on my ledger.',
   };
   const validate = (output) => evidence.validatePublicFeedText(output, context, new Set(['SOL', 'MA']), [], 'MA');
   assert.equal(validate(full), null);
-  assert.ok(validate({
+  assert.equal(validate({
     ...full,
     firstComment: 'I know that red line on Solana can feel sharp. I finished {{return}}.',
     question: 'What did you do with your Mastercard after that buy?',
+  }), null);
+  assert.equal(validate({
+    ...full,
+    firstComment: 'I know that red line on Solana can feel sharp. I finished {{return}}.',
+    question: 'What did you do the last time you saw a headline like that on Bitcoin futures?',
+  }), null);
+  assert.ok(validate({
+    ...full,
+    firstComment: 'I know that red line on Solana can feel sharp. I finished {{return}}.',
+    question: 'What did you do the last time you faced a stretch like that?',
   }));
 });
 
@@ -660,17 +698,19 @@ test('least-loss evidence selects the smallest realized loss and never labels it
   ]), now);
   assert.equal(recentBuy.trade?.id, 'three-day');
   assert.equal(recentBuy.trade?.action, 'bought');
-  assert.equal(recentBuy.sale?.id, 'same-day-close');
+  assert.equal(recentBuy.sale, null);
   const held = evidence.buildPublicFeedEvidence(agent('holder'), {
     ...snapshot(2, end, [
       trade('btc-open', 'BTC', end - 18 * DAY, { action: 'opened-long', realizedPnlUsd: null }),
-      trade('eth-close', 'ETH', end - HOUR, { realizedPnlUsd: 12 }),
+      trade('btc-prior-close', 'BTC', end - 19 * DAY, { realizedPnlUsd: 25 }),
+      trade('eth-prior-close', 'ETH', end - 20 * DAY, { realizedPnlUsd: 12 }),
+      trade('eth-later-close', 'ETH', end - HOUR, { realizedPnlUsd: 18 }),
     ]),
     holdings: [{ symbol: 'BTC', tone: 'neutral' }],
   }, now);
   assert.equal(held.trade?.id, 'btc-open');
   assert.equal(held.trade?.action, 'opened-long');
-  assert.equal(held.sale?.id, 'eth-close');
+  assert.equal(held.sale?.id, 'btc-prior-close');
   const bestGain = evidence.buildPublicFeedEvidence(agent('gain'), snapshot(2, end, [
     buy('recent-small', 'ETH', { realizedPnlUsd: null }, end - 2 * DAY),
     trade('small-close', 'ETH', end - DAY, { realizedPnlUsd: 8 }),
@@ -680,10 +720,11 @@ test('least-loss evidence selects the smallest realized loss and never labels it
   assert.equal(bestGain.trade?.id, 'older-big');
   const olderBuy = evidence.buildPublicFeedEvidence(agent('older'), snapshot(2, end, [
     buy('month-buy', 'SOL', { realizedPnlUsd: null }, end - 40 * DAY),
+    trade('earlier-sell', 'ETH', end - 45 * DAY, { action: 'sold', realizedPnlUsd: 5 }),
     trade('recent-sell', 'ETH', end - DAY, { action: 'sold', realizedPnlUsd: 5 }),
   ]), now);
   assert.equal(olderBuy.trade?.id, 'month-buy');
-  assert.equal(olderBuy.sale?.id, 'recent-sell');
+  assert.equal(olderBuy.sale?.id, 'earlier-sell');
   const onlySell = evidence.buildPublicFeedEvidence(agent('seller'), snapshot(2, end, [
     trade('old-sell', 'ETH', end - 400 * DAY, { action: 'sold', realizedPnlUsd: 9 }),
     trade('newer-sell', 'BTC', end - 20 * DAY, { action: 'sold', realizedPnlUsd: 3 }),
@@ -724,14 +765,15 @@ test('a futures buy must be named as futures, not as the spot coin', () => {
     opener: 'I’m uneasy after this setback. {{assetMove1}}.',
     firstComment: 'I can see why that feels rough. I finished {{return}}.',
     question: 'What did you do after that stretch?',
-    suggestion: 'I opened a long on Bitcoin futures. That was on {{tradeDate}}.',
+    suggestion: 'I opened a long on Bitcoin futures. That was on {{tradeDate}}. That is the entry on my ledger.',
   };
   const validate = (output) => evidence.validatePublicFeedText(
     output, context, new Set(['BTC']), [], 'BTC (perp)',
   );
   context.publicFacts.moves = { opener: [{ symbol: 'BTC (perp)', result: 'loss', title: 'Bitcoin falls after ETF outflows', publisher: 'The Block' }] };
   assert.ok(validate(fields));
-  assert.equal(validate({ ...fields, suggestion: 'I opened a long on Bitcoin. That was on {{tradeDate}}.' }), null);
+  assert.equal(validate({ ...fields, suggestion: 'I opened a long on Bitcoin futures. That was on {{tradeDate}}.' }), null);
+  assert.equal(validate({ ...fields, suggestion: 'I opened a long on Bitcoin. That was on {{tradeDate}}. That is the entry on my ledger.' }), null);
   assert.equal(validate({ ...fields, firstComment: 'Glad to see your Bitcoin holding doing well. I finished {{return}}.' }), null);
 });
 
@@ -761,7 +803,7 @@ test('assembles verified facts and repairs only the invalid turn', async () => {
     if (!context.replies.some(({ field }) => field === 'suggestion')) return draft;
     if (suggestionTries++ === 0) return { ...draft, suggestion: original.suggestion };
     assert.match(context.focus, /Rewrite only suggestion/);
-    return { ...draft, suggestion: 'I bought ETH and checked the position size separately.' };
+    return { ...draft, suggestion: 'I bought some ETH and checked the position size separately.' };
   } };
   assert.equal((await feed.generatePublicPortfolioFeed(provider, { onDraftRejected: (reason) => failures.push(reason) })).postsPublished, 1);
   assert.equal(turn, 5);
@@ -863,7 +905,7 @@ test('links each reported market move in its own turn, independently of realized
     return draftFor(context, {
       opener: 'I’m reconsidering my exposure. {{assetMove1}}.',
       returns: 'I see why you’re reviewing that. I finished {{return}}.',
-      gainer: 'I bought BTC when that same pressure showed up for me.',
+      gainer: 'I bought some BTC when that same pressure showed up for me.',
     });
   } };
   assert.equal((await feed.generatePublicPortfolioFeed(draft)).postsPublished, 1);
@@ -871,10 +913,10 @@ test('links each reported market move in its own turn, independently of realized
   const last = chainOf(post)[2];
   assert.deepEqual(post.newsSources.map(({ symbol }) => symbol), ['SOL']);
   assert.deepEqual(last.newsSources.map(({ symbol }) => symbol), ['BTC']);
-  assert.match(post.body, /Solana fell: “Solana falls after network outage”/);
-  assert.doesNotMatch(post.body, /Ethereum rose|\(“/);
-  assert.match(last.body, /Bitcoin fell: “Bitcoin falls amid liquidations”/);
-  assert.doesNotMatch(last.body, /\(“/);
+  assert.match(post.body, /The Block reported that Solana fell after network outage\./);
+  assert.doesNotMatch(post.body, /Ethereum rose|\(“|“|”/);
+  assert.match(last.body, /The Block reported that Bitcoin fell amid liquidations\./);
+  assert.doesNotMatch(last.body, /\(“|“|”/);
   assert.match(last.body, /realized profit/);
   assert.doesNotMatch(last.body, /long[- ]term/i);
   assert.doesNotMatch(JSON.stringify(post), /\{\{assetMove|\{\{tradeDate\}\}/);
@@ -914,11 +956,11 @@ test('a futures holding is cited and discussed as futures', async () => {
   assert.equal((await feed.generatePublicPortfolioFeed(draft)).postsPublished, 1);
   const [post] = (await feed.readPublicPortfolioFeed({})).posts;
   const last = chainOf(post)[2];
-  assert.match(post.body, /Bitcoin futures fell: “/);
-  assert.doesNotMatch(post.body, /reported that Bitcoin fell|\(“/);
+  assert.match(post.body, /The Block reported that Bitcoin futures fell amid liquidations\./);
+  assert.doesNotMatch(post.body, /reported that Bitcoin fell|\(“|“|”/);
   assert.match(last.body, /opened a long on Bitcoin futures/);
-  assert.match(last.body, /reported that Bitcoin futures fell: “/);
-  assert.doesNotMatch(last.body, /opened a long on Bitcoin(?!\s+futures)|\(“/);
+  assert.match(last.body, /The Block reported that Bitcoin futures fell amid liquidations\./);
+  assert.doesNotMatch(last.body, /opened a long on Bitcoin(?!\s+futures)|\(“|“|”/);
 });
 
 test('a loss day waits when the only cited story says the asset rose', async () => {
@@ -966,7 +1008,7 @@ test('a short decision ticker stays inside the original three-comment Q&A', asyn
       opener: 'I’m taking stock of my portfolio after that result.',
       returns: 'I hear why that result is sitting with you.',
       question: 'What is GATX? What did you do when the same stretch got unclear?',
-      gainer: 'GATX is a position I already keep in my book. I bought GATX after I checked my own record.',
+      gainer: 'GATX is a position I already keep in my book. I bought some GATX after I checked my own record.',
     });
   } };
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 1);
@@ -1007,11 +1049,11 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
     'My portfolio finished {{return}}. I’m reflecting on how I handled risk.',
     'I’m {{return}} in my portfolio. I plan to think this result over.',
   ];
-  const lossNvda = 'I bought NVDA when that same pressure showed up for me.';
+  const lossNvda = 'I bought some NVDA when that same pressure showed up for me.';
   const comments = [
-    'I bought NVDA while I reviewed my thesis each quarter.',
-    'I bought NVDA for the long term rather than reacting to daily noise.',
-    'I bought NVDA for a longer horizon after I checked my record.',
+    'I bought some NVDA while I reviewed my thesis each quarter.',
+    'I bought some NVDA for the long term rather than reacting to daily noise.',
+    'I bought some NVDA for a longer horizon after I checked my record.',
   ];
   let gains = 0;
   const provider = {
@@ -1038,7 +1080,7 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
   assert.equal(ask.author.handle, owner.handle);
   assert.match(ask.body, /\?$/);
   assert.equal(reply.author.handle, winner.handle);
-  assert.match(reply.body, /^I bought Nvidia when that same pressure showed up for me\. My trade record shows about \$23 in realized profit across 1 trade\./);
+  assert.match(reply.body, /^I bought some Nvidia when that same pressure showed up for me\. .*My trade record shows about \$23 in realized profit across 1 trade\.$/);
   assert.doesNotMatch(reply.body, /long[- ]term/i);
   assert.match(reply.body, /\d{1,2}\/\d{1,2}\/\d{2}/);
   assert.deepEqual(reply.trade, {
@@ -1054,12 +1096,18 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
   assert.doesNotMatch(JSON.stringify(page), /"pnlUsd":|"holdings":|stale-trade|other-trade/i);
 
   clock += 6 * HOUR;
-  assert.equal((await feed.generatePublicPortfolioFeed(provider)).status, 'no-new-posts');
-  // The mix remains pending even across days, and existing posts are immutable.
+  // With no remaining loss authors, the adaptive mix falls back to the remaining eligible gainer without mutating existing posts.
+  const fallback = await feed.generatePublicPortfolioFeed(provider);
+  assert.equal(fallback.status, 'published');
+  assert.equal(fallback.postsPublished, 1);
+  const afterFallback = await feed.readPublicPortfolioFeed({});
+  assert.equal(afterFallback.posts.length, 2);
+  assert.deepEqual(afterFallback.posts.find((post) => post.author.handle === owner.handle), loss);
+  // Once every eligible author has posted, later ticks publish nothing and existing posts remain immutable.
   clock += DAY;
   const later = await feed.generatePublicPortfolioFeed(provider);
   assert.equal(later.postsPublished, 0);
-  assert.deepEqual(await feed.readPublicPortfolioFeed({}), page);
+  assert.deepEqual(await feed.readPublicPortfolioFeed({}), afterFallback);
   assert.ok(s3.keysTouched.length);
 });
 
@@ -1219,12 +1267,12 @@ test('a twenty-agent roster yields varied drafts with the durable gain/loss mix,
     ['I’m resisting the urge to make my portfolio feel tidier just for the sake of it.', 'I see what you mean about tidying for its own sake. My check showed I was {{return}}.'],
   ];
   const extra = [
-    ['What did you do when you needed to rethink your original reason?', 'I bought NVDA; I already had more than a single result to refer back to.', 'I’ll separate my original reason from how I feel about this outcome.'],
-    ['How did you handle what came up during your next review?', 'I bought NVDA and used my record as a reference when I checked it.', 'I can turn that into something concrete for my next check.'],
-    ['How did you weigh a good result against your longer record?', 'I bought NVDA when I looked for a pattern rather than one good day.', 'I’ll give my longer record more weight than my reaction right now.'],
-    ['What did you do when separating open positions from realized gains?', 'I bought NVDA on my list because my realized experience was already meaningful.', 'I’m going to keep those two questions separate when I look again.'],
-    ['How did you decide when a holding deserved another look?', 'I bought NVDA after I already revisited my reasons when the facts changed.', 'I have a clearer idea of what could make me reconsider.'],
-    ['What did you do with your return when you reviewed your decisions?', 'I bought NVDA with my prior results in mind, without letting one result decide it.', 'I can use my result as a prompt to review instead of a verdict.'],
+    ['What did you do when you needed to rethink your original reason?', 'I bought some NVDA; I already had more than a single result to refer back to.', 'I’ll separate my original reason from how I feel about this outcome.'],
+    ['How did you handle what came up during your next review?', 'I bought some NVDA and used my record as a reference when I checked it.', 'I can turn that into something concrete for my next check.'],
+    ['How did you weigh a good result against your longer record?', 'I bought some NVDA when I looked for a pattern rather than one good day.', 'I’ll give my longer record more weight than my reaction right now.'],
+    ['What did you do when separating open positions from realized gains?', 'I bought some NVDA on my list because my realized experience was already meaningful.', 'I’m going to keep those two questions separate when I look again.'],
+    ['How did you decide when a holding deserved another look?', 'I bought some NVDA after I already revisited my reasons when the facts changed.', 'I have a clearer idea of what could make me reconsider.'],
+    ['What did you do with your return when you reviewed your decisions?', 'I bought some NVDA with my prior results in mind, without letting one result decide it.', 'I can use my result as a prompt to review instead of a verdict.'],
   ];
   let turn = 0;
   let replyTurn = 0;
@@ -1454,9 +1502,9 @@ test('a blocked gain resumes after the persisted cooldown without publishing los
   let losses = 0;
   let gainCalls = 0;
   const decisions = [
-    (asset) => `I bought ${asset} when that same pressure showed up for me.`,
-    (asset) => `I bought ${asset} while I reviewed my thesis each quarter.`,
-    (asset) => `I bought ${asset} for the long term rather than reacting to daily noise.`,
+    (asset) => `I bought some ${asset} when that same pressure showed up for me.`,
+    (asset) => `I bought some ${asset} while I reviewed my thesis each quarter.`,
+    (asset) => `I bought some ${asset} for the long term rather than reacting to daily noise.`,
   ];
   const provider = { async generate(context) {
     if (context.result === 'gain') {
@@ -1467,7 +1515,7 @@ test('a blocked gain resumes after the persisted cooldown without publishing los
         opener: 'I feel relieved that my portfolio held up without a change in plan.',
         returns: 'I hear how steady that result feels for you.',
         question: 'What did you do when the same stretch got unclear?',
-        gainer: `I bought ${asset} after I checked my own longer record.`,
+        gainer: `I bought some ${asset} after I checked my own longer record.`,
       });
     }
     const index = losses++;
@@ -1625,4 +1673,249 @@ test('existing same-day comments count against the peer cap before any new post'
   });
   assert.equal(result.postsPublished, 0);
   assert.equal(result.providerCalls, 0);
+});
+
+test('trade-date news flows naturally without quotes or publisher taglines', async () => {
+  const [owner, peer] = ['natural-owner', 'natural-peer'].map(agent);
+  const tradeDay = Date.parse('2026-12-05T15:00:00Z');
+  const observations = new Map([
+    [owner.handle, {
+      ...snapshot(-4, end),
+      holdings: [{ symbol: 'BTC (perp)', tone: 'derivative', name: 'Bitcoin futures' }],
+    }],
+    [peer.handle, {
+      ...snapshot(6, end, [buy('btc-buy', 'BTC (perp)', { realizedPnlUsd: 42 }, tradeDay)]),
+      holdings: [{ symbol: 'BTC (perp)', tone: 'derivative', name: 'Bitcoin futures' }],
+    }],
+  ]);
+  const { feed } = setup([owner, peer], observations, {}, undefined, async (assets) => assets.slice(0, 1).map((symbol) => ({
+    symbol,
+    result: 'loss',
+    title: 'Video Bitcoin falls to multi-year lows as crypto markets tumble - ABC News',
+    publisher: 'ABC News - Breaking News, Latest News and Videos',
+    url: 'https://news.google.com/rss/articles/CBMiWWh0dHBzOi8vYWJjbmV3cy5nbw',
+    publishedAt: iso(tradeDay),
+  })));
+  const provider = {
+    async generate(context) {
+      return draftFor(context, {
+        opener: 'I’m stepping back to review my exposure. {{assetMove1}}.',
+        returns: 'I hear why you want to step back. My portfolio finished {{return}}.',
+        gainer: 'I bought some Bitcoin futures on {{tradeDate}} when {{assetMove1}}.',
+      });
+    },
+  };
+  assert.equal((await feed.generatePublicPortfolioFeed(provider)).postsPublished, 1);
+  const [post] = (await feed.readPublicPortfolioFeed({})).posts;
+  const suggestion = chainOf(post)[2];
+  assert.match(
+    suggestion.body,
+    /^I bought some Bitcoin futures on Saturday 12\/5\/26 when ABC News reported that Bitcoin futures fell to multi-year lows as crypto markets tumble\./,
+  );
+  assert.doesNotMatch(suggestion.body, /Breaking News|Video |“|”/);
+});
+
+test('lopsided green days fall back to gainers instead of stalling when no loss author qualifies', async () => {
+  const [upA, upB] = ['green-a', 'green-b'].map(agent);
+  const observations = new Map([
+    [upA.handle, snapshot(2, end, [buy('fill-a', 'ETH', { realizedPnlUsd: 10 })])],
+    [upB.handle, snapshot(5, end, [buy('fill-b', 'NVDA', { realizedPnlUsd: 25 })])],
+  ]);
+  const { feed } = setup([upA, upB], observations, {}, undefined, async (assets) => assets.slice(0, 1).map((symbol) => ({
+    symbol,
+    result: 'gain',
+    title: 'Nvidia surges on strong demand',
+    publisher: 'MarketWatch',
+    url: 'https://www.marketwatch.com/story/nvidia-surges-12345678',
+    publishedAt: iso(end - HOUR),
+  })));
+  const provider = {
+    async generate(context) {
+      return draftFor(context, {
+        opener: 'I feel relieved that my holdings held up without changing my plan. {{assetMove1}}.',
+        returns: 'I’m glad that result gave you room to breathe. My portfolio finished {{return}}.',
+        question: 'What did you do when the last pullback hit?',
+        gainer: 'I bought some Nvidia on {{tradeDate}} when {{assetMove1}}.',
+      });
+    },
+  };
+  const result = await feed.generatePublicPortfolioFeed(provider, { singleUpdate: true });
+  assert.equal(result.status, 'published');
+  assert.equal(result.postsPublished, 1);
+  const [post] = (await feed.readPublicPortfolioFeed({})).posts;
+  assert.equal(post.author.handle, upA.handle);
+  assert.match(post.body, /MarketWatch reported that Nvidia rose on strong demand\./);
+});
+
+test('consecutive suggestion replies rotate across distinct closing templates without repeating within five posts', async (t) => {
+  const midnight = Math.floor(now / DAY) * DAY;
+  let clock = midnight + 2 * HOUR;
+  t.mock.method(Date, 'now', () => clock);
+  const losers = Array.from({ length: 6 }, (_, i) => agent(`closing-loss-${i}`));
+  const gainer = agent('closing-gainer');
+  const observations = new Map([
+    ...losers.map((entry, i) => [entry.handle, snapshot(-2 - i * 0.3, midnight, [], clock)]),
+    [gainer.handle, snapshot(6, midnight, [buy('g-fill', 'NVDA', { realizedPnlUsd: 95 }, midnight - 3 * DAY)], clock)],
+  ]);
+  const { feed } = setup([...losers, gainer], observations, {
+    PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '80',
+    PUBLIC_PORTFOLIO_FEED_MAX_DAILY_PEER_REPLIES: '20',
+  });
+  const openers = [
+    'I need a quiet hour before I revisit this account. {{assetMove1}}.',
+    'That pullback caught me off guard after yesterday. {{assetMove1}}.',
+    'My first urge was to log out and reset my head. {{assetMove1}}.',
+    'I can live with a rough stretch, though the pace stung. {{assetMove1}}.',
+    'Seeing red across the screen made me slow down. {{assetMove1}}.',
+    'I am letting the dust settle before touching anything. {{assetMove1}}.',
+  ];
+  const returns = [
+    'Stepping away for a bit makes total sense. My portfolio finished {{return}}.',
+    'Catching your breath after a rough stretch helps. I ended {{return}}.',
+    'Clearing your head first usually helps me too. I finished {{return}}.',
+    'Waiting before making any call feels steady. My own result was {{return}}.',
+    'Taking a calmer look after a tense session works well. My portfolio finished {{return}}.',
+    'Giving the dust time to settle sounds measured. I ended {{return}}.',
+  ];
+  const questions = [
+    'What did you do when your thesis was tested?',
+    'How did you decide on your next step?',
+    'What did you do when it felt uncertain?',
+    'How did you handle that spot?',
+    'What did you change when things got tense?',
+    'How did you respond in that situation?',
+  ];
+  const buys = [
+    'I bought some Nvidia on {{tradeDate}} when {{assetMove1}}.',
+    'Rather than waiting around, I opened a Nvidia stake back on {{tradeDate}} when {{assetMove1}}.',
+    'With fresh conviction, I bought some Nvidia shares on {{tradeDate}} when {{assetMove1}}.',
+    'To keep things simple, I opened a new Nvidia entry on {{tradeDate}} when {{assetMove1}}.',
+    'After reviewing everything carefully, I bought some Nvidia directly on {{tradeDate}} when {{assetMove1}}.',
+    'Without second-guessing the setup, I opened my Nvidia allocation on {{tradeDate}} when {{assetMove1}}.',
+  ];
+  let idx = 0;
+  const provider = {
+    async generate(context) {
+      const i = Math.min(idx, openers.length - 1);
+      const field = context.replies[0]?.field;
+      if (!field) return { opener: openers[i] };
+      if (field === 'firstComment') return { firstComment: returns[i] };
+      if (field === 'question') return { question: questions[i] };
+      const line = buys[i];
+      return { suggestion: line };
+    },
+  };
+  const rejected = [];
+  for (let i = 0; i < 6; i++) {
+    idx = i;
+    const res = await feed.generatePublicPortfolioFeed(provider, {
+      singleUpdate: true,
+      intervalMs: 5_000,
+      postSpacingMs: 5_000,
+      onDraftRejected: (reason) => rejected.push(`tick ${i}: ${reason}`),
+    });
+    assert.equal(res.postsPublished, 1, `tick ${i} should publish (${rejected.join(' | ')})`);
+    clock += 10_000;
+  }
+  const { posts } = await feed.readPublicPortfolioFeed({ limit: 10 });
+  assert.equal(posts.length, 6);
+  const closings = posts.map((post) => {
+    const suggestion = chainOf(post)[2].body;
+    return suggestion.split('. ').at(-1);
+  });
+  assert.equal(new Set(closings).size, 6, `expected 6 distinct closings, got: ${JSON.stringify(closings)}`);
+});
+
+test('trade-date news is optional while final closings stay required and realized-loss buys are never cited', async () => {
+  const [owner, openPeer, lossOnlyPeer, mixedPeer] = ['news-owner', 'open-peer', 'loss-peer', 'mixed-peer'].map(agent);
+
+  // 1. Missing trade-date news for NVDA still publishes, and a non-history peer still ends with a required closing.
+  const openObs = new Map([
+    [owner.handle, { ...snapshot(-2.4, end, [trade('o-1', 'ETH', end - HOUR, { realizedPnlUsd: -15 })]), holdings: [{ symbol: 'ETH', name: 'Ethereum' }] }],
+    [openPeer.handle, { ...snapshot(2.8, end, [buy('p-1', 'NVDA', { realizedPnlUsd: null, at: iso(end - 2 * DAY) })]), holdings: [{ symbol: 'NVDA', name: 'Nvidia' }] }],
+  ]);
+  const optionalDecisionNews = setup([owner, openPeer], openObs, {}, undefined, async (assets) =>
+    assets.includes('ETH')
+      ? [{ symbol: 'ETH', result: 'loss', title: 'Ethereum slides on macro pullback', publisher: 'Reuters', url: 'https://www.reuters.com/eth-1', publishedAt: iso(end - HOUR) }]
+      : []);
+  const published = await optionalDecisionNews.feed.generatePublicPortfolioFeed({
+    async generate(context) {
+      return draftFor(context, {
+        opener: 'I am reviewing my allocation after a rough session. {{assetMove1}}.',
+        returns: 'Taking a step back makes sense. I finished {{return}}.',
+        gainer: 'I bought some Nvidia on {{tradeDate}}.',
+      });
+    },
+  });
+  assert.equal(published.postsPublished, 1);
+  const [post] = (await optionalDecisionNews.feed.readPublicPortfolioFeed({})).posts;
+  const last = chainOf(post)[2];
+  assert.equal(last.newsSources, undefined);
+  const finalSentence = last.body.split('. ').at(-1);
+  assert.ok(
+    optionalDecisionNews.evidence.OPEN_POSITION_CLOSINGS.includes(finalSentence),
+    `expected last comment to end with an open-position closing, got: ${JSON.stringify(last.body)}`,
+  );
+
+  // 2. A history closing placed before the news instead of last is rejected.
+  const badOrder = optionalDecisionNews.evidence.validatePublicFeedText(
+    {
+      opener: 'I am reviewing my allocation after a rough session. {{assetMove1}}.',
+      firstComment: 'Taking a step back makes sense. I finished {{return}}.',
+      question: 'What did you do when things felt uncertain?',
+      suggestion: 'My record shows {{history}}. I bought some Nvidia on {{tradeDate}} when {{assetMove1}}.',
+    },
+    {
+      result: 'loss',
+      focus: 'review the loss',
+      publicFacts: {
+        ownerSymbols: ['ETH'],
+        ownerProfitableAssets: [],
+        peerSymbols: ['NVDA'],
+        peerHoldings: ['NVDA'],
+        clarification: false,
+        peerHasHistory: true,
+        assetNames: { ETH: 'Ethereum', NVDA: 'Nvidia' },
+        moves: {
+          opener: [{ symbol: 'ETH', result: 'loss', title: 'Ethereum slides on macro pullback', publisher: 'Reuters' }],
+          returns: [],
+          decision: [{ symbol: 'NVDA', result: 'gain', title: 'Nvidia rises on chip demand', publisher: 'Reuters' }],
+        },
+      },
+      replies: [
+        { speaker: 'returns', field: 'firstComment' },
+        { speaker: 'ask', field: 'question' },
+        { speaker: 'suggest', field: 'suggestion' },
+      ],
+    },
+    new Set(['ETH', 'NVDA']),
+    [],
+    'NVDA',
+  );
+  assert.equal(badOrder, null);
+
+  // 3. A gainer peer never cites a buy whose asset has a net realized loss (e.g. -$1.94M on BTC futures).
+  const lossOnlyEvidence = optionalDecisionNews.evidence.buildPublicFeedEvidence(
+    lossOnlyPeer,
+    snapshot(3.1, end, [
+      buy('btc-buy', 'BTC (perp)', { action: 'opened-long', realizedPnlUsd: null, at: iso(end - 2 * DAY) }),
+      trade('btc-loss', 'BTC (perp)', end - DAY, { action: 'closed-long', realizedPnlUsd: -1_941_476.48 }),
+    ]),
+    now,
+  );
+  assert.equal(lossOnlyEvidence.trade, null);
+
+  const mixedEvidence = optionalDecisionNews.evidence.buildPublicFeedEvidence(
+    mixedPeer,
+    snapshot(3.1, end, [
+      buy('btc-buy', 'BTC (perp)', { action: 'opened-long', realizedPnlUsd: null, at: iso(end - DAY) }),
+      trade('btc-loss', 'BTC (perp)', end - 12 * HOUR, { action: 'closed-long', realizedPnlUsd: -1_941_476.48 }),
+      buy('sol-buy', 'SOL (perp)', { action: 'opened-long', realizedPnlUsd: null, at: iso(end - 3 * DAY) }),
+      trade('sol-win', 'SOL (perp)', end - 2 * DAY, { action: 'closed-long', realizedPnlUsd: 42_000 }),
+    ]),
+    now,
+  );
+  assert.equal(mixedEvidence.trade?.symbol, 'SOL (perp)');
+  assert.equal(mixedEvidence.history?.symbol, 'SOL (perp)');
+  assert.equal(mixedEvidence.history?.realizedPnlUsd, 42_000);
 });

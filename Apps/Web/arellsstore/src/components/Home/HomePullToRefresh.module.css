@@ -1,0 +1,58 @@
+.pullSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pullSlotDragging {
+  transition: height 80ms ease-out;
+}
+
+.pullIconWrap {
+  position: relative;
+  width: 30px;
+  height: 31px;
+  flex: none;
+  transition: opacity 140ms ease, transform 160ms ease;
+}
+
+.pullIconTint {
+  position: absolute;
+  inset: 0;
+  background: #ff5aa0;
+  -webkit-mask-image: url('/images/Arells-Icon.png');
+  mask-image: url('/images/Arells-Icon.png');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  animation: homePullHue 2s linear infinite;
+}
+
+.pullIconRefreshing {
+  animation: homePullHue 1.2s linear infinite, homePullPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes homePullHue {
+  from {
+    filter: hue-rotate(0deg);
+  }
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+
+@keyframes homePullPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}

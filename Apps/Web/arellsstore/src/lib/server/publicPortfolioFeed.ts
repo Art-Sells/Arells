@@ -8,6 +8,7 @@ import { agentEnvironment } from './agentEnvironment';
 import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 import {
+  EVIDENCE_CLOSINGS, OPEN_POSITION_CLOSINGS,
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
   evidenceAssetName, isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
 } from './publicPortfolioFeedEvidence';
@@ -27,8 +28,8 @@ const FINISH_MS = 2_000;
 const READ_MS = 9_000;
 const RECENT_THREADS = 10;
 const DAY_MS = 86_400_000;
-/** Vault snapshots are large; reading the whole roster at once drops them on the feed deadline. */
-const SNAPSHOT_READ_CONCURRENCY = 4;
+/** Keep S3 snapshot reads bounded while still completing a 100-agent roster quickly. */
+const SNAPSHOT_READ_CONCURRENCY = 12;
 const STATUS_READ_MS = 30_000;
 /** Local watch burns attempts on rejected drafts; keep the 5s loop from stalling on the daily cap. */
 const LOCAL_DAILY_GROK_CALLS = 500;
@@ -45,7 +46,10 @@ async function readFeedSnapshots(handles: readonly string[], deadline: number) {
     while (next < handles.length && Date.now() < deadline) {
       const index = next++;
       try {
-        snapshots[index] = await withinPublicFeedDeadline(deadline, () => readPublicPortfolioSnapshot(handles[index]));
+        snapshots[index] = await withinPublicFeedDeadline(
+          deadline,
+          () => readPublicPortfolioSnapshot(handles[index], { repair: false }),
+        );
       } catch {
         snapshots[index] = null; // No substitute for an unavailable source.
       }
@@ -63,7 +67,7 @@ function settings() {
     posts: setting('POSTS_PER_RUN', 4, 1, 4),
     spacingMs: setting('POST_SPACING_SECONDS', 5, 0, 30) * 1000,
     // Local: sample the full roster so trade-capable gainer advisors are not left out of a small draw.
-    snapshots: process.env.NODE_ENV === 'development' ? 63 : setting('SNAPSHOTS_PER_RUN', 20, 2, 32),
+    snapshots: process.env.NODE_ENV === 'development' ? 100 : setting('SNAPSHOTS_PER_RUN', 20, 2, 32),
     // One gainer with a verified trade may advise many losers the same day — do not starve the feed at 2.
     peerReplies: setting('MAX_DAILY_PEER_REPLIES', 100, 1, 500),
   };
@@ -368,10 +372,12 @@ function threadContext(
   const assetLabel = advice && asset ? evidenceAssetName(advice, asset) : '';
   const assetCode = asset ? assetTicker(asset) : '';
   const opaqueAsset = Boolean(asset && assetLabel && decisionNeedsAcronymClarify(assetLabel, asset));
-  const hasHistory = Boolean(advice?.history);
+  const hasHistory = Boolean(advice?.history && advice.history.realizedPnlUsd > 0);
   const sale = advice?.sale ?? null;
   const saleAsset = sale ? feedAssetKey(sale.symbol) : '';
   const saleLabel = saleAsset && advice ? evidenceAssetName(advice, saleAsset) : '';
+  const sameSaleAsset = Boolean(saleAsset && asset && saleAsset.toUpperCase() === asset.toUpperCase());
+  const sameSaleDay = Boolean(sale && advice?.trade && formatTradeDate(sale.occurredAt) === formatTradeDate(advice.trade.occurredAt));
   const add = (speaker: SlotSpeaker, field: FeedTextContext['replies'][number]['field'], instruction: string) => {
     parts.push(`${field}: ${instruction}`);
     replies.push({ speaker, field });
@@ -396,7 +402,7 @@ function threadContext(
       `Write one direct past-tense question about what the other speaker already did. ${questionStyle} ` +
       'Start with “What did you” or “How did you” unless a What-is question comes first. No recommend, suggest, or consider. ' +
       'Do not say the move helped their result or caused their return. ' +
-      'Ask about what they did. Do not name an asset as theirs unless they currently hold it or it is the verified decision asset. ' +
+      'Ask generally about what they did with their portfolio or past moves. Do not name any specific stock, ETF, coin, token, or futures contract in your decision question. ' +
       (clarification ? '' :
         'If the prior reply asked what an acronym is, answer that first in plain spoken English, then ask your decision question. '),
     );
@@ -406,9 +412,13 @@ function threadContext(
       `Describe the verified past buy I already made involving ${opaqueAsset ? (assetCode || assetLabel) : assetLabel}. Use I or my. ` +
       'The buy is required. ' +
       (saleLabel
-        ? `I may also mention the verified sale of ${saleLabel}, and if I do, include {{saleDate}} for that sale. The sale is optional and cannot replace the buy. `
+        ? (sameSaleAsset
+          ? (sameSaleDay
+            ? `I may also mention my earlier same-day sale of ${saleLabel}, and if I do, write “I sold some ${saleLabel} on {{tradeDate}} and bought some back on the same day” (do not repeat {{saleDate}}). The sale is optional and cannot replace the buy. `
+            : `I may also mention my earlier verified sale of ${saleLabel} with {{saleDate}}, and if I do, put the sale FIRST: “I sold some ${saleLabel} on {{saleDate}} and bought some back on {{tradeDate}}”. The sale is optional and cannot replace the buy. `)
+          : `I may also mention my earlier verified sale of ${saleLabel} with {{saleDate}}, and if I do, put the sale FIRST: “I sold some ${saleLabel} on {{saleDate}} and bought some ${assetLabel} on {{tradeDate}}”. The sale is optional and cannot replace the buy. `)
         : 'Do not mention a sale. ') +
-      'Stay in past tense. Do not suggest, recommend, or consider anything for the other speaker. ' +
+      'Stay in past tense. When using “bought” or “sold”, write “I bought some …” or “I sold some …”. Do not suggest, recommend, or consider anything for the other speaker. ' +
       'Do not present that trade as the reason for a portfolio gain. ' +
       'Write one or two short sentences. Include the verified buy day with {{tradeDate}}; do not write a raw date. ' +
       (opaqueAsset
@@ -423,7 +433,7 @@ function threadContext(
         : 'No market or asset performance claims. Do not invent dollar amounts or trade counts. ') +
       'This is the last comment. State the past buy and the buy day. A sale may be added, and a sale never replaces the buy. Do not add a stock closing about long-term health, long-term plans, or a longer horizon. ' +
       (moves.decision.length
-        ? 'Include {{assetMove1}} as its own sentence about that trade day’s news; do not invent a different reason.'
+        ? 'Connect the verified buy to the trade day’s news as “on {{tradeDate}} when {{assetMove1}}.” (or include {{assetMove1}} as its own sentence); do not invent a different reason.'
         : 'If no trade-date news token is supplied, do not invent why the asset rose or fell.'),
     );
   } else {
@@ -443,7 +453,7 @@ function threadContext(
       'Keep the feelings and return in their own sentences. Do not copy the story or imply this caused a portfolio result.');
   }
   if (moves.decision.length) {
-    parts.push('suggestion: Include {{assetMove1}} as a standalone sentence for the verified trade-date news. ' +
+    parts.push('suggestion: Connect the buy to the verified trade-date news with “when {{assetMove1}}” right after {{tradeDate}} (or as its own sentence). ' +
       'Do not copy the story or say it caused the portfolio return.');
   }
   return {
@@ -457,7 +467,7 @@ function threadContext(
       peerHoldings: advice?.held ?? [],
       clarification,
       peerHasHistory: hasHistory,
-      ...(saleAsset ? { peerSaleSymbol: saleAsset } : {}),
+      ...(saleAsset ? { peerSaleSymbol: saleAsset, peerSaleSameAsset: sameSaleAsset, peerSaleSameDay: sameSaleDay } : {}),
       tickerFollowUp: false,
       assetNames: {
         ...owner.assetNames,
@@ -477,8 +487,27 @@ const RETURN_CLAUSES = ['I finished', 'My portfolio finished', 'I ended', 'My ow
 const HOLDINGS_QUESTIONS = ['What were you holding?', 'Which assets did you hold?', 'What positions were you holding?'];
 const endSentence = (label: string) => /[.!?]$/.test(label) ? label : `${label}.`;
 
+function pickClosing(
+  templates: readonly string[],
+  seed: number,
+  recentDrafts: readonly PublicFeedReviewDraft[],
+): string {
+  const recentSuggests = recentDrafts.slice(0, 5).map((draft) => draft.suggest ?? '').filter(Boolean);
+  const used = new Set(templates.filter((template) =>
+    recentSuggests.some((line) => line.includes(template)),
+  ));
+  const fresh = templates.filter((template) => !used.has(template));
+  const pool = fresh.length ? fresh : templates;
+  return pool[seed % pool.length];
+}
+
 /** Add standard, verified facts before validation. Never supply the creative reply itself. */
-function addDraftFacts(output: unknown, context: FeedTextContext, seed: number): unknown {
+function addDraftFacts(
+  output: unknown,
+  context: FeedTextContext,
+  seed: number,
+  recentDrafts: readonly PublicFeedReviewDraft[] = [],
+): unknown {
   if (!output || typeof output !== 'object' || Array.isArray(output) || !context.publicFacts) return output;
   const fields = { ...output } as Record<string, unknown>;
   if ((context.publicFacts.moves?.opener?.length ?? 0) > 0 &&
@@ -505,15 +534,30 @@ function addDraftFacts(output: unknown, context: FeedTextContext, seed: number):
       fields[field] = `I held {{holdings}}. ${text}`;
     } else if (speaker === 'suggest') {
       let next = text;
+      let closing = '';
+      if (context.publicFacts.peerHasHistory && /\{\{(?:history|basis)\}\}/.test(next)) {
+        const parts = next.match(/[^.!?]+[.!?]/g)?.map((part) => part.trim()).filter(Boolean) ?? [next];
+        const closingIndex = parts.findIndex((part) =>
+          /\{\{(?:history|basis)\}\}/.test(part) && !/\{\{(?:tradeDate|assetMove[12])\}\}/.test(part));
+        if (closingIndex !== -1 && parts.length > 1) {
+          [closing] = parts.splice(closingIndex, 1);
+          next = parts.join(' ');
+        }
+      }
       if (!next.includes('{{tradeDate}}')) next = `${endSentence(next)} That was on {{tradeDate}}.`;
       if (lastSpeaker === 'suggest') {
         if ((context.publicFacts.moves?.decision?.length ?? 0) > 0 && !next.includes('{{assetMove1}}')) {
           next = `${endSentence(next)} {{assetMove1}}.`;
         }
       }
-      if (context.publicFacts.peerHasHistory && !next.includes('{{basis}}') && !next.includes('{{history}}')) {
-        const evidence = seed % 2 === 0 ? 'My record shows {{history}}.' : 'For me, that was {{basis}}.';
-        next = `${endSentence(next)} ${evidence}`;
+      if (context.publicFacts.peerHasHistory) {
+        if (closing) {
+          next = `${endSentence(next)} ${endSentence(closing)}`;
+        } else if (!next.includes('{{basis}}') && !next.includes('{{history}}')) {
+          next = `${endSentence(next)} ${pickClosing(EVIDENCE_CLOSINGS, seed, recentDrafts)}`;
+        }
+      } else if (!OPEN_POSITION_CLOSINGS.some((line) => next.endsWith(line))) {
+        next = `${endSentence(next)} ${pickClosing(OPEN_POSITION_CLOSINGS, seed, recentDrafts)}`;
       }
       fields[field] = next;
     } else if (speaker === 'triggerAnswer') {
@@ -536,6 +580,60 @@ function formatTradeDate(iso: string | undefined) {
   return `${weekday} ${date.getUTCMonth() + 1}/${date.getUTCDate()}/${String(date.getUTCFullYear()).slice(-2)}`;
 }
 
+const HEADLINE_MOVE_VERB = '(?:falls?|fell|drops?|dropped|slides?|slid|tumbles?|tumbled|plunges?|plunged|sinks?|sank|dips?|dipped|slips?|slipped|rises?|rose|surges?|surged|jumps?|jumped|rallies?|rallied|gains?|gained|climbs?|climbed|soars?|soared|rebounds?|rebounded)';
+const TITLE_CASE_COMMON = new Set(
+  'a an the and or but nor for yet so as at by from in into near of off on onto out over per through to up via with without after before amid amidst during while when where why how says said say claim claims claimed sees see saw warns warned reports reported shows show showed makes make made hits hit nears near tops top falls fell drops dropped slides slid tumbles tumbled surges surged rises rose jumps jumped rallies rallied gains gained climbs climbed soars soared more most less least worse worst better best new old high highs low lows big bigger biggest valuation attractive selloff earning earnings about around nearly almost billion million thousand percent attack attacks tripwire researchers analysts investors traders markets market stocks stock shares crypto coins coin futures price prices'.split(' '),
+);
+
+function cleanNewsPublisher(publisher: string): string {
+  return publisher.replace(/\s+/gu, ' ').trim()
+    .replace(/\s+(?:[-–—|:]\s+.*|Breaking News\b.*)$/iu, '')
+    .trim() || publisher.trim();
+}
+
+function cleanNewsTitle(title: string, publisher: string): string {
+  let cleaned = title.replace(/\s+/gu, ' ').trim()
+    .replace(/^(?:video|watch|live|breaking|analysis|opinion|update)\s*[:|-]?\s+/iu, '')
+    .trim();
+  if (publisher) {
+    const escaped = publisher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleaned = cleaned.replace(new RegExp(`\\s+[-–—|]\\s+${escaped}(?:\\s+[-–—|].*)?$`, 'iu'), '').trim();
+  }
+  return cleaned.replace(/[.]+$/, '').trim();
+}
+
+function softenTitleCase(clause: string): string {
+  const words = clause.split(/\s+/).filter(Boolean);
+  const titleWords = words.filter((w) => /^[A-Z][a-z]+/.test(w)).length;
+  if (words.length < 4 || titleWords / words.length < 0.55) return clause;
+  return clause.replace(/\b([A-Z][a-z]+)\b/g, (word, _match, offset: number) => {
+    const lower = word.toLowerCase();
+    if (offset === 0 && !TITLE_CASE_COMMON.has(lower)) return word;
+    return TITLE_CASE_COMMON.has(lower) ? lower : word;
+  });
+}
+
+function formatAssetMove(move: ReportedAssetMove, label: string): string {
+  const publisher = cleanNewsPublisher(move.publisher);
+  const headline = cleanNewsTitle(move.title, publisher);
+  const verb = move.result === 'gain' ? 'rose' : 'fell';
+  const baseLabel = label.replace(/\s+futures$/i, '').trim();
+  const ticker = assetTicker(move.symbol);
+  const subjectPatterns = [...new Set([label, baseLabel, ticker].filter(Boolean))]
+    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const direct = subjectPatterns.length
+    ? new RegExp(`^(?:${subjectPatterns.join('|')})(?:['’]s)?\\s+${HEADLINE_MOVE_VERB}\\b(.*)$`, 'iu').exec(headline)
+    : null;
+  if (direct) {
+    const tail = softenTitleCase(direct[1] ?? '');
+    return `${publisher} reported that ${label} ${verb}${tail}`;
+  }
+  const clause = softenTitleCase(headline);
+  if (!clause) return `${publisher} reported that ${label} ${verb}`;
+  const connector = /^(?:as|after|amid|amidst|while|on|following)\b/i.test(clause) ? ' ' : ' as ';
+  return `${publisher} reported that ${label} ${verb}${connector}${clause}`;
+}
+
 function renderDraftLine(
   body: string, owner: PublicFeedEvidence, peer: PublicFeedEvidence | null,
   moves: ReportedAssetMove[] = [], keepTicker?: string,
@@ -554,7 +652,8 @@ function renderDraftLine(
   for (const [ticker, labels] of labelsByTicker) {
     if (labels.size === 1) proseNames[ticker] = [...labels][0];
   }
-  const rendered = body.replace(FEED_RETURN_TOKEN, () => feedReturnPhrase((peer ?? owner).performance.changePercent))
+  const joinedTradeNews = body.replace(/\{\{tradeDate\}\}\.\s+\{\{assetMove1\}\}/g, '{{tradeDate}} when {{assetMove1}}');
+  const rendered = joinedTradeNews.replace(FEED_RETURN_TOKEN, () => feedReturnPhrase((peer ?? owner).performance.changePercent))
     .replace('{{holdings}}', () => owner.holdings.slice(0, 2).map((symbol) => evidenceAssetName(owner, symbol)).join(' and '))
     .replace('{{basis}}', () => history ? (history.realizedPnlUsd > 0 ? 'my strongest realized gain' : 'my smallest realized loss') : '')
     .replace('{{history}}', () => history ?
@@ -568,7 +667,7 @@ function renderDraftLine(
     .replace(/\{\{assetMove([12])\}\}/g, (_token, index: string) => {
       const move = moves[Number(index) - 1];
       const known = move ? names[move.symbol] ?? names[feedAssetKey(move.symbol)] : undefined;
-      return move ? `${move.publisher} reported that ${assetDisplayName(move.symbol, known)} ${move.result === 'gain' ? 'rose' : 'fell'}: “${move.title}”` : '';
+      return move ? formatAssetMove(move, assetDisplayName(move.symbol, known)) : '';
     });
   // Keep an unexplained decision ticker visible until the follow-up “What is …?” turn.
   const rewritten = preferAssetNamesInProse(rendered, proseNames);
@@ -734,7 +833,7 @@ export async function generatePublicPortfolioFeed(
           const proposed = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 12_000),
             (signal) => provider.generate(instructions, signal));
           const accepted = validatePublicFeedText(
-            addDraftFacts(proposed, turnContext, seed), turnContext, symbols,
+            addDraftFacts(proposed, turnContext, seed, recentDrafts), turnContext, symbols,
             [...recent, ...acceptedSoFar], peerAsset, field === 'opener', reviewDraftWording(recentDrafts),
             (reason) => { feedback = reason; },
           );
@@ -765,15 +864,25 @@ export async function generatePublicPortfolioFeed(
     let mix = claim.mix;
     let recentThreads: SavedPublicThread[] | undefined;
     const remaining = [...pending];
+    const matchesMix = (change: number) => change === 0 || (mix === 'loss' ? change < 0 : change > 0);
+    let attemptedPreferredSide = false;
     while (remaining.length) {
       if (!hasTimeForUpdate()) break;
-      const position = remaining.findIndex(({ owner }) => {
-        const change = owner.performance.changePercent;
-        return change === 0 || (mix === 'loss' ? change < 0 : change > 0);
-      });
+      let position = remaining.findIndex(({ owner }) => matchesMix(owner.performance.changePercent));
+      let mixFallback = false;
       if (position === -1) {
-        notes.push(`Mix is waiting for a ${mix} result, and no remaining author matches that side.`);
-        break;
+        // Wait if this tick already published a preferred-side post or a preferred-side author is cooling down to retry;
+        // otherwise fall back so lopsided green/red days don't stall the feed.
+        const coolingDownMatchesMix = observed.some(({ owner, id, saved }) => !saved &&
+          (!authors[owner.agent.handle] || authors[owner.agent.handle] === id) &&
+          (postRetryAt[id] ?? 0) > now &&
+          matchesMix(owner.performance.changePercent));
+        if (postsPublished > 0 || attemptedPreferredSide || coolingDownMatchesMix) {
+          notes.push(`Mix is waiting for a ${mix} result, and no remaining author matches that side.`);
+          break;
+        }
+        position = 0;
+        mixFallback = true;
       }
       const [{ owner, id }] = remaining.splice(position, 1);
       const pool = peersFor(id);
@@ -868,6 +977,7 @@ export async function generatePublicPortfolioFeed(
         acceptedSoFar.push(line);
       }
       if (incomplete || !pendingDraft.opener?.includes('{{assetMove1}}') || !pendingDraft.firstComment || !pendingDraft.question || !pendingDraft.suggestion) {
+        if (!mixFallback) attemptedPreferredSide = true;
         const stopped = TURN_ORDER.find((field) => !pendingDraft[field]) ?? 'suggestion';
         notes.push(`${owner.agent.handle}: hidden draft stopped at ${stopped} after review.`);
         continue;
@@ -894,7 +1004,7 @@ export async function generatePublicPortfolioFeed(
       const commenters = [advice.agent.handle];
       if (!await reservePublicFeedPost(lease, id, config.posts, publishDeadline, {
         author: owner.agent.handle, commenters, maxPerCommenter: config.peerReplies, spacingMs,
-        result: context.result,
+        result: context.result, allowMixFallback: mixFallback,
       })) break;
       const newsSources = usedMoveSources(accepted.opener, moves.opener);
       const thread: SavedPublicThread = {

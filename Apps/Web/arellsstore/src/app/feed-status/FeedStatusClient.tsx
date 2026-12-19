@@ -48,7 +48,10 @@ export default function FeedStatusClient() {
 
   useEffect(() => {
     let stop = false;
+    let inFlight = false;
     const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const response = await fetch('/api/internal/feed-status', { cache: 'no-store' });
         if (!response.ok) throw new Error('Could not read feed status.');
@@ -59,6 +62,8 @@ export default function FeedStatusClient() {
         }
       } catch (failure) {
         if (!stop) setError(failure instanceof Error ? failure.message : 'Could not read feed status.');
+      } finally {
+        inFlight = false;
       }
     };
     void load();
