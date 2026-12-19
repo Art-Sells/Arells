@@ -78,8 +78,7 @@
   text-align: center;
 }
 
-.feedTitleBox,
-.feedIntroBox {
+.feedTitleBox {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -87,17 +86,6 @@
   padding: 0.625rem;
   border: 1px solid var(--line);
   border-radius: 0.875rem;
-}
-
-.feedIntro {
-  margin: 0 0 0.625rem;
-  padding: 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 0.875rem;
-  color: #000;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
 }
 
 .viewport {

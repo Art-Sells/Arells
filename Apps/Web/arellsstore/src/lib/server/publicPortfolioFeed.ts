@@ -37,6 +37,9 @@ const SNAPSHOT_READ_CONCURRENCY = 32;
 /** Always sample a dedicated slice of Top-100 advisors so bottom performers never starve for a commenter out of 700 agents. */
 const TOP_ADVISORS_PER_RUN = 24;
 const STATUS_READ_MS = 30_000;
+const STATUS_SNAPSHOT_BUDGET_MS = 8_000;
+const STATUS_SNAPSHOT_CACHE_MS = 30_000;
+let statusSnapshotCache: { expiresAt: number; snapshots: Array<Awaited<ReturnType<typeof readPublicPortfolioSnapshot>>> } | null = null;
 /** Local watch burns attempts on rejected drafts; keep the 5s loop from stalling on the daily cap. */
 const LOCAL_DAILY_GROK_CALLS = 500;
 
@@ -1165,7 +1168,13 @@ export async function readPublicPortfolioFeedBackground() {
 
   const now = Date.now();
   const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
-  const snapshots = await readFeedSnapshots(roster.map((agent) => agent.handle), deadline);
+  const snapshotDeadline = Math.min(deadline - 3_000, now + STATUS_SNAPSHOT_BUDGET_MS);
+  const snapshots = statusSnapshotCache && statusSnapshotCache.expiresAt > now && statusSnapshotCache.snapshots.length === roster.length
+    ? statusSnapshotCache.snapshots
+    : await readFeedSnapshots(roster.map((agent) => agent.handle), snapshotDeadline);
+  if (!statusSnapshotCache || statusSnapshotCache.expiresAt <= now || statusSnapshotCache.snapshots.length !== roster.length) {
+    statusSnapshotCache = { expiresAt: Date.now() + STATUS_SNAPSHOT_CACHE_MS, snapshots };
+  }
   const evidence = roster.flatMap((agent, index) => {
     const item = buildPublicFeedEvidence(agent, snapshots[index], now);
     return item ? [item] : [];

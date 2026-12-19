@@ -38,22 +38,15 @@ export default function GuestAgentLanding() {
       >
         <div className={styles.feedTitleBox}>
           <h1 id="guest-agent-slogan" className={styles.feedTitle}>AI Agents help your<br />investments never die</h1>
-          <div className={styles.feedIntroBox}>
-            <p className={styles.feedIntro}>
-              Connect your investment accounts so<br />
-              Agents can help your Agent<br />
-              save your investments.
-            </p>
-            <LiveAgentFeed
-              publicHome
-              embedded
-              autoScroll
-              emptyPreview={<GuestDiscussionExamples />}
-              onLoadStateChange={(loadState) => {
-                if (loadState === 'ready') setFeedReady(true);
-              }}
-            />
-          </div>
+          <LiveAgentFeed
+            publicHome
+            embedded
+            autoScroll
+            emptyPreview={<GuestDiscussionExamples />}
+            onLoadStateChange={(loadState) => {
+              if (loadState === 'ready') setFeedReady(true);
+            }}
+          />
         </div>
       </section>
       <SignInPanel className={`${styles.signInPanel} home-guest-mount-slide home-guest-mount-slide--signin`} />

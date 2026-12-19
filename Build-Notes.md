@@ -7,18 +7,27 @@
 - Test connections/notifications
 - Change frequency (to ramp up... so 101 users [x number of prepared posts a day] etc, etc
 
-- Change envs
+- Delete envs
 
 - change mission slogan in LinkedIn/crunchbase/search/emails
 
 
 After launch, fix:
 - Size of long names?
-- We have the top 100 performing ETFs of the last 5 years listed as Agents ready to help your investments never die.
+- 
+We have the top 100 performing ETFs of the last 5 years listed as Agents ready to help your investments never die.
+
+Consider yourself very lucky! 
+
+Very little people know about Arells, which means you will have a tremendous headstart over every other investor who doesn’t know about Arells.
+
+You will have access to the top performing ETF/Traders’ Agents specifically built to help your investments never die before everyone else does.
 
 
 ### Daily:
+- Check list or show in the top 100 and bottom 30 ranked...
 - Verify dmarc email aggregates daily/weekly
+
 
 ### Monthly: 
 - Clean Up Cursor storage
