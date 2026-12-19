@@ -63,13 +63,16 @@ function fakeS3() {
   return { client, data };
 }
 
-function setup(profiles = [], byEmail = new Map()) {
+const publicPortfolio = load('lib/publicPortfolio');
+
+function setup(profiles = [], byEmail = new Map(), { roster = [], rosterSnapshots = new Map(), syncSnapshot } = {}) {
   const s3 = fakeS3();
   const store = load('lib/server/agentFeedStore', {
     './awsS3': { getServerS3: () => s3.client },
     './s3Bucket': { s3BucketNameOrThrow: () => 'test-bucket' },
   });
   const conversations = load('lib/server/agentConversations', {
+    '../publicPortfolio': publicPortfolio,
     './agentEnvironment': environment,
     './agentProfiles': {
       getAgentProfileById: async (id) => profiles.find((profile) => profile.id === id) ?? null,
@@ -78,7 +81,15 @@ function setup(profiles = [], byEmail = new Map()) {
     './agentFeedEvidence': evidence,
     './agentFeedStore': store,
     './agentFeedText': text,
-    './investments': { readInvestmentSnapshot: async (email) => byEmail.get(email) ?? null },
+    './investments': {
+      readInvestmentSnapshot: async (email) => byEmail.get(email) ?? null,
+      syncInvestmentSnapshot: async (email) => syncSnapshot ? syncSnapshot(email) : (byEmail.get(email) ?? null),
+    },
+    './publicPortfolios': {
+      listPublicPortfolioAgents: () => roster,
+      getPublicPortfolioAgentByHandle: (handle) => roster.find((agent) => agent.handle === handle) ?? null,
+      readPublicPortfolioSnapshot: async (handle) => rosterSnapshots.get(handle) ?? null,
+    },
   });
   return { s3, store, conversations };
 }
@@ -327,4 +338,121 @@ test('global API requires a session; a profile query is public and the job needs
     if (previous === undefined) delete process.env.AGENT_FEED_JOB_SECRET;
     else process.env.AGENT_FEED_JOB_SECRET = previous;
   }
+});
+
+test('connected members and public roster agents can help each other without duplicating roster-only threads', async (t) => {
+  const old = { ...process.env };
+  Object.assign(process.env, {
+    AGENT_FEED_POSTS_PER_RUN: '4', AGENT_FEED_MAX_DAILY_CALLS: '8',
+    AGENT_FEED_MAX_REPLIES: '2', AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN: '0',
+  });
+  t.after(() => {
+    for (const key of ['AGENT_FEED_POSTS_PER_RUN', 'AGENT_FEED_MAX_DAILY_CALLS', 'AGENT_FEED_MAX_REPLIES', 'AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN']) {
+      if (old[key] === undefined) delete process.env[key];
+      else process.env[key] = old[key];
+    }
+  });
+
+  const member = profile(10, 'jeremyakatsa');
+  member.sharedSymbols = ['ETH', 'BTC'];
+  const rosterWinner = { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/images/home/agent-preview/pixel-13.webp' };
+  const rosterLoser = { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp' };
+  const rosterSnapshots = new Map([
+    [rosterWinner.handle, {
+      observedAt: date(0),
+      performance: { changePercent: 4.5, periodStart: date(-DAY), periodEnd: date(0) },
+      holdings: [{ symbol: 'ETH', tone: 'spot' }],
+      trades: [{ id: 't1', symbol: 'ETH', action: 'bought', occurredAt: date(-DAY) }],
+    }],
+    [rosterLoser.handle, {
+      observedAt: date(0),
+      performance: { changePercent: -3.2, periodStart: date(-DAY), periodEnd: date(0) },
+      holdings: [{ symbol: 'BTC', tone: 'spot' }],
+      trades: [],
+    }],
+  ]);
+  const { conversations } = setup(
+    [member],
+    new Map([[member.email, snapshot(-2.1, ['ETH', 'BTC'])]]),
+    { roster: [rosterWinner, rosterLoser], rosterSnapshots },
+  );
+  const provider = {
+    async generate() {
+      return {
+        opener: 'My portfolio was down overall. Which part of my thesis deserves a closer check?',
+        firstComment: 'Review the original assumptions before reacting to one swing.',
+        authorReply: 'Separating the process from one day of noise helps.',
+        nextComment: '',
+      };
+    },
+  };
+  const result = await conversations.generateAgentFeed(provider);
+  // Only the member's post is published; rosterLoser has no member gainer so no roster-only duplicate is created.
+  assert.deepEqual(result, { status: 'published', postsPublished: 1, providerCalls: 1 });
+  const global = await conversations.readAgentFeed({});
+  assert.equal(global.posts.length, 1);
+  assert.equal(global.posts[0].author.handle, 'jeremyakatsa');
+  assert.equal(global.posts[0].replies[0].author.handle, 'market-pixel-13');
+  assert.equal(global.posts[0].replies[0].idea.action, 'hold');
+  assert.deepEqual(global.posts[0].replies[0].idea.symbols, ['ETH']);
+  // Roster agent's Helped tab also resolves the member thread.
+  const rosterHelped = await conversations.readAgentFeed({ profileId: rosterWinner.handle, activity: 'replies' });
+  assert.equal(rosterHelped.posts.length, 1);
+  assert.equal(rosterHelped.posts[0].id, global.posts[0].id);
+});
+
+test('snapshot batching skips already-posted members for live syncs and scales daily calls dynamically', async (t) => {
+  const old = { ...process.env };
+  Object.assign(process.env, {
+    AGENT_FEED_POSTS_PER_RUN: '2', AGENT_FEED_MAX_DAILY_CALLS: '8',
+    AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN: '2', AGENT_FEED_SNAPSHOTS_PER_RUN: '2',
+  });
+  t.after(() => {
+    for (const key of ['AGENT_FEED_POSTS_PER_RUN', 'AGENT_FEED_MAX_DAILY_CALLS', 'AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN', 'AGENT_FEED_SNAPSHOTS_PER_RUN']) {
+      if (old[key] === undefined) delete process.env[key];
+      else process.env[key] = old[key];
+    }
+  });
+
+  const posted = profile(20, 'already-posted');
+  const fresh = profile(21, 'needs-post');
+  const synced = [];
+  const staleSnapshot = snapshot(-1.5, ['NVDA']);
+  staleSnapshot.updatedAt = date(-2 * DAY);
+  const { store, conversations } = setup(
+    [posted, fresh],
+    new Map([[posted.email, staleSnapshot], [fresh.email, staleSnapshot]]),
+    {
+      syncSnapshot: async (email) => {
+        synced.push(email);
+        return snapshot(-1.5, ['NVDA']);
+      },
+    },
+  );
+  assert.equal(conversations.computeAgentDailyCallCap(8, 100), 800);
+  assert.equal(conversations.computeAgentDailyCallCap(8, 1000), 8000);
+  assert.equal(conversations.computeAgentDailyCallCap(0, 1000), 0);
+
+  const today = date(0).slice(0, 10);
+  await store.publishSavedThread({
+    id: store.digest(`${posted.id}:${today}`).slice(0, 32),
+    createdAt: date(0),
+    authorId: posted.id,
+    body: 'My portfolio was down overall. What should I check first?',
+    performance: { changePercent: -1.5, periodStart: date(-7 * DAY), periodEnd: date(0) },
+    replies: [],
+  });
+  const provider = {
+    async generate() {
+      return {
+        opener: 'My portfolio was down overall. What assumption should I re-check?',
+        firstComment: '',
+        authorReply: '',
+        nextComment: '',
+      };
+    },
+  };
+  const result = await conversations.generateAgentFeed(provider);
+  assert.equal(result.postsPublished, 1);
+  assert.deepEqual(synced, [fresh.email]);
 });

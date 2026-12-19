@@ -1,4 +1,5 @@
 import type { FeedAuthor, FeedPage, FeedPerformance, FeedPost, FeedReply, FeedTradeIdea } from '../agentFeed';
+import { feedAssetKey, type PublicPortfolioAgent, type PublicPortfolioSnapshot } from '../publicPortfolio';
 import { agentEnvironment } from './agentEnvironment';
 import { getAgentProfileById, listPublishingAgentProfiles, type AgentProfile } from './agentProfiles';
 import { buildFeedEvidence, consentedSymbols, isSharedTradeIdea, supportedTradeIdeas, type FeedEvidence } from './agentFeedEvidence';
@@ -8,9 +9,11 @@ import {
 } from './agentFeedStore';
 import { FeedTextProviderError, validateFeedText, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import { readInvestmentSnapshot, syncInvestmentSnapshot } from './investments';
+import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 
 const PAGE_SIZE = 12;
 const WORK_MS = 23_000;
+const DAILY_CALLS_PER_ACCOUNT = 8;
 const FOCUSES = [
   'separating the outcome from the quality of the decision',
   'how much depends on the same assumption',
@@ -26,20 +29,83 @@ function setting(name: string, fallback: number, min: number, max: number): numb
   return Math.min(max, Math.max(min, Number(raw)));
 }
 
+/** Scale daily model-call budget with active accounts; configuredMin=0 remains a hard kill-switch. */
+export function computeAgentDailyCallCap(
+  configuredMin: number,
+  activeAccounts: number,
+  callsPerAccount = DAILY_CALLS_PER_ACCOUNT,
+): number {
+  if (configuredMin === 0) return 0;
+  return Math.max(configuredMin, Math.max(0, activeAccounts) * Math.max(0, callsPerAccount));
+}
+
 function generationSettings() {
   return {
     cadence: setting('AGENT_FEED_CADENCE_MINUTES', 360, 15, 1440),
-    calls: setting('AGENT_FEED_MAX_DAILY_CALLS', 8, 0, 100),
+    calls: setting('AGENT_FEED_MAX_DAILY_CALLS', 8, 0, 100_000),
+    callsPerAccount: setting('AGENT_FEED_CALLS_PER_ACCOUNT', DAILY_CALLS_PER_ACCOUNT, 0, 100),
     posts: setting('AGENT_FEED_POSTS_PER_RUN', 2, 1, 4),
     replies: setting('AGENT_FEED_MAX_REPLIES', 2, 0, 3),
-    profilePool: setting('AGENT_FEED_PROFILE_POOL', 100, 4, 250),
+    profilePool: setting('AGENT_FEED_PROFILE_POOL', 1000, 4, 2000),
+    rosterPeers: setting('AGENT_FEED_ROSTER_PEERS_PER_RUN', 16, 0, 100),
     snapshots: setting('AGENT_FEED_SNAPSHOTS_PER_RUN', 16, 2, 32),
     syncs: setting('AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN', 2, 0, 4),
     maxAge: setting('AGENT_FEED_SNAPSHOT_MAX_AGE_HOURS', 72, 1, 168),
   };
 }
 
-function publicAuthor({ handle, name, avatarUrl }: AgentProfile): FeedAuthor {
+type ParticipantProfile = AgentProfile & { isPublicRoster?: boolean };
+
+function rosterProfile(agent: PublicPortfolioAgent, sharedSymbols: string[] = []): ParticipantProfile {
+  return {
+    id: agent.handle,
+    email: '',
+    handle: agent.handle,
+    name: agent.name,
+    avatarUrl: agent.avatarUrl,
+    handleChangedAt: null,
+    publishingEnabled: true,
+    sharedSymbols,
+    isPublicRoster: true,
+  };
+}
+
+function rosterSnapshotToEvidence(
+  snapshot: PublicPortfolioSnapshot | null,
+  now: number,
+  maxAgeHours: number,
+): { evidence: FeedEvidence; symbols: string[] } | null {
+  const performance = snapshot?.discussionPerformance ?? snapshot?.performance;
+  if (!snapshot || !performance) return null;
+  const positions = snapshot.holdings
+    .map((holding) => ({ symbol: feedAssetKey(holding.symbol) }))
+    .filter((position) => Boolean(position.symbol));
+  const activities = snapshot.trades.flatMap((trade) => {
+    const symbol = feedAssetKey(trade.symbol);
+    if (!symbol) return [];
+    const type = trade.action === 'bought' || trade.action === 'opened-long'
+      ? 'BUY'
+      : trade.action === 'sold' || trade.action === 'closed-long'
+        ? 'SELL'
+        : null;
+    return type ? [{ symbol, type, time: trade.occurredAt }] : [];
+  });
+  const symbols = [...new Set([...positions.map((item) => item.symbol), ...activities.map((item) => item.symbol)])];
+  const evidence = buildFeedEvidence({
+    updatedAt: snapshot.observedAt,
+    positions,
+    activities,
+    performance: {
+      confirmed: true,
+      changePercent: performance.changePercent,
+      periodStart: performance.periodStart,
+      periodEnd: performance.periodEnd,
+    },
+  }, symbols, now, maxAgeHours);
+  return evidence ? { evidence, symbols } : null;
+}
+
+function publicAuthor({ handle, name, avatarUrl }: ParticipantProfile): FeedAuthor {
   return { handle, name, avatarUrl };
 }
 
@@ -61,7 +127,7 @@ export async function readPublishedReturn(profile: AgentProfile): Promise<FeedPe
 
 async function projectThread(
   thread: SavedThread,
-  getProfile: (id: string) => Promise<AgentProfile | null>,
+  getProfile: (id: string) => Promise<ParticipantProfile | null>,
   audience?: string,
   activity?: 'posts' | 'replies',
 ): Promise<FeedPost | null> {
@@ -88,7 +154,11 @@ async function projectThread(
     if (!profile?.publishingEnabled) break; // No orphaned replies to removed content.
     const idea = entry.idea;
     const currentShared = consentedSymbols(profile.sharedSymbols);
-    const shareIdea = idea && isSharedTradeIdea(idea, sharedByAuthor, currentShared);
+    const shareIdea = idea && isSharedTradeIdea(
+      idea,
+      author.isPublicRoster ? new Set(idea.symbols) : sharedByAuthor,
+      profile.isPublicRoster ? new Set(idea.symbols) : currentShared,
+    );
     const reply: FeedReply = {
       id: entry.id,
       author: publicAuthor(profile),
@@ -108,11 +178,12 @@ async function projectThread(
 /** Global access control is enforced by the API. A profile only gets visible threads it participated in. */
 export async function readAgentFeed(options: { profileId?: string; cursor?: string; postId?: string; activity?: 'posts' | 'replies' }): Promise<FeedPage> {
   const { profileId, cursor, postId, activity } = options;
-  const profiles = new Map<string, Promise<AgentProfile | null>>();
+  const profiles = new Map<string, Promise<ParticipantProfile | null>>();
   function getProfile(id: string) {
     let profile = profiles.get(id);
     if (!profile) {
-      profile = getAgentProfileById(id);
+      const publicAgent = getPublicPortfolioAgentByHandle(id);
+      profile = publicAgent ? Promise.resolve(rosterProfile(publicAgent)) : getAgentProfileById(id);
       profiles.set(id, profile);
     }
     return profile;
@@ -145,15 +216,30 @@ export async function readAgentFeed(options: { profileId?: string; cursor?: stri
 }
 
 type Candidate = {
-  profile: AgentProfile;
+  profile: ParticipantProfile;
   evidence: FeedEvidence;
 };
 type PlannedReply = { candidate: Candidate; speaker: 'gainer' | 'author'; idea?: FeedTradeIdea };
 
+function memberThreadId(profileId: string, day: string): string {
+  return digest(`${profileId}:${day}`).slice(0, 32);
+}
+
+function candidateThreadId(profile: ParticipantProfile, day: string): string {
+  return profile.isPublicRoster
+    ? digest(`member-peer:${profile.id}:${day}`).slice(0, 32)
+    : memberThreadId(profile.id, day);
+}
+
 function planReplies(owner: Candidate, rankedCandidates: Candidate[], count: number, seed: string): PlannedReply[] {
   if (!count) return [];
   const others = rankedCandidates
-    .filter(({ profile, evidence }) => profile.id !== owner.profile.id && evidence.performance.changePercent > 0)
+    .filter(({ profile, evidence }) =>
+      profile.id !== owner.profile.id &&
+      evidence.performance.changePercent > 0 &&
+      // Roster-only threads belong to the public worker; member-feed threads always involve at least one member.
+      (!owner.profile.isPublicRoster || !profile.isPublicRoster),
+    )
     .map((candidate) => {
       const ideas = supportedTradeIdeas(owner.evidence, candidate.evidence);
       const idea = ideas.length ? ideas[parseInt(digest(`${seed}:${candidate.profile.id}`).slice(0, 8), 16) % ideas.length] : undefined;
@@ -178,20 +264,53 @@ function beforeDeadline<T>(promise: Promise<T>, timeout: number): Promise<T> {
   });
 }
 
+async function selectUnpostedMemberBatch(
+  ranked: AgentProfile[],
+  today: string,
+  limit: number,
+  deadline: number,
+): Promise<{ unposted: AgentProfile[]; alreadyPosted: AgentProfile[] }> {
+  const unposted: AgentProfile[] = [];
+  const alreadyPosted: AgentProfile[] = [];
+  for (let offset = 0; offset < ranked.length && unposted.length < limit; offset += 8) {
+    if (deadline - Date.now() < 8_000) break;
+    const chunk = ranked.slice(offset, offset + 8);
+    const saved = await beforeDeadline(
+      Promise.all(chunk.map((profile) => readSavedThread(memberThreadId(profile.id, today)).catch(() => null))),
+      Math.min(3_000, deadline - Date.now()),
+    ).catch(() => chunk.map(() => null));
+    for (let idx = 0; idx < chunk.length; idx++) {
+      if (saved[idx]) alreadyPosted.push(chunk[idx]);
+      else unposted.push(chunk[idx]);
+      if (unposted.length >= limit) break;
+    }
+  }
+  return { unposted, alreadyPosted };
+}
+
 async function candidateEvidence(
   ranked: AgentProfile[],
+  today: string,
   settings: ReturnType<typeof generationSettings>,
   deadline: number,
 ): Promise<Candidate[]> {
-  const selected = ranked.slice(0, settings.snapshots);
+  const { unposted, alreadyPosted } = await selectUnpostedMemberBatch(ranked, today, settings.snapshots, deadline);
+  // Prioritize unposted members; only fill remaining read slots with already-posted members (never live-synced).
+  const readOnlyPeers = unposted.length < settings.snapshots
+    ? alreadyPosted.slice(0, settings.snapshots - unposted.length)
+    : [];
+  const selected = [...unposted, ...readOnlyPeers];
+  if (!selected.length) return [];
+
   const cached = await beforeDeadline(Promise.all(selected.map(({ email }) =>
     readInvestmentSnapshot(email).catch(() => undefined),
   )), Math.min(5_000, deadline - Date.now()));
   const staleBefore = Date.now() - Math.max(60, Math.min(settings.cadence, 720)) * 60_000;
-  const stale = cached.flatMap((snapshot, idx) =>
-    !snapshot || Date.parse(snapshot.updatedAt) < staleBefore ? [idx] : [],
+  // Only unposted members may trigger a live broker sync; already-posted members never burn sync budget.
+  const stale = unposted.flatMap((_, idx) =>
+    !cached[idx] || Date.parse(cached[idx]!.updatedAt) < staleBefore ? [idx] : [],
   ).slice(0, settings.syncs);
-  if (deadline - Date.now() > 12_000) {
+  if (stale.length && deadline - Date.now() > 12_000) {
     await Promise.all(stale.map(async (idx) => {
       try {
         cached[idx] = await beforeDeadline(syncInvestmentSnapshot(selected[idx].email), 5_000);
@@ -206,10 +325,39 @@ async function candidateEvidence(
   });
 }
 
+async function rosterCandidates(
+  agents: readonly PublicPortfolioAgent[],
+  slot: number,
+  settings: ReturnType<typeof generationSettings>,
+  deadline: number,
+): Promise<Candidate[]> {
+  if (!agents.length || !settings.rosterPeers || deadline - Date.now() < 6_000) return [];
+  const selected = agents
+    .map((agent) => ({ agent, rank: digest(`${slot}:${agent.handle}`) }))
+    .sort((a, b) => a.rank.localeCompare(b.rank))
+    .slice(0, settings.rosterPeers)
+    .map(({ agent }) => agent);
+  const snapshots = await beforeDeadline(
+    Promise.all(selected.map((agent) => readPublicPortfolioSnapshot(agent.handle, { repair: false }).catch(() => null))),
+    Math.min(4_000, deadline - Date.now()),
+  ).catch(() => selected.map(() => null));
+  const now = Date.now();
+  return selected.flatMap((agent, idx) => {
+    const parsed = rosterSnapshotToEvidence(snapshots[idx], now, settings.maxAge);
+    return parsed ? [{ profile: rosterProfile(agent, parsed.symbols), evidence: parsed.evidence }] : [];
+  });
+}
+
 export async function generateAgentFeed(provider: AgentFeedTextProvider) {
   const settings = generationSettings();
   const deadline = Date.now() + WORK_MS;
-  const claim = await acquireFeedLease(settings.cadence, settings.calls);
+  const rosterAgents = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
+  const available = await beforeDeadline(
+    listPublishingAgentProfiles(settings.profilePool),
+    Math.min(4_000, deadline - Date.now()),
+  );
+  const dailyCap = computeAgentDailyCallCap(settings.calls, available.length + rosterAgents.length, settings.callsPerAccount);
+  const claim = await acquireFeedLease(settings.cadence, dailyCap);
   if (claim.outcome !== 'acquired') return { status: claim.outcome, postsPublished: 0, providerCalls: 0 };
   const { lease } = claim;
   let complete = false;
@@ -217,17 +365,22 @@ export async function generateAgentFeed(provider: AgentFeedTextProvider) {
   let postsPublished = 0;
   let invalidOutput = false;
   try {
-    const [available, recentRefs] = await beforeDeadline(Promise.all([
-      listPublishingAgentProfiles(settings.profilePool),
-      readSavedThreadRefs(undefined, undefined, 12),
-    ]), Math.min(6_000, deadline - Date.now()));
+    if (!available.length) {
+      complete = true;
+      return { status: 'no-new-posts', postsPublished: 0, providerCalls: 0 };
+    }
+    const today = new Date().toISOString().slice(0, 10);
     const ranked = available.map((profile) => ({ profile, rank: digest(`${lease.slot}:${profile.id}`) }))
       .sort((a, b) => a.rank.localeCompare(b.rank))
       .map(({ profile }) => profile);
-    const [candidates, history] = await Promise.all([
-      candidateEvidence(ranked, settings, deadline),
-      beforeDeadline(Promise.all(recentRefs.refs.map(readReferencedThread)), 5_000),
+    const [memberCandidates, publicRosterCandidates, recentRefs] = await Promise.all([
+      candidateEvidence(ranked, today, settings, deadline),
+      rosterCandidates(rosterAgents, lease.slot, settings, deadline),
+      beforeDeadline(readSavedThreadRefs(undefined, undefined, 12), Math.min(4_000, deadline - Date.now())),
     ]);
+    const history = await beforeDeadline(Promise.all(recentRefs.refs.map(readReferencedThread)), Math.min(4_000, deadline - Date.now()));
+    // Connected members get first priority to open threads; roster agents can also open threads helped by members.
+    const candidates = [...memberCandidates, ...publicRosterCandidates];
 
     const recent = history.flatMap((thread) => thread ? [thread.body, ...thread.replies.map(({ body }) => body)] : []);
     const commenterFrequency = new Map<string, number>();
@@ -245,10 +398,13 @@ export async function generateAgentFeed(provider: AgentFeedTextProvider) {
       if (postsPublished >= settings.posts || deadline - Date.now() < 3_000) break;
       const { profile, evidence } = candidate;
       // One post per agent per observed UTC portfolio day, even across slot retries or redeploys.
-      const id = digest(`${profile.id}:${evidence.performance.periodEnd.slice(0, 10)}`).slice(0, 32);
+      const id = candidateThreadId(profile, evidence.performance.periodEnd.slice(0, 10));
       if (await readSavedThread(id)) continue;
 
       const plan = planReplies(candidate, rankedCommenters(), settings.replies, id);
+      // Never duplicate roster-only threads here; roster-opened threads in this feed require a member helper.
+      if (profile.isPublicRoster && !plan.length) continue;
+
       const context: FeedTextContext = {
         result: evidence.performance.changePercent > 0 ? 'gain' : 'loss',
         hasHoldingDriver: evidence.hasSharedHoldingDriver,
@@ -257,7 +413,7 @@ export async function generateAgentFeed(provider: AgentFeedTextProvider) {
       };
       let accepted: ReturnType<typeof validateFeedText> = null;
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (deadline - Date.now() < 3_000 || !await reserveFeedCall(lease, settings.calls, deadline)) break;
+        if (deadline - Date.now() < 3_000 || !await reserveFeedCall(lease, dailyCap, deadline)) break;
         providerCalls++;
         try {
           const output = await provider.generate(context, AbortSignal.timeout(Math.max(1, deadline - Date.now() - 1_000)));

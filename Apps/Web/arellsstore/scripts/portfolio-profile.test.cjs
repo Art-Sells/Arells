@@ -656,7 +656,7 @@ const usernameField = (tree) => find(tree, (node) => node.type === 'input' && no
 const usernameNote = (tree) => find(tree, (node) => node.props.id === 'agent-settings-username-note');
 const saveUsername = (tree) => button(tree, 'Save username');
 
-function settings({ handleLockedUntil = null, ownProfile = true, configured = true } = {}) {
+function settings({ handleLockedUntil = null, ownProfile = true, configured = true, connections = [] } = {}) {
   const slots = [];
   let cursor = 0;
   const requests = [];
@@ -712,7 +712,10 @@ function settings({ handleLockedUntil = null, ownProfile = true, configured = tr
         return { ok: true, json: async () => ({ status: taken[handle] ?? 'available' }) };
       }
       if (url === '/api/agent-profile') return harness.profileResponse;
-      return { ok: true, json: async () => ({ status: 'disconnected', configured, connections: [] }) };
+      return {
+        ok: true,
+        json: async () => ({ status: connections.length ? 'connected' : 'disconnected', configured, connections }),
+      };
     },
   }).default;
   const owner = { id: 'viewer-id', handle: 'zenith-vector-7667', handleLockedUntil };
@@ -774,25 +777,32 @@ test('Settings offers username, investment connections and Log Out, and opening 
   assert.equal(usernameNote(opened), undefined);
   assert.equal(saveUsername(opened).props.disabled, true);
   const painted = await harness.flush();
-  const connect = button(painted, 'Connect More Investment Accounts');
+  const connect = button(painted, 'Connect Investment Accounts');
   assert.equal(connect.props.className, 'connectAccounts');
   assert.equal(connect.props.disabled, false);
   assert.ok(button(painted, 'Log Out'));
+
+  const withConnection = settings({
+    connections: [{ id: 'conn-1', name: 'Fidelity', status: 'connected' }],
+  });
+  await withConnection.open();
+  const paintedWithConnection = await withConnection.flush();
+  assert.ok(button(paintedWithConnection, 'Connect More Investment Accounts'));
 });
 
-test('Settings Coming soon expands above Connect More Investment Accounts when connections are not configured', async () => {
+test('Settings Connection error expands above Connect Investment Accounts when connections are not configured', async () => {
   const harness = settings({ configured: false });
   await harness.open();
   let tree = await harness.flush();
-  button(tree, 'Connect More Investment Accounts').props.onClick();
+  button(tree, 'Connect Investment Accounts').props.onClick();
   tree = harness.render();
   tree = await harness.flush();
   const notice = find(tree, ({ props: nodeProps }) => /\bconnectNotice\b/.test(nodeProps?.className ?? ''));
-  assert.equal(text(notice), 'Coming soon');
+  assert.equal(text(notice), 'Connection error');
   assert.match(notice.props.className, /\bconnectNoticeVisible\b/);
   assert.match(
     text(labeled(tree, 'Investment connections')),
-    /so Agents can help your Agent save your investments[\s\S]*Coming soon[\s\S]*Connect More Investment Accounts/,
+    /so Agents can help your Agent save your investments[\s\S]*Connection error[\s\S]*Connect Investment Accounts/,
   );
 });
 
@@ -870,11 +880,17 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
     react: { cache: (fn) => fn },
     'next/navigation': { redirect: (href) => { throw Error(href); }, notFound: () => { throw Error('not found'); } },
     '../../components/AgentAccount': () => null,
+    '../../lib/assetDisplayName': displayNameLib,
     '../../lib/auth/session': { getSessionFromAppCookies: async () => ({ email: viewer.email }) },
     '../../lib/server/agentProfiles': {
       getAgentProfileByEmail: async (email) => { calls.push(['viewer', email]); return viewer; },
       agentOwnerView: ({ email, ...owner }) => owner,
     },
+    '../../lib/server/investments': {
+      readInvestmentConnectionStatus: async () => ({ status: 'disconnected', configured: true, connections: [] }),
+      syncInvestmentSnapshot: async () => null,
+    },
+    '../../lib/server/investments/memberReturns': { readMemberPortfolioReturns: async () => null },
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => preview },
     '../../lib/server/profilePage': profilePageLib({
       profiles: { getAgentProfileByHandle: async (handle) => { calls.push(['user', handle]); return null; } },
@@ -963,8 +979,14 @@ test('a member’s day percent shows on their profile only while their agent pub
     react: { cache: (fn) => fn },
     'next/navigation': { redirect: (href) => { throw Error(href); }, notFound: () => { throw Error('not found'); } },
     '../../components/AgentAccount': () => null,
+    '../../lib/assetDisplayName': displayNameLib,
     '../../lib/auth/session': { getSessionFromAppCookies: async () => null },
     '../../lib/server/agentProfiles': { getPublicAgentBadges: async () => [holding('MSFT')] },
+    '../../lib/server/investments': {
+      readInvestmentConnectionStatus: async () => ({ status: 'disconnected', configured: true, connections: [] }),
+      syncInvestmentSnapshot: async () => null,
+    },
+    '../../lib/server/investments/memberReturns': { readMemberPortfolioReturns: async () => null },
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
     '../../lib/server/profilePage': profilePageLib({
       portfolios: { getPublicPortfolioAgentByHandle: () => null },

@@ -28,7 +28,7 @@ function connectionMessage(result: string | null): string {
 }
 
 /** Temporary inbox preview — set false to hide sample cards. */
-const SHOW_SAMPLE_NOTIFICATIONS = true;
+const SHOW_SAMPLE_NOTIFICATIONS = false;
 /** Same page size as the server inbox (`agentNotifications.ts`) and feed-style load-more. */
 const NOTIFICATION_PAGE_SIZE = 8;
 

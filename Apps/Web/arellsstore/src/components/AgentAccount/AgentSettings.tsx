@@ -22,9 +22,6 @@ const CONNECTION_ENDPOINT = '/api/investment-connections';
 const PROFILE_ENDPOINT = '/api/agent-profile';
 const USERNAME_ENDPOINT = '/api/agent-profile/username';
 const USERNAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const connectionLabel: Partial<Record<Connections['status'], string>> = {
-  error: 'An investment connection needs attention.',
-};
 const usernameError: Record<Exclude<HandleAvailability, 'available'>, string> = {
   exists: 'Username exists',
   unavailable: 'Username not available',
@@ -368,6 +365,10 @@ export default function AgentSettings({ owner, ownProfile }: {
             await request(CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'cancel' })
               .catch(() => undefined);
           }
+          if (result === 'connected' || result === 'pending') {
+            await request(CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'sync' })
+              .catch(() => undefined);
+          }
           await loadConnections();
           router.refresh();
           // Stay in Settings — don’t hand off to the Home “Account Connected” modal.
@@ -378,6 +379,10 @@ export default function AgentSettings({ owner, ownProfile }: {
         setPendingDisconnectMessage(true);
       } catch (error) {
         try { portalShell?.close(); } catch { /* already gone */ }
+        if (action === 'start') {
+          setConnectNotice('Connection error');
+          return;
+        }
         throw error;
       } finally {
         if (action !== 'start') {
@@ -543,9 +548,6 @@ export default function AgentSettings({ owner, ownProfile }: {
                 </p>}
                 {paintedConnections && (
                   <>
-                    {connectionLabel[paintedConnections.status] && (
-                      <p className={styles.note}>{connectionLabel[paintedConnections.status]}</p>
-                    )}
                     <div className={styles.connectAccountsWrap}>
                       <div
                         className={`${styles.connectNoticeSlot}${connectNoticeText ? ` ${styles.connectNoticeSlotOpen}` : ''}`}
@@ -568,7 +570,7 @@ export default function AgentSettings({ owner, ownProfile }: {
                           aria-busy={busy === 'start'}
                           onClick={() => {
                             if (!paintedConnections.configured) {
-                              setConnectNotice('Coming soon');
+                              setConnectNotice('Connection error');
                               return;
                             }
                             setConnectNotice('');
@@ -577,7 +579,9 @@ export default function AgentSettings({ owner, ownProfile }: {
                         >
                           {busy === 'start'
                             ? 'Opening connection…'
-                            : 'Connect More Investment Accounts'}
+                            : paintedConnections.connections.length > 0
+                              ? 'Connect More Investment Accounts'
+                              : 'Connect Investment Accounts'}
                         </button>
                       </div>
                     </div>

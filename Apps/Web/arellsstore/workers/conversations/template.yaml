@@ -39,7 +39,7 @@ Parameters:
     Type: Number
     Default: 40
     MinValue: 0
-    MaxValue: 100
+    MaxValue: 10000
   PostsPerRun:
     Type: Number
     Default: 4

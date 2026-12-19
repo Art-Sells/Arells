@@ -59,11 +59,24 @@ async function readFeedSnapshots(handles: readonly string[], deadline: number) {
   return snapshots;
 }
 
+const DAILY_CALLS_PER_ACCOUNT = 8;
+
+/** Scale daily model-call budget with active accounts; configuredMin=0 remains a hard kill-switch. */
+export function computeDailyCallCap(
+  configuredMin: number,
+  activeAccounts: number,
+  callsPerAccount = DAILY_CALLS_PER_ACCOUNT,
+): number {
+  if (configuredMin === 0) return 0;
+  return Math.max(configuredMin, Math.max(0, activeAccounts) * Math.max(0, callsPerAccount));
+}
+
 function settings() {
   return {
     // EventBridge’s floor is 1 minute; within each tick, posts can land every few seconds.
     cadence: setting('CADENCE_MINUTES', 1, 1, 1440),
-    calls: process.env.NODE_ENV === 'development' ? LOCAL_DAILY_GROK_CALLS : setting('MAX_DAILY_CALLS', 40, 0, 100),
+    calls: process.env.NODE_ENV === 'development' ? LOCAL_DAILY_GROK_CALLS : setting('MAX_DAILY_CALLS', 40, 0, 100_000),
+    callsPerAccount: setting('CALLS_PER_ACCOUNT', DAILY_CALLS_PER_ACCOUNT, 0, 100),
     posts: setting('POSTS_PER_RUN', 4, 1, 4),
     spacingMs: setting('POST_SPACING_SECONDS', 5, 0, 30) * 1000,
     // Local: sample the full roster so trade-capable gainer advisors are not left out of a small draw.
@@ -730,9 +743,11 @@ export async function generatePublicPortfolioFeed(
   } = {},
 ) {
   const config = settings();
+  const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
+  const dailyCap = computeDailyCallCap(config.calls, roster.length, config.callsPerAccount);
   const deadline = Date.now() + (options.maxWorkMs ?? WORK_MS);
   const workDeadline = deadline - FINISH_MS;
-  const claim = await acquirePublicFeedLease(config.cadence, config.calls, workDeadline, {
+  const claim = await acquirePublicFeedLease(config.cadence, dailyCap, workDeadline, {
     intervalMs: options.intervalMs, allowReplyOnly: true, retryRevision: options.retryRevision,
   });
   if (claim.outcome !== 'acquired') {
@@ -755,7 +770,6 @@ export async function generatePublicPortfolioFeed(
   };
   let tickStatus = 'generation-unavailable';
   try {
-    const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
     const ranked = roster.map((agent) => ({ agent, rank: publicFeedDigest(`${lease.slot}:${agent.handle}`) }))
       .sort((a, b) => a.rank.localeCompare(b.rank)).slice(0, config.snapshots);
     const symbols = new Set<string>();
@@ -823,7 +837,7 @@ export async function generatePublicPortfolioFeed(
         focus: focusForTurn(context.focus, field, acceptedSoFar),
       };
       for (let attempt = from; attempt < to; attempt++) {
-        if (workDeadline - Date.now() < 3_000 || !await reservePublicFeedCall(lease, config.calls, workDeadline, id)) break;
+        if (workDeadline - Date.now() < 3_000 || !await reservePublicFeedCall(lease, dailyCap, workDeadline, id)) break;
         providerCalls++;
         try {
           const instructions = attempt === from ? turnContext : {
@@ -1110,7 +1124,7 @@ export async function readPublicPortfolioFeedBackground() {
   return {
     checkedAt: new Date(now).toISOString(),
     workerAlive: Number.isFinite(checkedAt) && now - checkedAt < 20_000,
-    calls: { used: control?.calls ?? 0, cap: config.calls },
+    calls: { used: control?.calls ?? 0, cap: computeDailyCallCap(config.calls, roster.length, config.callsPerAccount) },
     mix: control?.mix ?? null,
     lease: control?.lease ?? null,
     authorsPosted: Object.keys(control?.authors ?? {}),

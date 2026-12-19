@@ -56,13 +56,16 @@ async function accountSuggestions(thread: SavedThread, profile: ReturnType<typeo
   const sharedByOwner = consentedSymbols(owner.sharedSymbols);
   const suggestions: Suggestion[] = [];
   for (const { id, authorId, idea } of thread.replies) {
-    const peer = await profile(authorId);
-    if (!peer?.publishingEnabled) break; // Match the visible reply chain.
-    if (peer.id === owner.id || !idea || !isAction(idea.action) || idea.symbols?.length !== 1 ||
-      !isSharedTradeIdea(idea, sharedByOwner, consentedSymbols(peer.sharedSymbols))) continue;
+    const rosterPeer = getPublicPortfolioAgentByHandle(authorId);
+    const peer = rosterPeer ? null : await profile(authorId);
+    if (!rosterPeer && !peer?.publishingEnabled) break; // Match the visible reply chain.
+    const peerParty = rosterPeer ? publicParty(rosterPeer) : accountParty(peer!);
+    const peerSymbols = rosterPeer ? new Set(idea?.symbols ?? []) : consentedSymbols(peer!.sharedSymbols);
+    if (peerParty.id === owner.id || !idea || !isAction(idea.action) || idea.symbols?.length !== 1 ||
+      !isSharedTradeIdea(idea, sharedByOwner, peerSymbols)) continue;
     suggestions.push({
       postId: thread.id, replyId: id, createdAt: thread.createdAt,
-      recipient: accountParty(owner), suggester: accountParty(peer),
+      recipient: accountParty(owner), suggester: peerParty,
       action: idea.action, symbol: idea.symbols[0],
     });
   }

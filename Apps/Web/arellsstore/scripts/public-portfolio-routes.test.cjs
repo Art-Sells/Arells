@@ -26,13 +26,38 @@ function request(handler, { method = 'GET', query = {}, authorization } = {}) {
   return Promise.resolve(handler({ method, query, headers: { authorization } }, res)).then(() => result);
 }
 
-test('public feed accepts only managed profile queries and does not import the private feed', async () => {
+test('public feed accepts only managed profile queries and merges member feed threads chronologically', async () => {
   const calls = [];
+  const memberCalls = [];
+  const { mergeFeedPages } = (() => {
+    const file = path.join(__dirname, '../src/lib/server/unifiedFeed.ts');
+    const { outputText } = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      fileName: file,
+    });
+    const exports = {};
+    vm.runInNewContext(outputText, { exports, process, require });
+    return exports;
+  })();
+  const post = (id, createdAt, handle) => ({
+    id, createdAt, body: 'Update.', author: { handle, name: handle, avatarUrl: null },
+    performance: { changePercent: -1, periodStart: '2026-12-10', periodEnd: '2026-12-11' }, replies: [],
+  });
   const handler = loadHandler('public-portfolio-feed.ts', {
     '../../lib/server/publicPortfolioFeedStore': { PUBLIC_POST_ID: /^[a-f0-9]{32}$/, PUBLIC_FEED_CURSOR: /^\d{13}-[a-f0-9]{32}$/ },
     '../../lib/server/publicPortfolioFeed': {
-      readPublicPortfolioFeed(args) { calls.push(JSON.parse(JSON.stringify(args))); return { posts: [], nextCursor: null }; },
+      readPublicPortfolioFeed(args) {
+        calls.push(JSON.parse(JSON.stringify(args)));
+        return { posts: [post('1'.repeat(32), '2026-12-11T10:00:00.000Z', 'market-orbit-5')], nextCursor: null };
+      },
     },
+    '../../lib/server/agentConversations': {
+      async readAgentFeed(args) {
+        memberCalls.push(JSON.parse(JSON.stringify(args)));
+        return { posts: [post('2'.repeat(32), '2026-12-11T12:00:00.000Z', 'jeremyakatsa')], nextCursor: null };
+      },
+    },
+    '../../lib/server/unifiedFeed': { mergeFeedPages },
     '../../lib/server/publicPortfolios': {
       getPublicPortfolioAgentByHandle: (handle) => handle === 'market-orbit-5' ? { handle } : null,
     },
@@ -40,6 +65,7 @@ test('public feed accepts only managed profile queries and does not import the p
   const home = await request(handler);
   assert.equal(home.status, 200);
   assert.equal(home.headers['cache-control'], 'public, max-age=0, s-maxage=5, must-revalidate');
+  assert.deepEqual(home.body.posts.map(({ id }) => id), ['2'.repeat(32), '1'.repeat(32)]);
   assert.equal((await request(handler, { query: { profileId: 'private-profile' } })).status, 400);
   assert.equal((await request(handler, { query: { handle: 'market-unknown' } })).status, 404);
   assert.equal((await request(handler, { query: { activity: 'replies' } })).status, 400);
@@ -47,6 +73,7 @@ test('public feed accepts only managed profile queries and does not import the p
   const profile = await request(handler, { query: { handle: 'market-orbit-5', activity: 'replies', postId: 'a'.repeat(32) } });
   assert.equal(profile.status, 200);
   assert.deepEqual(calls, [{}, { handle: 'market-orbit-5', activity: 'replies', postId: 'a'.repeat(32) }]);
+  assert.deepEqual(memberCalls, [{}, { profileId: 'market-orbit-5', activity: 'replies', postId: 'a'.repeat(32) }]);
 });
 
 test('feed status stays on the local development server', async () => {

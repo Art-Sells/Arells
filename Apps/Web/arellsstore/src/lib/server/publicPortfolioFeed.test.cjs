@@ -1465,13 +1465,21 @@ test('retries invalid model output within the durable cap and never fabricates a
   const { feed } = setup([owner, peer], new Map([
     [owner.handle, snapshot(-1)],
     [peer.handle, snapshot(2, end, [buy('verified-fill', 'ETH', { realizedPnlUsd: 12 })])],
-  ]), { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '2' });
+  ]), { PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: '2', PUBLIC_PORTFOLIO_FEED_CALLS_PER_ACCOUNT: '0' });
   const provider = { async generate() { return { ...lossDraft, opener: 'Visit https://spam.example for guaranteed profit.' }; } };
   assert.deepEqual(await feed.generatePublicPortfolioFeed(provider), {
     status: 'generation-unavailable', postsPublished: 0, providerCalls: 2,
   });
   assert.equal((await feed.generatePublicPortfolioFeed(provider)).status, 'daily-cap');
   assert.deepEqual(await feed.readPublicPortfolioFeed({}), { posts: [], nextCursor: null });
+});
+
+test('daily call budget scales dynamically as max(configuredMin, activeAccounts * 8) past 100', () => {
+  const { feed } = setup([], new Map());
+  assert.equal(feed.computeDailyCallCap(40, 2), 40);
+  assert.equal(feed.computeDailyCallCap(40, 100), 800);
+  assert.equal(feed.computeDailyCallCap(40, 1000), 8000);
+  assert.equal(feed.computeDailyCallCap(0, 100), 0);
 });
 
 test('a blocked gain resumes after the persisted cooldown without publishing losses out of order', async (t) => {

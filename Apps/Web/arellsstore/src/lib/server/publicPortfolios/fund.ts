@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { assetDisplayName, cleanIssuerName } from '../../assetDisplayName';
+import { assetDisplayName, cleanIssuerName, isStablecoin } from '../../assetDisplayName';
 import {
   DISCUSSION_SAMPLE_TOLERANCE_MS, PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot,
   type PublicPortfolioTrade,
@@ -190,7 +190,7 @@ const holding = (ticker: unknown, shares: unknown, weight: unknown, name?: unkno
   const percent = finite(weight);
   const count = finite(shares);
   // 5-letter US tickers ending in XXX (e.g. FGXXX, SPAXX-style sweeps) are money-market cash funds, not stocks.
-  if (!TICKER.test(symbol) || /^[A-Z]{2}XXX$/.test(symbol) || percent === null || percent <= 0) return null;
+  if (!TICKER.test(symbol) || /^[A-Z]{2}XXX$/.test(symbol) || isStablecoin(symbol) || percent === null || percent <= 0) return null;
   const label = typeof name === 'string' ? cleanIssuerName(name) ?? undefined : undefined;
   return {
     ticker: symbol,

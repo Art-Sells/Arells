@@ -4,6 +4,9 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
+- Test connections/notifications
+- Change frequency (to ramp up... so 101 users [x number of prepared posts a day] etc, etc
+
 - Change envs
 
 - change mission slogan in LinkedIn/crunchbase/search/emails
@@ -11,7 +14,7 @@
 
 After launch, fix:
 - Size of long names?
-- We have the top 100 top performing ETFs of the last 5 years listed as Agents ready to help your investments never die.
+- We have the top 100 performing ETFs of the last 5 years listed as Agents ready to help your investments never die.
 
 
 ### Daily:
@@ -27,6 +30,8 @@ After launch, fix:
 - *brink1111111@outlook.com and j6767677@outlook.com test emails*
 
 #### If sharing (organic) happens:
+
+- Scale trigger (past ~1,000 members/day): hitting 50,000 posts/day (~35 posts/min) will require fanning out across parallel SQS/Lambda worker shards rather than one serial tick. (Current ceiling: one scheduled tick every 5 minutes × 4 posts = ~1,150 posts/day.)
 
 ---------------------
 

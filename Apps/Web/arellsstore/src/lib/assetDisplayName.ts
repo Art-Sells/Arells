@@ -225,6 +225,17 @@ export function assetTicker(symbol: string): string {
   return (shown.split('/')[0] ?? shown).trim().toUpperCase();
 }
 
+/** Stablecoins and cash-equivalent tickers excluded from portfolio holdings on all profiles. */
+const STABLECOINS = new Set([
+  'USDC', 'USDT', 'USDT0', 'DAI', 'BUSD', 'TUSD', 'USDP', 'GUSD', 'PYUSD', 'FDUSD',
+  'USDE', 'FRAX', 'LUSD', 'EURC', 'EURT', 'RLUSD', 'USDH', 'USD0', 'USDD', 'SUSD',
+  'CRVUSD', 'GHO', 'USDG', 'USDS', 'USYC', 'BUIDL', 'USD', 'CASH',
+]);
+
+export function isStablecoin(symbol: string): boolean {
+  return STABLECOINS.has(assetTicker(symbol));
+}
+
 /**
  * Issuer lines from StockFit are long ("MICROSOFT CORP COMMON STOCK…").
  * Keep a short proper name when possible; otherwise null (caller falls back to ticker).

@@ -2,10 +2,13 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import AgentAccount from '../../components/AgentAccount';
+import { isStablecoin } from '../../lib/assetDisplayName';
 import { getSessionFromAppCookies } from '../../lib/auth/session';
 import {
-  agentOwnerView, getAgentProfileByEmail, getPublicAgentBadges, type AgentProfile,
+  agentOwnerView, getAgentProfileByEmail, getPublicAgentBadges, shareSyncedHoldingsByDefault, type AgentProfile,
 } from '../../lib/server/agentProfiles';
+import { readInvestmentConnectionStatus, syncInvestmentSnapshot } from '../../lib/server/investments';
+import { readMemberPortfolioReturns } from '../../lib/server/investments/memberReturns';
 import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import {
   findAgentProfile, memberReturns, readMemberDayChange, readProfileSnapshot, shareCard, shareCardImage,
@@ -55,9 +58,13 @@ export default async function AgentProfilePage({ params }: Props) {
       getViewerOwnerView(session),
     ]);
     const preview = getLocalAgentPreview(session?.email);
+    const managedHoldings = snapshot?.holdings ?? [];
+    const managedBadges = managedHoldings.some((holding) => isStablecoin(holding.symbol))
+      ? managedHoldings.filter((holding) => !isStablecoin(holding.symbol))
+      : managedHoldings;
     return (
       <AgentAccount key={profile.handle} profile={publicProfile} feed={{ publicHandle: profile.handle }}
-        badges={snapshot?.holdings ?? []} investmentsUnavailable={!snapshot || snapshot.holdingsUnavailable === true}
+        badges={managedBadges} investmentsUnavailable={!snapshot || snapshot.holdingsUnavailable === true}
         performance={snapshot?.performance} pnlUsd={snapshot?.pnlUsd} pnlPercent={snapshot?.pnlPercent}
         pnlEquity={snapshot?.pnlEquity} pnlPeriods={snapshot?.pnlPeriods}
         viewerSignedIn={Boolean(session)} owner={owner}
@@ -66,16 +73,32 @@ export default async function AgentProfilePage({ params }: Props) {
     );
   }
 
-  const [badges, owner, dayChange] = await Promise.all([
-    getPublicAgentBadges(result.profile),
-    getViewerOwnerView(session, result.profile),
-    readMemberDayChange(result.profile),
+  if (session?.email === result.profile.email) {
+    const status = await readInvestmentConnectionStatus(session.email).catch(() => null);
+    if (status?.connections.some((connection) => connection.status === 'pending')) {
+      await Promise.race([
+        syncInvestmentSnapshot(session.email).catch(() => null),
+        new Promise((resolve) => setTimeout(resolve, 5_000)),
+      ]);
+    }
+    if (status?.connections.length) await shareSyncedHoldingsByDefault(session.email).catch(() => null);
+  }
+
+  const profileAfterSync = session?.email === result.profile.email
+    ? await getAgentProfileByEmail(session.email).catch(() => null)
+    : null;
+  const viewedProfile = profileAfterSync ?? result.profile;
+  const [badges, owner, dayChange, portfolioReturns] = await Promise.all([
+    getPublicAgentBadges(viewedProfile),
+    getViewerOwnerView(session, viewedProfile),
+    readMemberDayChange(viewedProfile),
+    readMemberPortfolioReturns(viewedProfile.email).catch(() => null),
   ]);
-  // User balances and dollar performance are private, including on the owner's public profile.
-  // Only the day percent their agent already publishes in posts is shown.
+  const pnlPercent = portfolioReturns?.pnlPercent ?? memberReturns(dayChange);
   return (
     <AgentAccount key={profile.handle} profile={publicProfile} feed={{ profileId: result.profile.id }}
-      badges={badges} pnlPercent={memberReturns(dayChange)} viewerSignedIn={Boolean(session)} owner={owner}
+      badges={badges} pnlUsd={portfolioReturns?.pnlUsd} pnlPercent={pnlPercent} pnlEquity={portfolioReturns?.pnlEquity}
+      viewerSignedIn={Boolean(session)} owner={owner}
       accountHandle={accountHandleFor(owner)} />
   );
 }

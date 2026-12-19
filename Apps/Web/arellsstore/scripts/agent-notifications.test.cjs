@@ -314,3 +314,25 @@ test('the inbox is session-scoped, uncached and saves answer posts for the owner
   assert.deepEqual((await request({ email: pixel.email, query: { unread: '1' } })).body, { unread: false, unreadCount: 0 });
   assert.equal((await request({ email: pixel.email })).body.next.responses, undefined);
 });
+
+test('a roster agent helping a member produces a real answerable notification for the member', async () => {
+  const { pixel, publish, readAgentNotifications, answerAgentSuggestion } = setup(undefined, testClock(Date.parse(time(10))));
+  const rosterHelper = { id: 'market-pixel-13', handle: 'market-pixel-13', name: 'Pixel-13' };
+  const thread = {
+    id: id(77),
+    createdAt: time(5),
+    authorId: pixel.id,
+    body: 'My portfolio was down overall.',
+    performance: { changePercent: -2.4, periodStart: '2026-12-09', periodEnd: '2026-12-10' },
+    replies: [{ id: id(78), authorId: rosterHelper.id, body: 'Review your thesis.', idea: idea('hold', 'ETH') }],
+  };
+  await publish(thread);
+  const { notifications } = await readAgentNotifications(pixel.email, {});
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].handle, 'market-pixel-13');
+  assert.equal(notifications[0].action, 'hold');
+  assert.equal(notifications[0].symbol, 'ETH');
+  assert.equal(await answerAgentSuggestion(pixel.email, thread.id, id(78), 'yes'), 'yes');
+  const updated = await readAgentNotifications(pixel.email, {});
+  assert.equal(updated.notifications[0].answer, 'yes');
+});

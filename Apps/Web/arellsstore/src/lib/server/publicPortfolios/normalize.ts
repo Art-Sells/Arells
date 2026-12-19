@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { assetDisplayName, usableHyperliquidFullName } from '../../assetDisplayName';
+import { assetDisplayName, isStablecoin, usableHyperliquidFullName } from '../../assetDisplayName';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../../publicPortfolio';
 
 export const HOUR = 3_600_000;
@@ -289,12 +289,14 @@ export function normalizeHoldings(rawSpot: unknown, rawPerps: unknown[], spot: S
     }
   }
   positions.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
-  for (const { name } of positions) assets.add(formatPerp(name));
+  for (const { name } of positions) {
+    if (!isStablecoin(name)) assets.add(formatPerp(name));
+  }
   for (const item of balances) {
     const balance = asRecord(item);
     const name = typeof balance?.token === 'number' ? spot.tokens.get(balance.token) : undefined;
     const total = number(balance?.total);
-    if (name && name !== 'USDC' && total !== null && total > 0) assets.add(formatSpot(name));
+    if (name && !isStablecoin(name) && total !== null && total > 0) assets.add(formatSpot(name));
   }
   return [...assets].map((symbol) => {
     const ticker = symbol.replace(/(?:\s+\((?:spot|perp)\))$/i, '').split('/')[0];

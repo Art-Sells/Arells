@@ -1,9 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { AUTH_COOKIE_NAME, getSessionFromRequest } from '../../lib/auth/session';
+import { shareSyncedHoldingsByDefault } from '../../lib/server/agentProfiles';
 import {
   cancelPendingInvestmentConnection, disconnectInvestmentConnection, investmentConnectionOrigin,
   InvestmentError, readInvestmentConnectionStatus, startInvestmentConnection,
-  validInvestmentConnectionId,
+  syncInvestmentConnection, validInvestmentConnectionId,
 } from '../../lib/server/investments';
 
 export const config = { api: { bodyParser: { sizeLimit: '2kb' } } };
@@ -42,6 +43,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (action === 'cancel') {
       await cancelPendingInvestmentConnection(session.email);
       return res.status(200).json({});
+    }
+    if (action === 'sync') {
+      await syncInvestmentConnection(session.email, connectionId);
+      await shareSyncedHoldingsByDefault(session.email).catch(() => null);
+      return res.status(200).json(await readInvestmentConnectionStatus(session.email));
     }
     return res.status(400).json({ error: 'Unknown investment connection action.' });
   } catch (error) {

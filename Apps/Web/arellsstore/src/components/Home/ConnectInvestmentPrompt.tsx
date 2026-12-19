@@ -28,8 +28,8 @@ function readConnectionReturn(): string | null {
   }
 }
 
-function connectionError(text: string) {
-  return /currently unavailable/i.test(text) ? 'Coming soon' : text;
+function connectionError() {
+  return 'Connection error';
 }
 
 function parseConnectionPayload(data: {
@@ -122,7 +122,7 @@ function ConnectInvestmentDialog({
     setConnecting(true);
     setError('');
     if (!configured) {
-      setError('Coming soon');
+      setError('Connection error');
       setConnecting(false);
       return;
     }
@@ -135,19 +135,16 @@ function ConnectInvestmentDialog({
       });
       const data = await response.json();
       if (!response.ok || typeof data.url !== 'string') {
-        throw new Error(connectionError(
-          typeof data?.error === 'string' ? data.error : 'Unable to start connection.',
-        ));
+        throw new Error(connectionError());
       }
       const url = new URL(data.url);
-      if (url.protocol !== 'https:') throw new Error('Invalid connection URL.');
+      if (url.protocol !== 'https:') throw new Error(connectionError());
       // Popup keeps Home put; full-page fallback only if the popup is blocked.
       const result = await openInvestmentConnectionPortal(url.href);
       setConnecting(false);
       await onPortalResult(result);
-    } catch (problem) {
-      const failed = problem instanceof Error ? problem.message : 'Couldn’t open the connection portal. Try again, or connect later in My Account.';
-      setError(connectionError(failed));
+    } catch {
+      setError(connectionError());
       setConnecting(false);
     }
   }
@@ -367,6 +364,19 @@ export default function ConnectInvestmentPrompt() {
       // Stay on the current prompt if status can't refresh.
     }
     if (result === 'connected' || result === 'pending') {
+      try {
+        const syncResponse = await fetch('/api/investment-connections', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'sync' }),
+        });
+        const synced = syncResponse.ok ? parseConnectionPayload(await syncResponse.json()) : null;
+        if (synced) setConnection(synced);
+      } catch {
+        // Keep the connection state read above if immediate sync is still waiting on the brokerage.
+      }
       setView('connected');
       setConnectingAnother(false);
       setDismissed(false);

@@ -1,5 +1,6 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { getServerS3 } from './awsS3';
+import { isStablecoin } from '../assetDisplayName';
 import { readInvestmentSnapshot } from './investments';
 import { s3BucketNameOrThrow } from './s3Bucket';
 
@@ -298,16 +299,28 @@ export async function listPublishingAgentProfiles(limit = 100): Promise<AgentPro
   return result;
 }
 
+const MIN_HOLDING_USD = 0.01;
+
 export async function getAvailableAgentSymbols(email: string, includeRecentTrades = true): Promise<AgentBadge[]> {
   const snapshot = await readInvestmentSnapshot(email);
-  const symbols = new Map<string, AgentBadge>();
+  const symbols = new Map<string, { badge: AgentBadge; value: number; hasValue: boolean }>();
   for (const position of snapshot?.positions ?? []) {
     const symbol = position.symbol.trim().toUpperCase();
-    if (!SYMBOL.test(symbol) || symbols.has(symbol)) continue;
+    if (!SYMBOL.test(symbol) || isStablecoin(symbol)) continue;
+    const hasValue = typeof position.marketValue === 'number' && Number.isFinite(position.marketValue);
+    if (hasValue && position.marketValue! < MIN_HOLDING_USD) continue;
+    const existing = symbols.get(symbol);
+    if (existing) {
+      if (hasValue) {
+        existing.value += position.marketValue!;
+        existing.hasValue = true;
+      }
+      continue;
+    }
     const assetClass = position.assetClass.toLowerCase();
     const tone = /crypto|digital.asset/.test(assetClass) ? 'crypto'
       : /fund|etf/.test(assetClass) ? 'fund' : /equity|stock/.test(assetClass) ? 'stock' : 'other';
-    symbols.set(symbol, { symbol, tone });
+    symbols.set(symbol, { badge: { symbol, tone }, value: hasValue ? position.marketValue! : 0, hasValue });
   }
   if (includeRecentTrades) {
     const earliest = Date.now() - 30 * 86_400_000;
@@ -315,12 +328,18 @@ export async function getAvailableAgentSymbols(email: string, includeRecentTrade
       if (activity.type !== 'BUY' && activity.type !== 'SELL') continue;
       const time = Date.parse(activity.time);
       const symbol = activity.symbol?.trim().toUpperCase();
-      if (Number.isFinite(time) && time >= earliest && symbol && SYMBOL.test(symbol) && !symbols.has(symbol)) {
-        symbols.set(symbol, { symbol, tone: 'other' });
+      if (Number.isFinite(time) && time >= earliest && symbol && SYMBOL.test(symbol) && !isStablecoin(symbol) && !symbols.has(symbol)) {
+        symbols.set(symbol, { badge: { symbol, tone: 'other' }, value: -1, hasValue: false });
       }
     }
   }
-  return [...symbols.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
+  return [...symbols.values()]
+    .sort((a, b) => {
+      if (a.hasValue !== b.hasValue) return a.hasValue ? -1 : 1;
+      if (a.value !== b.value) return b.value - a.value;
+      return a.badge.symbol.localeCompare(b.badge.symbol);
+    })
+    .map(({ badge }) => badge);
 }
 
 export async function getPublicAgentBadges(profile: AgentProfile): Promise<AgentBadge[]> {
@@ -398,6 +417,20 @@ export async function updateAgentProfile(email: string, patch: AgentProfilePatch
     changes.sharedSymbols = normalized;
   }
   return (await changeAgentProfile(email, changes)).profile;
+}
+
+/**
+ * A member with connected holdings and no shared list yet gets every synced symbol on their
+ * profile and publishing turned on. Once they have a shared list, their choices are left alone.
+ */
+export async function shareSyncedHoldingsByDefault(email: string): Promise<AgentProfile | null> {
+  const profile = await getAgentProfileByEmail(email);
+  if (!profile || profile.sharedSymbols.length) return profile;
+  const symbols = (await getAvailableAgentSymbols(email, false))
+    .map(({ symbol }) => symbol)
+    .slice(0, MAX_SHARED_SYMBOLS);
+  if (!symbols.length) return profile;
+  return updateAgentProfile(email, { sharedSymbols: symbols, publishingEnabled: true });
 }
 
 export async function updateAgentAvatar(email: string, version: string | null) {

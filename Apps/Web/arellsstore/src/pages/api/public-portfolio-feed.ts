@@ -1,7 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { readAgentFeed } from '../../lib/server/agentConversations';
 import { readPublicPortfolioFeed } from '../../lib/server/publicPortfolioFeed';
 import { PUBLIC_FEED_CURSOR, PUBLIC_POST_ID } from '../../lib/server/publicPortfolioFeedStore';
 import { getPublicPortfolioAgentByHandle } from '../../lib/server/publicPortfolios';
+import { mergeFeedPages } from '../../lib/server/unifiedFeed';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store');
@@ -22,7 +24,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const page = await readPublicPortfolioFeed({ handle, cursor, postId, activity });
+    const [publicPage, memberPage] = await Promise.all([
+      readPublicPortfolioFeed({ handle, cursor, postId, activity }),
+      readAgentFeed({ profileId: handle, cursor, postId, activity }).catch(() => ({ posts: [], nextCursor: null })),
+    ]);
+    const page = mergeFeedPages([publicPage, memberPage], { postId });
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=5, must-revalidate');
     return res.status(200).json(page);
   } catch {

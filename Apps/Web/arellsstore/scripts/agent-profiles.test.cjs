@@ -79,7 +79,10 @@ function createStorage() {
       } };
     },
   };
+  const publicPortfolio = load('lib/publicPortfolio.ts', {});
+  const displayNames = load('lib/assetDisplayName.ts', { './publicPortfolio': publicPortfolio });
   const dependencies = {
+    '../assetDisplayName': displayNames,
     './awsS3': { getServerS3: () => s3 },
     './s3Bucket': { s3BucketNameOrThrow: () => 'test' },
     './investments': { readInvestmentSnapshot: async () => stub.snapshot },
@@ -354,12 +357,19 @@ test('public profile view only passes settings for the signed-in viewer; aliases
   const redirects = { redirect: (href) => { throw new Error(href); }, notFound: () => { throw new Error('not found'); } };
   let email;
   const publicPortfolio = load('lib/publicPortfolio.ts', {});
+  const displayNames = load('lib/assetDisplayName.ts', { './publicPortfolio': publicPortfolio });
   const { default: renderProfile } = load('app/[agentName]/page.tsx', {
     react: { cache: (fn) => fn },
     'next/navigation': redirects,
     '../../components/AgentAccount': () => null,
+    '../../lib/assetDisplayName': displayNames,
     '../../lib/auth/session': { getSessionFromAppCookies: async () => email ? { email } : null },
     '../../lib/server/agentProfiles': profiles,
+    '../../lib/server/investments': {
+      readInvestmentConnectionStatus: async () => ({ status: 'disconnected', configured: true, connections: [] }),
+      syncInvestmentSnapshot: async () => null,
+    },
+    '../../lib/server/investments/memberReturns': { readMemberPortfolioReturns: async () => null },
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
     '../../lib/server/profilePage': load('lib/server/profilePage.ts', {
       '../publicPortfolio': publicPortfolio,
@@ -458,4 +468,69 @@ test('logout clears only local auth and investment state, and only after the log
   assert.deepEqual(calls.map(({ url, options }) => [url, options.method]), [
     ['/api/auth/logout', 'POST'], ['/api/auth/logout', 'POST'],
   ]);
+});
+
+test('holdings exclude stablecoins and sub-penny dust, and sort by highest market value first', async () => {
+  const { stub, profiles } = createStorage();
+  stub.snapshot = {
+    positions: [
+      { symbol: 'BCH', assetClass: 'crypto', marketValue: 0.000007 },
+      { symbol: 'POL', assetClass: 'crypto', marketValue: 0.20 },
+      { symbol: 'USDC', assetClass: 'crypto', marketValue: 10.87 },
+      { symbol: 'USDT', assetClass: 'crypto', marketValue: 500 },
+      { symbol: 'BTC', assetClass: 'crypto', marketValue: 8.01 },
+      { symbol: 'LTC', assetClass: 'crypto', marketValue: 0.000012 },
+      { symbol: 'ETH', assetClass: 'crypto', marketValue: 188.51 },
+    ],
+    activities: [],
+  };
+  await profiles.ensureAgentProfile(alice);
+  const available = await profiles.getAvailableAgentSymbols(alice, false);
+  assert.equal(JSON.stringify(available.map(({ symbol }) => symbol)), JSON.stringify(['ETH', 'BTC', 'POL']));
+
+  const shared = await profiles.shareSyncedHoldingsByDefault(alice);
+  const badges = await profiles.getPublicAgentBadges(shared);
+  assert.equal(JSON.stringify(badges.map(({ symbol }) => symbol)), JSON.stringify(['ETH', 'BTC', 'POL']));
+});
+
+test('computeMemberReturns calculates public dollar and percent returns across all 5 ranges while excluding stablecoins and dust', () => {
+  const publicPortfolio = load('lib/publicPortfolio.ts', {});
+  const displayNames = load('lib/assetDisplayName.ts', { './publicPortfolio': publicPortfolio });
+  const { computeMemberReturns } = load('lib/server/investments/memberReturns.ts', {
+    '../../assetDisplayName': displayNames,
+    '../../publicPortfolio': publicPortfolio,
+    '../agentEnvironment': { agentEnvironment: () => undefined },
+    '../investments': { readInvestmentSnapshot: async () => null },
+  });
+  const now = Date.UTC(2026, 11, 19, 4, 0, 0);
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const positions = [
+    { symbol: 'ETH', assetClass: 'crypto', marketValue: 200, currency: 'USD' },
+    { symbol: 'USDC', assetClass: 'crypto', marketValue: 1000, currency: 'USD' },
+    { symbol: 'LTC', assetClass: 'crypto', marketValue: 0.001, currency: 'USD' },
+  ];
+  const seriesBySymbol = new Map([
+    ['ETH', {
+      hourly: [{ time: now - 24 * HOUR, price: 1600 }, { time: now, price: 2000 }],
+      daily: [
+        { time: now - 365 * DAY, price: 4000 },
+        { time: now - 90 * DAY, price: 2500 },
+        { time: now - 30 * DAY, price: 2000 },
+        { time: now - 7 * DAY, price: 1000 },
+        { time: now, price: 2000 },
+      ],
+    }],
+  ]);
+  const returns = computeMemberReturns(positions, seriesBySymbol, now);
+  assert.equal(returns.pnlUsd['24hr'], 40);
+  assert.equal(returns.pnlPercent['24hr'], 25);
+  assert.equal(returns.pnlUsd['1wk'], 100);
+  assert.equal(returns.pnlPercent['1wk'], 100);
+  assert.equal(returns.pnlUsd['1mnth'], 0);
+  assert.equal(returns.pnlPercent['1mnth'], 0);
+  assert.equal(returns.pnlUsd['3mnth'], -50);
+  assert.equal(returns.pnlPercent['3mnth'], -20);
+  assert.equal(returns.pnlUsd['1yr'], -200);
+  assert.equal(returns.pnlPercent['1yr'], -50);
 });
