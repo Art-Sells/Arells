@@ -4,8 +4,6 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
-- settings connect section 
-
 - Change envs
 
 - change mission slogan in LinkedIn/crunchbase/search/emails
