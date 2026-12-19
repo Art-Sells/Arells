@@ -148,6 +148,11 @@ export function fundReturns(closes: FundClose[], now: number, netAssets: number 
     pnlPercent[range] = percentChange(start, last);
     pnlPeriods[range] = periodOf(start.time, last.time);
   }
+  const threeYearBoundary = last.time - 3 * 365 * DAY;
+  let threeYearStart = closeAtOrBefore(closes, threeYearBoundary);
+  if (threeYearStart && threeYearBoundary - threeYearStart.time > RANGE_TOLERANCE) threeYearStart = null;
+  if (!threeYearStart && closes[0].time > threeYearBoundary) threeYearStart = closes[0];
+  const return3yrPercent = threeYearStart && threeYearStart !== last ? percentChange(threeYearStart, last) : null;
   // Agents are compared over the same completed UTC day. Between sessions a fund's value
   // is its last official close, so each midnight takes the close before it, and a day with
   // no session (weekend, holiday, missing bar) has no discussion return at all.
@@ -162,6 +167,7 @@ export function fundReturns(closes: FundClose[], now: number, netAssets: number 
       ? { changePercent: percentChange(opening, closing), ...periodOf(dayStart, dayEnd) }
       : null,
     pnlPercent,
+    return3yrPercent,
     pnlUsd: fundDollarReturns(pnlPercent, netAssets),
     pnlPeriods,
   };

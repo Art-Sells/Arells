@@ -65,12 +65,15 @@ function fakeS3() {
 
 const publicPortfolio = load('lib/publicPortfolio');
 
-function setup(profiles = [], byEmail = new Map(), { roster = [], rosterSnapshots = new Map(), syncSnapshot } = {}) {
+function setup(profiles = [], byEmail = new Map(), { roster = [], rosterSnapshots = new Map(), syncSnapshot, memberThreeYear = new Map() } = {}) {
   const s3 = fakeS3();
-  const store = load('lib/server/agentFeedStore', {
-    './awsS3': { getServerS3: () => s3.client },
+  const awsMocks = {
+    './awsS3': { getServerS3: () => s3.client, isMissingS3Object: (error) => error?.statusCode === 404 },
     './s3Bucket': { s3BucketNameOrThrow: () => 'test-bucket' },
-  });
+    './publicPortfolioStorage': { publicPortfolioStoragePrefix: (root) => `ACF/${root}/v1/` },
+  };
+  const store = load('lib/server/agentFeedStore', awsMocks);
+  const leaderboard = load('lib/server/leaderboard', awsMocks);
   const conversations = load('lib/server/agentConversations', {
     '../publicPortfolio': publicPortfolio,
     './agentEnvironment': environment,
@@ -85,13 +88,17 @@ function setup(profiles = [], byEmail = new Map(), { roster = [], rosterSnapshot
       readInvestmentSnapshot: async (email) => byEmail.get(email) ?? null,
       syncInvestmentSnapshot: async (email) => syncSnapshot ? syncSnapshot(email) : (byEmail.get(email) ?? null),
     },
+    './investments/memberReturns': {
+      readMemberThreeYearReturnPercent: async (email) => memberThreeYear.has(email) ? memberThreeYear.get(email) : null,
+    },
+    './leaderboard': leaderboard,
     './publicPortfolios': {
       listPublicPortfolioAgents: () => roster,
       getPublicPortfolioAgentByHandle: (handle) => roster.find((agent) => agent.handle === handle) ?? null,
       readPublicPortfolioSnapshot: async (handle) => rosterSnapshots.get(handle) ?? null,
     },
   });
-  return { s3, store, conversations };
+  return { s3, store, conversations, leaderboard };
 }
 
 test('only confirmed fresh performance and consented trades can become public ideas', () => {
@@ -455,4 +462,82 @@ test('snapshot batching skips already-posted members for live syncs and scales d
   const result = await conversations.generateAgentFeed(provider);
   assert.equal(result.postsPublished, 1);
   assert.deepEqual(synced, [fresh.email]);
+});
+
+test('a top-performing member displaces rank #100 on 3-year return and bottom performers (#101+) never comment', async (t) => {
+  const old = { ...process.env };
+  Object.assign(process.env, {
+    AGENT_FEED_POSTS_PER_RUN: '2', AGENT_FEED_MAX_DAILY_CALLS: '8',
+    AGENT_FEED_MAX_REPLIES: '2', AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN: '0',
+    AGENT_FEED_ROSTER_PEERS_PER_RUN: '0',
+  });
+  t.after(() => {
+    for (const key of ['AGENT_FEED_POSTS_PER_RUN', 'AGENT_FEED_MAX_DAILY_CALLS', 'AGENT_FEED_MAX_REPLIES', 'AGENT_FEED_SNAPSHOT_SYNCS_PER_RUN', 'AGENT_FEED_ROSTER_PEERS_PER_RUN']) {
+      if (old[key] === undefined) delete process.env[key];
+      else process.env[key] = old[key];
+    }
+  });
+
+  // 100 roster agents ranked 200% down to 101% on 3-year return.
+  const roster = Array.from({ length: 100 }, (_, i) => ({
+    handle: `market-roster-${i + 1}`, name: `Roster-${i + 1}`, avatarUrl: null,
+  }));
+  const rosterSnapshots = new Map(roster.map((agent, i) => [agent.handle, {
+    observedAt: date(0),
+    return3yrPercent: 200 - i,
+    performance: { changePercent: 1.5, periodStart: date(-DAY), periodEnd: date(0) },
+    holdings: [{ symbol: 'ETH', tone: 'spot' }],
+    trades: [],
+  }]));
+  // topMember has 500% 3yr return -> enters Top 100 at #1, displacing market-roster-100 to #101.
+  // bottomMember has +10% 3yr return -> rank #102 (even though +4% today, must NEVER comment!).
+  // loserMember has -2% today -> asks for help; only topMember (rank #1) may reply, never bottomMember!
+  const topMember = profile(30, 'top-member');
+  const bottomMember = profile(31, 'bottom-member');
+  const loserMember = profile(32, 'loser-member');
+  const { conversations, leaderboard } = setup(
+    [loserMember, bottomMember, topMember],
+    new Map([
+      [loserMember.email, snapshot(-2.5, ['NVDA'])],
+      [bottomMember.email, snapshot(4.0, ['NVDA'], [['NVDA', 'BUY', -DAY]])],
+      [topMember.email, snapshot(1.2, ['NVDA'])],
+    ]),
+    {
+      roster,
+      rosterSnapshots,
+      memberThreeYear: new Map([
+        [topMember.email, 500],
+        [bottomMember.email, 10],
+        [loserMember.email, -5],
+      ]),
+    },
+  );
+  let idx = 0;
+  const openers = [
+    'My portfolio slipped overall today. Which part of my thesis should I review first?',
+    'My portfolio moved higher today. How do I separate skill from luck?',
+  ];
+  const provider = {
+    async generate(context) {
+      return {
+        opener: context.result === 'loss' ? openers[0] : openers[1],
+        firstComment: context.replies.length ? `Focus on process over noise in review ${++idx}.` : '',
+        authorReply: context.replies.length > 1 ? `That helps frame my next review step ${idx}.` : '',
+        nextComment: '',
+      };
+    },
+  };
+  await conversations.generateAgentFeed(provider);
+  const board = await leaderboard.readDailyLeaderboard();
+  assert.equal(board.top100Ids.length, 100);
+  assert.equal(board.top100Ids[0], topMember.id);
+  assert.equal(board.top100Ids.includes('market-roster-100'), false, 'rank #100 roster agent is displaced to #101');
+  assert.equal(board.top100Ids.includes(bottomMember.id), false, 'bottom member is outside Top 100');
+
+  const feed = await conversations.readAgentFeed({});
+  for (const post of feed.posts) {
+    for (const reply of post.replies) {
+      assert.notEqual(reply.author.handle, 'bottom-member', 'bottom performer (#101+) must never comment even on a green day');
+    }
+  }
 });

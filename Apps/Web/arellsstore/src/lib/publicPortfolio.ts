@@ -50,6 +50,8 @@ export type PublicPortfolioSnapshot = {
   pnlUsd: Record<PortfolioRange, number | null>;
   /** Fund agents keep price % for Gained/Lost; dollars are AUM × that % when net assets are known. */
   pnlPercent?: Record<PortfolioRange, number | null>;
+  /** Trailing 3-year price/equity % return (inception fallback if < 3yr) used for daily UTC Top-100 ranking. */
+  return3yrPercent?: number | null;
   /** Opening equity used for vault % = pnlUsd / pnlEquity. Lets the header track $ even when a flat % was stored. */
   pnlEquity?: Partial<Record<PortfolioRange, number | null>>;
   pnlPeriods?: Partial<Record<PortfolioRange, { periodStart: string; periodEnd: string }>>;

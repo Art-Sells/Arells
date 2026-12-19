@@ -109,12 +109,17 @@ function setup(agents = [], snapshots = new Map(), overrides = {}, pause, getPub
     './agentFeedText': text, '../publicPortfolio': load('../publicPortfolio'), '../feedReturn': load('../feedReturn'),
     './publicPortfolioFeedNews': news,
   });
+  const storage = load('publicPortfolioStorage');
+  const awsMocks = {
+    './awsS3': { getServerS3: () => s3.client, isMissingS3Object: (error) => error?.statusCode === 404 },
+    './publicPortfolioStorage': storage,
+    './s3Bucket': { s3BucketNameOrThrow: () => 'mock-bucket' },
+  };
   const store = load('publicPortfolioFeedStore', {
     'node:crypto': { ...require('node:crypto'), randomInt: (min, max) => max === undefined ? 0 : min },
-    './awsS3': { getServerS3: () => s3.client, isMissingS3Object: (error) => error?.statusCode === 404 },
-    './publicPortfolioStorage': load('publicPortfolioStorage'),
-    './s3Bucket': { s3BucketNameOrThrow: () => 'mock-bucket' },
+    ...awsMocks,
   });
+  const leaderboard = load('leaderboard', awsMocks);
   const feed = load('publicPortfolioFeed', {
     ...(pause ? { 'node:timers/promises': { setTimeout: pause } } : {}),
     '../publicPortfolio': load('../publicPortfolio'),
@@ -122,6 +127,7 @@ function setup(agents = [], snapshots = new Map(), overrides = {}, pause, getPub
     '../feedReturn': load('../feedReturn'),
     './agentEnvironment': environment,
     './agentFeedText': text,
+    './leaderboard': leaderboard,
     './publicPortfolios': {
       getPublicPortfolioAgentByHandle: (handle) => agents.find((item) => item.handle === handle) ?? null,
       listPublicPortfolioAgents: () => agents,
@@ -131,7 +137,7 @@ function setup(agents = [], snapshots = new Map(), overrides = {}, pause, getPub
     './publicPortfolioFeedEvidence': evidence,
     './publicPortfolioFeedNews': { getPublicFeedAssetMoves, copyPublicFeedNews: (value) => value },
   });
-  return { s3, store, feed, evidence, text };
+  return { s3, store, feed, evidence, text, leaderboard };
 }
 
 test('local development storage is isolated from deployed publication and ingestion', () => {
@@ -1480,6 +1486,36 @@ test('daily call budget scales dynamically as max(configuredMin, activeAccounts 
   assert.equal(feed.computeDailyCallCap(40, 100), 800);
   assert.equal(feed.computeDailyCallCap(40, 1000), 8000);
   assert.equal(feed.computeDailyCallCap(0, 100), 0);
+});
+
+test('only Top-100 performers by 3-year return may comment and displaced #101+ roster agents never comment', async () => {
+  const [owner, displaced] = ['owner', 'displaced'].map(agent);
+  const observations = new Map([
+    [owner.handle, { ...snapshot(-2), return3yrPercent: 10 }],
+    [displaced.handle, { ...snapshot(5, end, [buy('verified-fill', 'ETH', { realizedPnlUsd: 25 })]), return3yrPercent: 50 }],
+  ]);
+  const { feed, leaderboard } = setup([owner, displaced], observations);
+  const today = iso(now).slice(0, 10);
+  // Simulate today's leaderboard where members pushed `displaced` out of Top 100.
+  await leaderboard.writeDailyLeaderboard({
+    day: today,
+    computedAt: iso(now),
+    includesMembers: true,
+    memberIdsChecked: ['member-top-1'],
+    top100Ids: ['member-top-1', owner.handle],
+    entries: [
+      { id: 'member-top-1', kind: 'member', handle: 'top-member', return3yrPercent: 900 },
+      { id: owner.handle, kind: 'roster', handle: owner.handle, return3yrPercent: 10 },
+    ],
+  }, Date.now() + 5_000);
+  let calls = 0;
+  const provider = { async generate(context) { calls++; return draftFor(context); } };
+  const result = await feed.generatePublicPortfolioFeed(provider);
+  assert.equal(result.postsPublished, 0);
+  assert.equal(calls, 0);
+  // Recycling on a new UTC day recomputes fresh Top-100 rankings.
+  const yesterday = new Date(now - DAY).toISOString().slice(0, 10);
+  assert.equal(leaderboard.isLeaderboardFreshForDay(await leaderboard.readDailyLeaderboard(), yesterday), false);
 });
 
 test('a blocked gain resumes after the persisted cooldown without publishing losses out of order', async (t) => {

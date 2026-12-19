@@ -9,6 +9,11 @@ import {
 } from './agentFeedStore';
 import { FeedTextProviderError, validateFeedText, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import { readInvestmentSnapshot, syncInvestmentSnapshot } from './investments';
+import { readMemberThreeYearReturnPercent } from './investments/memberReturns';
+import {
+  buildDailyLeaderboard, isLeaderboardFreshForDay, readDailyLeaderboard,
+  snapshotThreeYearReturn, writeDailyLeaderboard, type LeaderboardEntry,
+} from './leaderboard';
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 
 const PAGE_SIZE = 12;
@@ -231,11 +236,19 @@ function candidateThreadId(profile: ParticipantProfile, day: string): string {
     : memberThreadId(profile.id, day);
 }
 
-function planReplies(owner: Candidate, rankedCandidates: Candidate[], count: number, seed: string): PlannedReply[] {
+function planReplies(
+  owner: Candidate,
+  rankedCandidates: Candidate[],
+  count: number,
+  seed: string,
+  top100Ids: ReadonlySet<string>,
+): PlannedReply[] {
   if (!count) return [];
   const others = rankedCandidates
     .filter(({ profile, evidence }) =>
       profile.id !== owner.profile.id &&
+      // Only ranks 1–100 (by 3-year % return, recycled every UTC day) may comment; bottom performers never comment.
+      top100Ids.has(profile.id) &&
       evidence.performance.changePercent > 0 &&
       // Roster-only threads belong to the public worker; member-feed threads always involve at least one member.
       (!owner.profile.isPublicRoster || !profile.isPublicRoster),
@@ -325,16 +338,65 @@ async function candidateEvidence(
   });
 }
 
+async function resolveUnifiedTop100(
+  available: readonly AgentProfile[],
+  rosterAgents: readonly PublicPortfolioAgent[],
+  memberCandidates: readonly Candidate[],
+  today: string,
+  deadline: number,
+): Promise<ReadonlySet<string>> {
+  const memberIds = available.map(({ id }) => id);
+  const savedBoard = await readDailyLeaderboard(deadline).catch(() => null);
+  if (isLeaderboardFreshForDay(savedBoard, today, { requireMembers: true, currentMemberIds: memberIds })) {
+    return new Set(savedBoard!.top100Ids);
+  }
+  const memberEvidenceById = new Map(memberCandidates.map(({ profile, evidence }) => [profile.id, evidence]));
+  const [rosterEntries, memberEntries] = await Promise.all([
+    beforeDeadline(
+      Promise.all(rosterAgents.map(async (agent): Promise<LeaderboardEntry | null> => {
+        const snapshot = await readPublicPortfolioSnapshot(agent.handle, { repair: false }).catch(() => null);
+        const score = snapshotThreeYearReturn(snapshot);
+        return score !== null ? { id: agent.handle, kind: 'roster', handle: agent.handle, return3yrPercent: score } : null;
+      })),
+      Math.min(5_000, deadline - Date.now()),
+    ).catch(() => []),
+    beforeDeadline(
+      Promise.all(available.map(async (profile): Promise<LeaderboardEntry | null> => {
+        const threeYear = await readMemberThreeYearReturnPercent(profile.email).catch(() => null);
+        const fallback = memberEvidenceById.get(profile.id)?.performance.changePercent ?? null;
+        const score = threeYear ?? fallback;
+        return score !== null && Number.isFinite(score)
+          ? { id: profile.id, kind: 'member', handle: profile.handle, return3yrPercent: score }
+          : null;
+      })),
+      Math.min(5_000, deadline - Date.now()),
+    ).catch(() => []),
+  ]);
+  const entries = [...rosterEntries, ...memberEntries].filter((entry): entry is LeaderboardEntry => entry !== null);
+  const freshBoard = buildDailyLeaderboard(today, entries, {
+    includesMembers: true,
+    memberIdsChecked: memberIds,
+  });
+  await writeDailyLeaderboard(freshBoard, deadline);
+  return new Set(freshBoard.top100Ids);
+}
+
 async function rosterCandidates(
   agents: readonly PublicPortfolioAgent[],
   slot: number,
   settings: ReturnType<typeof generationSettings>,
   deadline: number,
+  top100Ids?: ReadonlySet<string>,
 ): Promise<Candidate[]> {
   if (!agents.length || !settings.rosterPeers || deadline - Date.now() < 6_000) return [];
   const selected = agents
-    .map((agent) => ({ agent, rank: digest(`${slot}:${agent.handle}`) }))
-    .sort((a, b) => a.rank.localeCompare(b.rank))
+    .map((agent) => ({
+      agent,
+      inTop: top100Ids ? Number(top100Ids.has(agent.handle)) : 1,
+      rank: digest(`${slot}:${agent.handle}`),
+    }))
+    // Prefer Top-100 roster agents so connected members always have eligible advisors.
+    .sort((a, b) => b.inTop - a.inTop || a.rank.localeCompare(b.rank))
     .slice(0, settings.rosterPeers)
     .map(({ agent }) => agent);
   const snapshots = await beforeDeadline(
@@ -373,12 +435,15 @@ export async function generateAgentFeed(provider: AgentFeedTextProvider) {
     const ranked = available.map((profile) => ({ profile, rank: digest(`${lease.slot}:${profile.id}`) }))
       .sort((a, b) => a.rank.localeCompare(b.rank))
       .map(({ profile }) => profile);
-    const [memberCandidates, publicRosterCandidates, recentRefs] = await Promise.all([
+    const [memberCandidates, recentRefs] = await Promise.all([
       candidateEvidence(ranked, today, settings, deadline),
-      rosterCandidates(rosterAgents, lease.slot, settings, deadline),
       beforeDeadline(readSavedThreadRefs(undefined, undefined, 12), Math.min(4_000, deadline - Date.now())),
     ]);
-    const history = await beforeDeadline(Promise.all(recentRefs.refs.map(readReferencedThread)), Math.min(4_000, deadline - Date.now()));
+    const top100Ids = await resolveUnifiedTop100(available, rosterAgents, memberCandidates, today, deadline);
+    const [publicRosterCandidates, history] = await Promise.all([
+      rosterCandidates(rosterAgents, lease.slot, settings, deadline, top100Ids),
+      beforeDeadline(Promise.all(recentRefs.refs.map(readReferencedThread)), Math.min(4_000, deadline - Date.now())),
+    ]);
     // Connected members get first priority to open threads; roster agents can also open threads helped by members.
     const candidates = [...memberCandidates, ...publicRosterCandidates];
 
@@ -401,7 +466,7 @@ export async function generateAgentFeed(provider: AgentFeedTextProvider) {
       const id = candidateThreadId(profile, evidence.performance.periodEnd.slice(0, 10));
       if (await readSavedThread(id)) continue;
 
-      const plan = planReplies(candidate, rankedCommenters(), settings.replies, id);
+      const plan = planReplies(candidate, rankedCommenters(), settings.replies, id, top100Ids);
       // Never duplicate roster-only threads here; roster-opened threads in this feed require a member helper.
       if (profile.isPublicRoster && !plan.length) continue;
 

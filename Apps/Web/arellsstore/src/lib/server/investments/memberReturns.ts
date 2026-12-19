@@ -288,3 +288,135 @@ export async function readMemberPortfolioReturns(email: string, now = Date.now()
 
   return computeMemberReturns(snapshot.positions, seriesBySymbol, now);
 }
+
+const THREE_YEAR_DAYS = 3 * 365;
+const THREE_YEAR_CACHE_TTL_MS = 6 * HOUR;
+const threeYearSeriesCache = new Map<string, { expiresAt: number; daily: PricePoint[] | null }>();
+
+async function fetchCoinbaseThreeYearDaily(symbol: string, now: number): Promise<PricePoint[] | null> {
+  const product = `${encodeURIComponent(symbol)}-USD`;
+  const base = `https://api.exchange.coinbase.com/products/${product}/candles`;
+  // 4 chunks of 280 days cover ~1,120 days (~3 years + buffer) within Coinbase's 300-candle cap.
+  const chunks = [0, 1, 2, 3].map((idx) => {
+    const endMs = now - idx * 280 * DAY;
+    const startMs = endMs - 280 * DAY;
+    return `${base}?granularity=86400&start=${encodeURIComponent(new Date(startMs).toISOString())}&end=${encodeURIComponent(new Date(endMs).toISOString())}`;
+  });
+  const responses = await Promise.all(chunks.map((url) => fetchJson(url)));
+  const daily = mergeSortedPoints(responses.map(parseCoinbaseCandles));
+  return daily.length >= 2 ? daily : null;
+}
+
+async function fetchHyperliquidThreeYearDaily(symbol: string, now: number): Promise<PricePoint[] | null> {
+  const raw = await fetchJson('https://api.hyperliquid.xyz/info', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'candleSnapshot',
+      req: { coin: symbol, interval: '1d', startTime: now - 1120 * DAY, endTime: now },
+    }),
+  });
+  const daily = mergeSortedPoints([parseHyperliquidCandles(raw)]);
+  return daily.length >= 2 ? daily : null;
+}
+
+async function fetchStockFitThreeYearDaily(symbol: string, now: number): Promise<PricePoint[] | null> {
+  const key = agentEnvironment('STOCKFIT_API_KEY');
+  if (!key) return null;
+  const from = new Date(now - 1120 * DAY).toISOString().slice(0, 10);
+  const to = new Date(now).toISOString().slice(0, 10);
+  const url = `https://api.stockfit.io/v1/api/price/history?${new URLSearchParams({
+    symbol, resolution: '1d', from, to, adjusted: 'false',
+  })}`;
+  const raw = await fetchJson(url, { headers: { Authorization: `Bearer ${key}` } });
+  const bars = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).data : null;
+  if (!Array.isArray(bars)) return null;
+  const points: PricePoint[] = [];
+  for (const bar of bars) {
+    if (!Array.isArray(bar) || bar.length < 2 || bar[1] === null) continue;
+    const time = Number(bar[0]);
+    const close = Number(bar[1]);
+    if (Number.isFinite(time) && time > 0 && Number.isFinite(close) && close > 0) {
+      points.push({ time, price: close });
+    }
+  }
+  const daily = mergeSortedPoints([points]);
+  return daily.length >= 2 ? daily : null;
+}
+
+async function loadThreeYearDaily(symbol: string, assetClass: string, now: number): Promise<PricePoint[] | null> {
+  const cacheKey = `${isCryptoAsset(assetClass) ? 'crypto' : 'equity'}:${symbol}`;
+  const cached = threeYearSeriesCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return cached.daily;
+  let daily: PricePoint[] | null = null;
+  if (isCryptoAsset(assetClass)) {
+    daily = await fetchCoinbaseThreeYearDaily(symbol, now).catch(() => null)
+      ?? await fetchHyperliquidThreeYearDaily(symbol, now).catch(() => null);
+  } else {
+    daily = await fetchStockFitThreeYearDaily(symbol, now).catch(() => null);
+  }
+  threeYearSeriesCache.set(cacheKey, { expiresAt: now + THREE_YEAR_CACHE_TTL_MS, daily });
+  return daily;
+}
+
+/** Pure 3-year mark-to-market % return across held assets (inception fallback if < 3yr). */
+export function computeMemberThreeYearReturnPercent(
+  positions: readonly InvestmentPosition[],
+  dailyBySymbol: ReadonlyMap<string, PricePoint[] | null>,
+  now = Date.now(),
+): number | null {
+  const aggregated = new Map<string, number>();
+  for (const position of positions) {
+    const symbol = position.symbol.trim().toUpperCase();
+    if (!symbol || isStablecoin(symbol)) continue;
+    if (position.currency && position.currency.toUpperCase() !== 'USD') continue;
+    const value = position.marketValue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < MIN_HOLDING_USD) continue;
+    aggregated.set(symbol, (aggregated.get(symbol) ?? 0) + value);
+  }
+  if (!aggregated.size) return null;
+
+  const target = now - THREE_YEAR_DAYS * DAY;
+  let totalPast = 0;
+  let totalCurrent = 0;
+  for (const [symbol, currentValue] of aggregated) {
+    const daily = dailyBySymbol.get(symbol);
+    if (!daily || daily.length < 2) continue;
+    const latest = daily[daily.length - 1];
+    if (!latest || !(latest.price > 0)) continue;
+    // Prefer close near the 3-year boundary; fall back to earliest available close for assets younger than 3 years.
+    const past = pointAtOrBefore(daily, target, 14 * DAY) ?? (daily[0].time > target ? daily[0] : null);
+    if (!past || !(past.price > 0) || past === latest) continue;
+    const pastValue = currentValue * (past.price / latest.price);
+    if (!Number.isFinite(pastValue) || pastValue <= 0) continue;
+    totalPast += pastValue;
+    totalCurrent += currentValue;
+  }
+  if (!(totalPast > 0)) return null;
+  return round4(((totalCurrent - totalPast) / totalPast) * 100);
+}
+
+/** Trailing 3-year % return for a connected member (used for daily UTC Top-100 ranking). */
+export async function readMemberThreeYearReturnPercent(email: string, now = Date.now()): Promise<number | null> {
+  const snapshot = await readInvestmentSnapshot(email).catch(() => null);
+  if (!snapshot?.positions.length) return null;
+  const assets = new Map<string, { assetClass: string; value: number }>();
+  for (const position of snapshot.positions) {
+    const symbol = position.symbol.trim().toUpperCase();
+    if (!symbol || isStablecoin(symbol)) continue;
+    if (position.currency && position.currency.toUpperCase() !== 'USD') continue;
+    const value = position.marketValue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < MIN_HOLDING_USD) continue;
+    const existing = assets.get(symbol);
+    assets.set(symbol, { assetClass: existing?.assetClass ?? position.assetClass, value: (existing?.value ?? 0) + value });
+  }
+  if (!assets.size) return null;
+  const topSymbols = [...assets.entries()]
+    .sort((a, b) => b[1].value - a[1].value)
+    .slice(0, MAX_POSITIONS);
+  const dailyBySymbol = new Map<string, PricePoint[] | null>();
+  await Promise.all(topSymbols.map(async ([symbol, { assetClass }]) => {
+    dailyBySymbol.set(symbol, await loadThreeYearDaily(symbol, assetClass, now).catch(() => null));
+  }));
+  return computeMemberThreeYearReturnPercent(snapshot.positions, dailyBySymbol, now);
+}

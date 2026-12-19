@@ -8,6 +8,10 @@ import { agentEnvironment } from './agentEnvironment';
 import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 import {
+  buildDailyLeaderboard, isLeaderboardFreshForDay, readDailyLeaderboard,
+  snapshotThreeYearReturn, writeDailyLeaderboard,
+} from './leaderboard';
+import {
   EVIDENCE_CLOSINGS, OPEN_POSITION_CLOSINGS,
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
   evidenceAssetName, isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
@@ -81,8 +85,10 @@ function settings() {
     spacingMs: setting('POST_SPACING_SECONDS', 5, 0, 30) * 1000,
     // Local: sample the full roster so trade-capable gainer advisors are not left out of a small draw.
     snapshots: process.env.NODE_ENV === 'development' ? 100 : setting('SNAPSHOTS_PER_RUN', 20, 2, 32),
-    // One gainer with a verified trade may advise many losers the same day — do not starve the feed at 2.
-    peerReplies: setting('MAX_DAILY_PEER_REPLIES', 100, 1, 500),
+    // Top-100 performers may comment unlimited times per day unless explicitly capped via env.
+    peerReplies: agentEnvironment('PUBLIC_PORTFOLIO_FEED_MAX_DAILY_PEER_REPLIES')
+      ? setting('MAX_DAILY_PEER_REPLIES', Number.POSITIVE_INFINITY, 1, 100_000)
+      : Number.POSITIVE_INFINITY,
   };
 }
 
@@ -253,11 +259,17 @@ function decisionAsset(peer: PublicFeedEvidence): string {
   return feedAssetKey(symbol);
 }
 
-/** Only a gainer up more than the author, with a verified past trade (realized $ optional), may run the decision thread. */
-function findTradingPeer(owner: PublicFeedEvidence, candidates: PublicFeedEvidence[], excluded: ReadonlySet<string>) {
+/** Only a Top-100 performer who is up more than the author, with a verified past trade, may comment. */
+function findTradingPeer(
+  owner: PublicFeedEvidence,
+  candidates: PublicFeedEvidence[],
+  excluded: ReadonlySet<string>,
+  top100Ids?: ReadonlySet<string>,
+) {
   return candidates.find((candidate) =>
     candidate.agent.handle !== owner.agent.handle &&
     !excluded.has(candidate.agent.handle) &&
+    (!top100Ids || top100Ids.has(candidate.agent.handle)) &&
     candidate.performance.changePercent > 0 &&
     candidate.performance.changePercent > owner.performance.changePercent &&
     candidate.trade && (candidate.trade.action === 'bought' || candidate.trade.action === 'opened-long' || candidate.trade.action === 'opened-short'),
@@ -796,6 +808,27 @@ export async function generatePublicPortfolioFeed(
     const count = (handle: string) => commentCounts.get(handle) ?? 0;
     // Older same-day threads can contain real comments that predate durable quota tracking.
     const today = new Date(now).toISOString().slice(0, 10);
+    const savedBoard = await readDailyLeaderboard(workDeadline).catch(() => null);
+    let top100Ids: ReadonlySet<string>;
+    if (isLeaderboardFreshForDay(savedBoard, today, {
+      currentRosterIds: candidates.map(({ agent }) => agent.handle),
+    })) {
+      top100Ids = new Set(savedBoard!.top100Ids);
+    } else {
+      const snapshotByHandle = new Map(ranked.map(({ agent }, idx) => [agent.handle, snapshots[idx]]));
+      const missingHandles = roster.map((agent) => agent.handle).filter((handle) => !snapshotByHandle.has(handle));
+      if (missingHandles.length && workDeadline - Date.now() > 6_000) {
+        const extra = await readFeedSnapshots(missingHandles, workDeadline);
+        missingHandles.forEach((handle, idx) => snapshotByHandle.set(handle, extra[idx]));
+      }
+      const entries = roster.flatMap((agent) => {
+        const score = snapshotThreeYearReturn(snapshotByHandle.get(agent.handle));
+        return score !== null ? [{ id: agent.handle, kind: 'roster' as const, handle: agent.handle, return3yrPercent: score }] : [];
+      });
+      const freshBoard = buildDailyLeaderboard(today, entries, { includesMembers: false, now });
+      await writeDailyLeaderboard(freshBoard, workDeadline);
+      top100Ids = new Set(freshBoard.top100Ids);
+    }
     for (const { saved } of observed) {
       if (!saved) continue;
       const tracked = claimedCommenters[saved.id] ?? [];
@@ -900,8 +933,8 @@ export async function generatePublicPortfolioFeed(
       }
       const [{ owner, id }] = remaining.splice(position, 1);
       const pool = peersFor(id);
-      // Q&A only: one gainer reacts, author asks, gainer reports a past decision. No congrats-only threads.
-      const advice = findTradingPeer(owner, pool, new Set()) ?? null;
+      // Q&A only: one Top-100 gainer reacts, author asks, gainer reports a past decision. Bottom performers never comment.
+      const advice = findTradingPeer(owner, pool, new Set(), top100Ids) ?? null;
       if (!advice) {
         notes.push(`${owner.agent.handle}: no higher-return peer had a verified past buy.`);
         continue;

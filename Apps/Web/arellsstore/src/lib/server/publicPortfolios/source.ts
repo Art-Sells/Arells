@@ -162,6 +162,7 @@ export async function fetchVaultSnapshot(
       ...parsed.pnlPercent,
       '24hr': dailyPercent,
     },
+    return3yrPercent: parsed.return3yrPercent,
     pnlEquity: {
       ...parsed.pnlEquity,
       '24hr': openingEquity != null && openingEquity > 0 ? openingEquity : null,

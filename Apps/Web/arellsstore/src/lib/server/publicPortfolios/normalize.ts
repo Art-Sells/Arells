@@ -114,11 +114,13 @@ export function readPortfolio(raw: unknown, now: number) {
   // Lifetime samples are a week apart, or two weeks for the oldest vaults, so the nearest one can be 7 days from a boundary.
   const quarterly = longer('allTime', 90 * DAY, 7.5 * DAY, 16 * DAY);
   const annual = longer('allTime', 365 * DAY, 7.5 * DAY, 16 * DAY);
+  const threeYear = longer('allTime', 3 * 365 * DAY, 14 * DAY, 21 * DAY);
   return {
     observedAt: new Date(end.time).toISOString(),
     dailyWindow,
     discussionDay: new Date(dayEnd - DAY).toISOString().slice(0, 10),
     discussionWindow,
+    return3yrPercent: threeYear?.percent ?? annual?.percent ?? null,
     pnlUsd: {
       '24hr': null,
       '1wk': weekly?.value ?? null,
