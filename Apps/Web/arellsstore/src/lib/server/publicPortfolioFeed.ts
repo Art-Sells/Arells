@@ -9,7 +9,7 @@ import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 import {
   buildDailyLeaderboard, isLeaderboardFreshForDay, readDailyLeaderboard,
-  snapshotThreeYearReturn, writeDailyLeaderboard,
+  snapshotQualifyingReturn, writeDailyLeaderboard,
 } from './leaderboard';
 import {
   EVIDENCE_CLOSINGS, OPEN_POSITION_CLOSINGS,
@@ -32,8 +32,10 @@ const FINISH_MS = 2_000;
 const READ_MS = 9_000;
 const RECENT_THREADS = 10;
 const DAY_MS = 86_400_000;
-/** Keep S3 snapshot reads bounded while still completing a 100-agent roster quickly. */
-const SNAPSHOT_READ_CONCURRENCY = 12;
+/** Keep S3 snapshot reads bounded while still completing a 700-agent leaderboard rebuild quickly. */
+const SNAPSHOT_READ_CONCURRENCY = 32;
+/** Always sample a dedicated slice of Top-100 advisors so bottom performers never starve for a commenter out of 700 agents. */
+const TOP_ADVISORS_PER_RUN = 24;
 const STATUS_READ_MS = 30_000;
 /** Local watch burns attempts on rejected drafts; keep the 5s loop from stalling on the daily cap. */
 const LOCAL_DAILY_GROK_CALLS = 500;
@@ -782,16 +784,36 @@ export async function generatePublicPortfolioFeed(
   };
   let tickStatus = 'generation-unavailable';
   try {
-    const ranked = roster.map((agent) => ({ agent, rank: publicFeedDigest(`${lease.slot}:${agent.handle}`) }))
-      .sort((a, b) => a.rank.localeCompare(b.rank)).slice(0, config.snapshots);
-    const symbols = new Set<string>();
-    const snapshots = await readFeedSnapshots(ranked.map(({ agent }) => agent.handle), workDeadline);
     const now = Date.now();
-    const candidates = ranked.flatMap(({ agent }, index) => {
-      const snapshot = snapshots[index];
-      if (!snapshot) return [];
+    const today = new Date(now).toISOString().slice(0, 10);
+    const savedBoard = await readDailyLeaderboard(workDeadline).catch(() => null);
+    const rosterByHandle = new Map(roster.map((agent) => [agent.handle, agent]));
+    const unpostedRoster = roster.filter((agent) => !authors[agent.handle]);
+    const authorSource = unpostedRoster.length ? unpostedRoster : roster;
+    const ranked = authorSource.map((agent) => ({ agent, rank: publicFeedDigest(`${lease.slot}:${agent.handle}`) }))
+      .sort((a, b) => a.rank.localeCompare(b.rank)).slice(0, config.snapshots);
+    const authorHandleSet = new Set(ranked.map(({ agent }) => agent.handle));
+    const advisorHandles = (savedBoard?.top100Ids ?? [])
+      .filter((handle) => rosterByHandle.has(handle) && !authorHandleSet.has(handle))
+      .map((handle) => ({ handle, rank: publicFeedDigest(`advisor:${lease.slot}:${handle}`) }))
+      .sort((a, b) => a.rank.localeCompare(b.rank))
+      .slice(0, TOP_ADVISORS_PER_RUN)
+      .map(({ handle }) => handle);
+    const sampleHandles = [...ranked.map(({ agent }) => agent.handle), ...advisorHandles];
+    const symbols = new Set<string>();
+    const snapshots = await readFeedSnapshots(sampleHandles, workDeadline);
+    const snapshotByHandle = new Map(sampleHandles.map((handle, idx) => [handle, snapshots[idx]]));
+    const evidenceByHandle = new Map<string, PublicFeedEvidence>();
+    for (const handle of sampleHandles) {
+      const agent = rosterByHandle.get(handle);
+      const snapshot = snapshotByHandle.get(handle);
+      if (!agent || !snapshot) continue;
       addPublicFeedSymbols(snapshot, symbols);
       const evidence = buildPublicFeedEvidence(agent, snapshot, now);
+      if (evidence) evidenceByHandle.set(handle, evidence);
+    }
+    const candidates = ranked.flatMap(({ agent }) => {
+      const evidence = evidenceByHandle.get(agent.handle);
       return evidence ? [evidence] : [];
     });
     if (!candidates.length) {
@@ -807,28 +829,47 @@ export async function generatePublicPortfolioFeed(
     }));
     const count = (handle: string) => commentCounts.get(handle) ?? 0;
     // Older same-day threads can contain real comments that predate durable quota tracking.
-    const today = new Date(now).toISOString().slice(0, 10);
-    const savedBoard = await readDailyLeaderboard(workDeadline).catch(() => null);
     let top100Ids: ReadonlySet<string>;
     if (isLeaderboardFreshForDay(savedBoard, today, {
       currentRosterIds: candidates.map(({ agent }) => agent.handle),
     })) {
       top100Ids = new Set(savedBoard!.top100Ids);
     } else {
-      const snapshotByHandle = new Map(ranked.map(({ agent }, idx) => [agent.handle, snapshots[idx]]));
       const missingHandles = roster.map((agent) => agent.handle).filter((handle) => !snapshotByHandle.has(handle));
       if (missingHandles.length && workDeadline - Date.now() > 6_000) {
         const extra = await readFeedSnapshots(missingHandles, workDeadline);
         missingHandles.forEach((handle, idx) => snapshotByHandle.set(handle, extra[idx]));
       }
+      const checkedRosterIds: string[] = [];
       const entries = roster.flatMap((agent) => {
-        const score = snapshotThreeYearReturn(snapshotByHandle.get(agent.handle));
-        return score !== null ? [{ id: agent.handle, kind: 'roster' as const, handle: agent.handle, return3yrPercent: score }] : [];
+        const snap = snapshotByHandle.get(agent.handle);
+        if (!snap) return [];
+        checkedRosterIds.push(agent.handle);
+        const score = snapshotQualifyingReturn(snap);
+        return score !== null
+          ? [{ id: agent.handle, kind: 'roster' as const, handle: agent.handle, qualifyingReturnPercent: score }]
+          : [];
       });
-      const freshBoard = buildDailyLeaderboard(today, entries, { includesMembers: false, now });
+      const freshBoard = buildDailyLeaderboard(today, entries, {
+        includesMembers: false,
+        rosterIdsChecked: checkedRosterIds,
+        now,
+      });
       await writeDailyLeaderboard(freshBoard, workDeadline);
       top100Ids = new Set(freshBoard.top100Ids);
+      const freshAdvisors = freshBoard.top100Ids
+        .filter((handle) => rosterByHandle.has(handle) && !evidenceByHandle.has(handle))
+        .slice(0, TOP_ADVISORS_PER_RUN);
+      for (const handle of freshAdvisors) {
+        const agent = rosterByHandle.get(handle)!;
+        const snap = snapshotByHandle.get(handle);
+        if (!snap) continue;
+        addPublicFeedSymbols(snap, symbols);
+        const evidence = buildPublicFeedEvidence(agent, snap, now);
+        if (evidence) evidenceByHandle.set(handle, evidence);
+      }
     }
+    const advisorPool = [...evidenceByHandle.values()];
     for (const { saved } of observed) {
       if (!saved) continue;
       const tracked = claimedCommenters[saved.id] ?? [];
@@ -840,7 +881,7 @@ export async function generatePublicPortfolioFeed(
     }
     const peersFor = (id: string) => {
       const alreadyClaimed = (handle: string) => (claimedCommenters[id] ?? []).includes(handle);
-      return candidates.filter((candidate) =>
+      return advisorPool.filter((candidate) =>
         alreadyClaimed(candidate.agent.handle) || count(candidate.agent.handle) < config.peerReplies)
         .sort((a, b) => Number(alreadyClaimed(b.agent.handle)) - Number(alreadyClaimed(a.agent.handle)) ||
           count(a.agent.handle) - count(b.agent.handle));

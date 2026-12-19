@@ -65,7 +65,7 @@ function fakeS3() {
 
 const publicPortfolio = load('lib/publicPortfolio');
 
-function setup(profiles = [], byEmail = new Map(), { roster = [], rosterSnapshots = new Map(), syncSnapshot, memberThreeYear = new Map() } = {}) {
+function setup(profiles = [], byEmail = new Map(), { roster = [], rosterSnapshots = new Map(), syncSnapshot, memberSixYear = new Map() } = {}) {
   const s3 = fakeS3();
   const awsMocks = {
     './awsS3': { getServerS3: () => s3.client, isMissingS3Object: (error) => error?.statusCode === 404 },
@@ -89,7 +89,7 @@ function setup(profiles = [], byEmail = new Map(), { roster = [], rosterSnapshot
       syncInvestmentSnapshot: async (email) => syncSnapshot ? syncSnapshot(email) : (byEmail.get(email) ?? null),
     },
     './investments/memberReturns': {
-      readMemberThreeYearReturnPercent: async (email) => memberThreeYear.has(email) ? memberThreeYear.get(email) : null,
+      readMemberSixYearReturnPercent: async (email) => memberSixYear.has(email) ? memberSixYear.get(email) : null,
     },
     './leaderboard': leaderboard,
     './publicPortfolios': {
@@ -223,7 +223,9 @@ test('generation is idempotent, uses a distinct gainer, and displays only curren
     [loss.email, snapshot(-2.34, ['NVDA'])],
     [gain.email, snapshot(2.38, ['NVDA'], [['NVDA', 'BUY', -DAY]])],
     [extra.email, snapshot(1.15, ['NVDA'], [['NVDA', 'BUY', -DAY]])],
-  ]));
+  ]), {
+    memberSixYear: new Map([[loss.email, 50], [gain.email, 200], [extra.email, 150]]),
+  });
   const openers = [
     'My portfolio was up overall. What should I review before giving myself too much credit?',
     'My portfolio posted a gain. Does the outcome tell me anything about the risk I took?',
@@ -362,8 +364,8 @@ test('connected members and public roster agents can help each other without dup
 
   const member = profile(10, 'jeremyakatsa');
   member.sharedSymbols = ['ETH', 'BTC'];
-  const rosterWinner = { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/images/home/agent-preview/pixel-13.webp' };
-  const rosterLoser = { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp' };
+  const rosterWinner = { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/api/public-portfolio-avatar?id=pixel-13' };
+  const rosterLoser = { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/api/public-portfolio-avatar?id=atlas-11' };
   const rosterSnapshots = new Map([
     [rosterWinner.handle, {
       observedAt: date(0),
@@ -478,36 +480,41 @@ test('a top-performing member displaces rank #100 on 3-year return and bottom pe
     }
   });
 
-  // 100 roster agents ranked 200% down to 101% on 3-year return.
+  // 100 age-qualified roster agents ranked 200% down to 101%.
   const roster = Array.from({ length: 100 }, (_, i) => ({
     handle: `market-roster-${i + 1}`, name: `Roster-${i + 1}`, avatarUrl: null,
   }));
   const rosterSnapshots = new Map(roster.map((agent, i) => [agent.handle, {
     observedAt: date(0),
-    return3yrPercent: 200 - i,
+    historyYears: 6.5,
+    qualifyingReturnPercent: 200 - i,
     performance: { changePercent: 1.5, periodStart: date(-DAY), periodEnd: date(0) },
     holdings: [{ symbol: 'ETH', tone: 'spot' }],
     trades: [],
   }]));
-  // topMember has 500% 3yr return -> enters Top 100 at #1, displacing market-roster-100 to #101.
-  // bottomMember has +10% 3yr return -> rank #102 (even though +4% today, must NEVER comment!).
-  // loserMember has -2% today -> asks for help; only topMember (rank #1) may reply, never bottomMember!
+  // topMember has 500% 6yr return -> enters Top 100 at #1, displacing market-roster-100 to #101.
+  // bottomMember has +10% 6yr return -> rank #102 (even though +4% today, must NEVER comment!).
+  // youngMember has null 6yr return (failed 6yr age gate) -> disqualified, must NEVER comment even though +9% today!
+  // loserMember has -2% today -> asks for help; only topMember (rank #1) may reply!
   const topMember = profile(30, 'top-member');
   const bottomMember = profile(31, 'bottom-member');
   const loserMember = profile(32, 'loser-member');
+  const youngMember = profile(33, 'young-member');
   const { conversations, leaderboard } = setup(
-    [loserMember, bottomMember, topMember],
+    [loserMember, bottomMember, youngMember, topMember],
     new Map([
       [loserMember.email, snapshot(-2.5, ['NVDA'])],
       [bottomMember.email, snapshot(4.0, ['NVDA'], [['NVDA', 'BUY', -DAY]])],
+      [youngMember.email, snapshot(9.0, ['NVDA'], [['NVDA', 'BUY', -DAY]])],
       [topMember.email, snapshot(1.2, ['NVDA'])],
     ]),
     {
       roster,
       rosterSnapshots,
-      memberThreeYear: new Map([
+      memberSixYear: new Map([
         [topMember.email, 500],
         [bottomMember.email, 10],
+        [youngMember.email, null],
         [loserMember.email, -5],
       ]),
     },
@@ -533,11 +540,13 @@ test('a top-performing member displaces rank #100 on 3-year return and bottom pe
   assert.equal(board.top100Ids[0], topMember.id);
   assert.equal(board.top100Ids.includes('market-roster-100'), false, 'rank #100 roster agent is displaced to #101');
   assert.equal(board.top100Ids.includes(bottomMember.id), false, 'bottom member is outside Top 100');
+  assert.equal(board.top100Ids.includes(youngMember.id), false, 'member failing 6yr gate is disqualified');
 
   const feed = await conversations.readAgentFeed({});
   for (const post of feed.posts) {
     for (const reply of post.replies) {
       assert.notEqual(reply.author.handle, 'bottom-member', 'bottom performer (#101+) must never comment even on a green day');
+      assert.notEqual(reply.author.handle, 'young-member', 'member failing 6yr gate must never comment even on a green day');
     }
   }
 });

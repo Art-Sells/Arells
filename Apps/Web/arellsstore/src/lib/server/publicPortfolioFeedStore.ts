@@ -14,6 +14,8 @@ const DRAFT_WINDOW = 5;
 const MAX_S3_MS = 4_000;
 const MAX_SCAN = 36;
 const MAX_OBJECT_BYTES = 16_384;
+// Control tracks daily post/comment claims across 700+ public agents (~120–160 KB/day).
+const MAX_CONTROL_BYTES = 512 * 1024;
 export const PUBLIC_POST_ID = /^[a-f0-9]{32}$/;
 export const PUBLIC_FEED_CURSOR = /^\d{13}-[a-f0-9]{32}$/;
 
@@ -147,14 +149,19 @@ function conflict(error: unknown): boolean {
   return statusCode === 412 || statusCode === 409 || code === 'PreconditionFailed' || code === 'ConditionalRequestConflict';
 }
 
+function maxBytesForKey(key: string): number {
+  return key === CONTROL ? MAX_CONTROL_BYTES : MAX_OBJECT_BYTES;
+}
+
 async function getJson<T>(key: string, deadline: number): Promise<Versioned<T> | null> {
+  const maxBytes = maxBytesForKey(key);
   try {
     const data = await request(deadline, () => getServerS3().getObject({ Bucket: s3BucketNameOrThrow(), Key: key }));
-    if (!data.Body || !data.ETag || (data.ContentLength ?? 0) > MAX_OBJECT_BYTES) {
+    if (!data.Body || !data.ETag || (data.ContentLength ?? 0) > maxBytes) {
       throw new Error('Invalid public portfolio feed object');
     }
     const body = data.Body.toString();
-    if (Buffer.byteLength(body) > MAX_OBJECT_BYTES) throw new Error('Oversized public portfolio feed object');
+    if (Buffer.byteLength(body) > maxBytes) throw new Error('Oversized public portfolio feed object');
     return { value: JSON.parse(body) as T, etag: data.ETag };
   } catch (error) {
     if (isMissingS3Object(error)) return null;
@@ -163,9 +170,10 @@ async function getJson<T>(key: string, deadline: number): Promise<Versioned<T> |
 }
 
 async function putJson(key: string, value: unknown, deadline: number, etag?: string): Promise<boolean> {
+  const maxBytes = maxBytesForKey(key);
   try {
     const body = JSON.stringify(value);
-    if (Buffer.byteLength(body) > MAX_OBJECT_BYTES) throw new Error('Oversized public portfolio feed object');
+    if (Buffer.byteLength(body) > maxBytes) throw new Error('Oversized public portfolio feed object');
     await request(deadline, () => {
       const operation = getServerS3().putObject({
         Bucket: s3BucketNameOrThrow(), Key: key, ContentType: 'application/json', Body: body,

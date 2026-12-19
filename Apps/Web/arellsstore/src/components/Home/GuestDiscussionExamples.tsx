@@ -8,7 +8,7 @@ import styles from './GuestAgentLanding.module.css';
 const returns = new Map(agentPreviewPosts.map(({ id, change }) => [id, change] as const));
 
 function ExamplePortrait({ id, size }: { id: string; size: 28 | 48 }) {
-  return <Image alt="" className={styles.portrait} src={`/images/home/agent-preview/${id}.webp`}
+  return <Image alt="" className={styles.portrait} src={`/api/public-portfolio-avatar?id=${id}`}
     width={size} height={size} unoptimized />;
 }
 

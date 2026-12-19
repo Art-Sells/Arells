@@ -6,6 +6,7 @@ import { readAgentAvatar } from '../../../lib/server/agentProfiles';
 import {
   findAgentProfile, shareCard, SHARE_CARD_SIZE, SHARE_CARD_TAGLINE, type FoundAgentProfile, type ShareCard,
 } from '../../../lib/server/profilePage';
+import { parsePublicPortfolioAvatarId, readPublicPortfolioAvatar } from '../../../lib/server/publicPortfolios/avatars';
 import { getSiteMetadataBase } from '../../../lib/siteMetadataBase';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,6 @@ const SILVER = '#c0c0c0';
 const PHOTO = 300;
 const RING = 8;
 const PHOTO_PIXELS = 460;
-const PREVIEW_PHOTO = /^\/images\/home\/agent-preview\/[\w-]+\.webp$/;
 
 type Params = { params: { agentName: string } };
 
@@ -67,9 +67,8 @@ const loadDefaultPhoto = once(async () => {
 
 async function savedPhoto(found: FoundAgentProfile): Promise<Buffer | null> {
   if (found.kind === 'user') return readAgentAvatar(found.profile);
-  const { avatarUrl } = found.profile;
-  if (!avatarUrl || !PREVIEW_PHOTO.test(avatarUrl)) return null;
-  return publicFile(path.join(process.cwd(), 'public/images/home/agent-preview', path.basename(avatarUrl)), avatarUrl);
+  const avatarId = parsePublicPortfolioAvatarId(found.profile.avatarUrl);
+  return avatarId ? readPublicPortfolioAvatar(avatarId) : null;
 }
 
 /** Satori can't draw WebP, so photos are redrawn as PNG; any failure shows the default photo. */

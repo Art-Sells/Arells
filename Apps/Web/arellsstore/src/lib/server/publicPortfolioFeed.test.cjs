@@ -1488,24 +1488,29 @@ test('daily call budget scales dynamically as max(configuredMin, activeAccounts 
   assert.equal(feed.computeDailyCallCap(0, 100), 0);
 });
 
-test('only Top-100 performers by 3-year return may comment and displaced #101+ roster agents never comment', async () => {
-  const [owner, displaced] = ['owner', 'displaced'].map(agent);
+test('only age-qualified Top-100 performers may comment; younger (<3yr crypto / <6yr ETF) and #101+ never comment', async () => {
+  const [owner, displaced, tooYoung] = ['owner', 'displaced', 'too-young'].map(agent);
   const observations = new Map([
-    [owner.handle, { ...snapshot(-2), return3yrPercent: 10 }],
-    [displaced.handle, { ...snapshot(5, end, [buy('verified-fill', 'ETH', { realizedPnlUsd: 25 })]), return3yrPercent: 50 }],
+    [owner.handle, { ...snapshot(-2), historyYears: 4.0, qualifyingReturnPercent: 10 }],
+    [displaced.handle, { ...snapshot(5, end, [buy('verified-fill', 'ETH', { realizedPnlUsd: 25 })]), historyYears: 3.5, qualifyingReturnPercent: 50 }],
+    // High 1yr/24hr return, but failed age gate (qualifyingReturnPercent: null) -> must NEVER comment!
+    [tooYoung.handle, { ...snapshot(9, end, [buy('young-fill', 'SOL', { realizedPnlUsd: 40 })]), historyYears: 2.1, qualifyingReturnPercent: null }],
   ]);
-  const { feed, leaderboard } = setup([owner, displaced], observations);
+  const { feed, leaderboard } = setup([owner, displaced, tooYoung], observations);
+  assert.equal(leaderboard.snapshotQualifyingReturn(observations.get(tooYoung.handle)), null);
+  assert.equal(leaderboard.snapshotQualifyingReturn(observations.get(displaced.handle)), 50);
   const today = iso(now).slice(0, 10);
-  // Simulate today's leaderboard where members pushed `displaced` out of Top 100.
+  // Simulate today's leaderboard where members pushed `displaced` out of Top 100 and `tooYoung` was disqualified by age.
   await leaderboard.writeDailyLeaderboard({
     day: today,
     computedAt: iso(now),
     includesMembers: true,
     memberIdsChecked: ['member-top-1'],
+    rosterIdsChecked: [owner.handle, displaced.handle, tooYoung.handle],
     top100Ids: ['member-top-1', owner.handle],
     entries: [
-      { id: 'member-top-1', kind: 'member', handle: 'top-member', return3yrPercent: 900 },
-      { id: owner.handle, kind: 'roster', handle: owner.handle, return3yrPercent: 10 },
+      { id: 'member-top-1', kind: 'member', handle: 'top-member', qualifyingReturnPercent: 900 },
+      { id: owner.handle, kind: 'roster', handle: owner.handle, qualifyingReturnPercent: 10 },
     ],
   }, Date.now() + 5_000);
   let calls = 0;
@@ -1516,6 +1521,18 @@ test('only Top-100 performers by 3-year return may comment and displaced #101+ r
   // Recycling on a new UTC day recomputes fresh Top-100 rankings.
   const yesterday = new Date(now - DAY).toISOString().slice(0, 10);
   assert.equal(leaderboard.isLeaderboardFreshForDay(await leaderboard.readDailyLeaderboard(), yesterday), false);
+});
+
+test('control.json scales past 16 KB for 700+ daily roster posts', async () => {
+  const { s3, store } = setup([], new Map());
+  const today = iso(now).slice(0, 10);
+  const authors = Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`market-agent-${i}`, `a`.repeat(32)]));
+  const controlKey = 'ACF/public-portfolio-feed/v1/control.json';
+  const payload = JSON.stringify({ completedThrough: -1, slot: -1, postClaims: [], day: today, calls: 700, authors });
+  assert.ok(Buffer.byteLength(payload) > 32_000, 'control payload exceeds legacy 16 KB limit');
+  s3.data.set(controlKey, { Body: Buffer.from(payload), ETag: '"large-etag"', ContentLength: Buffer.byteLength(payload) });
+  const view = await store.readPublicFeedControl(Date.now() + 5_000);
+  assert.equal(Object.keys(view.authors).length, 700);
 });
 
 test('a blocked gain resumes after the persisted cooldown without publishing losses out of order', async (t) => {

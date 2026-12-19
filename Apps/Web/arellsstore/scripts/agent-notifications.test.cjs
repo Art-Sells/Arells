@@ -81,8 +81,8 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
   const other = profile('Other', 'account-c');
   const profiles = [pixel, atlas, other];
   const publicAgents = new Map([
-    ['market-pixel-13', { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/images/home/agent-preview/pixel-13.webp' }],
-    ['market-atlas-11', { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp' }],
+    ['market-pixel-13', { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: '/api/public-portfolio-avatar?id=pixel-13' }],
+    ['market-atlas-11', { handle: 'market-atlas-11', name: 'Atlas-11', avatarUrl: '/api/public-portfolio-avatar?id=atlas-11' }],
   ]);
   const publicThreads = new Map();
   const aws = {
@@ -251,7 +251,7 @@ test('development mapping uses public advice without changing ownership or leaki
   });
   const [item] = (await readAgentNotifications('TESTER@example.invalid', {})).notifications;
   assert.deepEqual([item.action, item.symbol, item.name, item.handle, item.avatarUrl, item.ownerHandle],
-    ['sell', 'BTC', 'Atlas-11', sender, '/images/home/agent-preview/atlas-11.webp', recipient]);
+    ['sell', 'BTC', 'Atlas-11', sender, '/api/public-portfolio-avatar?id=atlas-11', recipient]);
   assert.deepEqual(Object.keys(item).sort(), suggestionKeys);
   assert.deepEqual((await readAgentNotifications('other@example.invalid', {})).notifications, []);
   assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 1);

@@ -342,12 +342,12 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
   const roster = api.listPublicPortfolioAgents();
   const stable = roster[0].handle;
   const everyone = [...sources, ...retiredRoster].map(({ profile }) => profile);
-  assert.equal(roster.length, 100);
+  assert.equal(roster.length, 700);
   assert.equal(retiredRoster.length, 0);
-  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [50, 50]);
-  assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 100);
-  assert.equal(new Set(everyone.map((p) => p.handle)).size, 100);
-  assert.ok(everyone.every((p) => p.handle.startsWith('market-') && (!p.avatarUrl || fs.existsSync(path.resolve(__dirname, '../../../../public', '.' + p.avatarUrl)))));
+  assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [100, 600]);
+  assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 700);
+  assert.equal(new Set(everyone.map((p) => p.handle)).size, 700);
+  assert.ok(everyone.every((p) => p.handle.startsWith('market-') && (!p.avatarUrl || /^\/api\/public-portfolio-avatar\?id=[a-z0-9-]+$/.test(p.avatarUrl))));
   assert.equal(api.getPublicPortfolioAgentByHandle(stable.toUpperCase()), roster[0]);
   assert.ok(roster.some((agent) => agent.handle === 'market-kite-9'));
   assert.equal(api.getPublicPortfolioAgentByHandle('missing'), null);
@@ -356,7 +356,8 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
   const savedClock = Date.now;
   const savedKey = process.env.STOCKFIT_API_KEY;
   process.env.STOCKFIT_API_KEY = 'test-only';
-  let clock = now;
+  const hourStart = Date.parse('2026-12-09T12:00:00Z');
+  let clock = hourStart;
   let upstreamFailure = false;
   let portfolioRequests = 0;
   let priceRequests = 0;
@@ -413,27 +414,27 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.equal(portfolioRequests, 4);
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
     let sawFundsDone = false;
-    // Stay inside the same UTC hour: 4 Hyperliquid + 8 StockFit ETFs per tick finish all 100 in 13 ticks.
-    for (let i = 0; i < 20; i++) {
-      clock += 2 * 60_000;
+    // Stay inside the same UTC hour: 4 Hyperliquid + 16 StockFit ETFs per tick finish all 700 in 38 ticks (~44 min at 70s/tick).
+    for (let i = 0; i < 45; i++) {
+      clock += 70_000;
       const status = (await api.syncPublicPortfolioSnapshots()).status;
-      if (!sawFundsDone && priceRequests === 50) {
+      if (!sawFundsDone && priceRequests === 600) {
         sawFundsDone = true;
       }
       if (status === 'complete') break;
       assert.equal(status, 'synced');
     }
-    clock += 2 * 60_000;
+    clock += 70_000;
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'complete');
     assert.ok(sawFundsDone, 'all funds refresh before the hour completes');
-    assert.equal(portfolioRequests, 50);
-    assert.equal(priceRequests, 50);
-    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 100);
+    assert.equal(portfolioRequests, 100);
+    assert.equal(priceRequests, 600);
+    assert.equal([...s3.entries.keys()].filter((key) => key.includes('/hourly/')).length, 700);
     assert.equal((await api.readPublicPortfolioSnapshot('market-kite-9')).pnlUsd['24hr'], 1);
     const snapshot = await api.readPublicPortfolioSnapshot(stable);
     assert.equal(snapshot.pnlUsd['24hr'], 1);
     assert.equal(snapshot.trades.length, 1);
-    assert.equal(snapshot.observedAt, new Date(now).toISOString());
+    assert.equal(snapshot.observedAt, new Date(hourStart).toISOString());
     const etf = await api.readPublicPortfolioSnapshot(fund);
     assert.ok(Math.abs(etf.pnlPercent['24hr'] - 1) < 1e-9);
     assert.equal(etf.discussionDay, '2026-12-08');
@@ -447,7 +448,7 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     upstreamFailure = true;
     assert.equal((await api.syncPublicPortfolioSnapshots()).status, 'partial');
     assert.deepEqual(await api.readPublicPortfolioSnapshot(stable), snapshot);
-    clock += 6 * HOUR;
+    clock += 12 * HOUR;
     assert.equal(await api.readPublicPortfolioSnapshot(stable), null);
   } finally {
     Date.now = savedClock;
@@ -465,7 +466,7 @@ test('incomplete hourly sync pass carries remaining accounts across UTC hour bou
   })('./store');
   const targets = [
     ...Array.from({ length: 6 }, (_, i) => ({ handle: `v-${i}`, kind: 'vault' })),
-    ...Array.from({ length: 10 }, (_, i) => ({ handle: `f-${i}`, kind: 'fund' })),
+    ...Array.from({ length: 18 }, (_, i) => ({ handle: `f-${i}`, kind: 'fund' })),
   ];
   const savedClock = Date.now;
   let clock = Date.parse('2026-12-09T11:58:00.000Z');
@@ -473,14 +474,17 @@ test('incomplete hourly sync pass carries remaining accounts across UTC hour bou
   try {
     const first = await store.acquireSync(targets);
     assert.equal(first.status, 'claimed');
-    assert.deepEqual(first.handles, ['v-0', 'v-1', 'v-2', 'v-3', 'f-0', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6', 'f-7']);
+    assert.deepEqual(first.handles, [
+      'v-0', 'v-1', 'v-2', 'v-3',
+      ...Array.from({ length: 16 }, (_, i) => `f-${i}`),
+    ]);
     await store.finishSync(first, first.handles);
 
     // Advance across the UTC hour boundary before the pass finishes.
     clock = Date.parse('2026-12-09T12:02:00.000Z');
     const second = await store.acquireSync(targets);
     assert.equal(second.status, 'claimed');
-    assert.deepEqual(second.handles, ['v-4', 'v-5', 'f-8', 'f-9'], 'tail accounts finish before restarting the roster');
+    assert.deepEqual(second.handles, ['v-4', 'v-5', 'f-16', 'f-17'], 'tail accounts finish before restarting the roster');
     await store.finishSync(second, second.handles);
 
     clock += 4 * 60_000;
@@ -572,4 +576,70 @@ test('StockFit fund sync backfills verified historical buys across daily and qua
     if (savedKey === undefined) delete process.env.STOCKFIT_API_KEY;
     else process.env.STOCKFIT_API_KEY = savedKey;
   }
+});
+
+test('strict age-gated qualifyingReturnPercent enforces >= 3yr for Hyperliquid (>= $100 equity) and >= 6yr for ETFs', () => {
+  const { readPortfolio } = loader()('./normalize');
+  const { fundReturns, readFundCloses } = loader()('./fund');
+  const YEAR = 365.25 * DAY;
+  const weeklySeries = (spanMs, startEquity, endPnl) => {
+    const start = now - spanMs;
+    const steps = Math.ceil(spanMs / (14 * DAY));
+    const accountValueHistory = [];
+    const pnlHistory = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i === steps ? now : start + Math.round((spanMs * i) / steps);
+      const frac = i / steps;
+      accountValueHistory.push([t, String(startEquity + endPnl * frac)]);
+      pnlHistory.push([t, String(endPnl * frac)]);
+    }
+    return { accountValueHistory, pnlHistory };
+  };
+
+  // Hyperliquid >= 3.2yr with $1,000 funded equity -> qualifies with strict 3yr total %.
+  const veteran = readPortfolio([
+    ['day', curve(now - DAY, now, 2000, 10)],
+    ['allTime', weeklySeries(3.2 * YEAR, 1000, 1500)],
+  ], now);
+  assert.ok(veteran.historyYears >= 3.19);
+  assert.ok(typeof veteran.qualifyingReturnPercent === 'number' && veteran.qualifyingReturnPercent > 100);
+
+  // Hyperliquid < 3yr (2.5yr) -> disqualified (qualifyingReturnPercent === null).
+  const rookie = readPortfolio([
+    ['day', curve(now - DAY, now, 2000, 10)],
+    ['allTime', weeklySeries(2.5 * YEAR, 1000, 5000)],
+  ], now);
+  assert.ok(rookie.historyYears < 3);
+  assert.equal(rookie.qualifyingReturnPercent, null);
+
+  // Hyperliquid >= 3.2yr but sub-$100 dust at 3yr mark -> disqualified (no quadrillion-% distortion).
+  const dustSeries = (() => {
+    const spanMs = 3.2 * YEAR;
+    const start = now - spanMs;
+    const steps = Math.ceil(spanMs / (14 * DAY));
+    const accountValueHistory = [];
+    const pnlHistory = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i === steps ? now : start + Math.round((spanMs * i) / steps);
+      const funded = t > now - YEAR ? 5000 : 0.5;
+      accountValueHistory.push([t, String(funded)]);
+      pnlHistory.push([t, String(t > now - YEAR ? 4000 : 0)]);
+    }
+    return { accountValueHistory, pnlHistory };
+  })();
+  const dust = readPortfolio([
+    ['day', curve(now - DAY, now, 5000, 10)],
+    ['allTime', dustSeries],
+  ], now);
+  assert.equal(dust.qualifyingReturnPercent, null);
+
+  // ETF >= 6yr -> qualifies with strict 6yr total % return.
+  const oldEtf = fundReturns(readFundCloses(bars(['2020-12-07', 100], ['2026-12-07', 250], ['2026-12-08', 260]), now), now);
+  assert.ok(oldEtf.historyYears >= 6);
+  assert.ok(Math.abs(oldEtf.qualifyingReturnPercent - 160) < 1e-6);
+
+  // ETF < 6yr (e.g. 2024 spot BTC ETF) -> disqualified (qualifyingReturnPercent === null).
+  const youngEtf = fundReturns(readFundCloses(bars(['2024-01-11', 100], ['2026-12-07', 180], ['2026-12-08', 190]), now), now);
+  assert.ok(youngEtf.historyYears < 6);
+  assert.equal(youngEtf.qualifyingReturnPercent, null);
 });

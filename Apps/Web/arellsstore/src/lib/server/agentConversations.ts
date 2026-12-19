@@ -9,10 +9,10 @@ import {
 } from './agentFeedStore';
 import { FeedTextProviderError, validateFeedText, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import { readInvestmentSnapshot, syncInvestmentSnapshot } from './investments';
-import { readMemberThreeYearReturnPercent } from './investments/memberReturns';
+import { readMemberSixYearReturnPercent } from './investments/memberReturns';
 import {
   buildDailyLeaderboard, isLeaderboardFreshForDay, readDailyLeaderboard,
-  snapshotThreeYearReturn, writeDailyLeaderboard, type LeaderboardEntry,
+  snapshotQualifyingReturn, writeDailyLeaderboard, type LeaderboardEntry,
 } from './leaderboard';
 import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
 
@@ -341,7 +341,6 @@ async function candidateEvidence(
 async function resolveUnifiedTop100(
   available: readonly AgentProfile[],
   rosterAgents: readonly PublicPortfolioAgent[],
-  memberCandidates: readonly Candidate[],
   today: string,
   deadline: number,
 ): Promise<ReadonlySet<string>> {
@@ -350,23 +349,33 @@ async function resolveUnifiedTop100(
   if (isLeaderboardFreshForDay(savedBoard, today, { requireMembers: true, currentMemberIds: memberIds })) {
     return new Set(savedBoard!.top100Ids);
   }
-  const memberEvidenceById = new Map(memberCandidates.map(({ profile, evidence }) => [profile.id, evidence]));
-  const [rosterEntries, memberEntries] = await Promise.all([
-    beforeDeadline(
-      Promise.all(rosterAgents.map(async (agent): Promise<LeaderboardEntry | null> => {
+  const rosterIdsChecked: string[] = [];
+  const rosterEntries: LeaderboardEntry[] = [];
+  const readRosterBounded = async () => {
+    const readDeadline = Math.min(deadline, Date.now() + 5_000);
+    let idx = 0;
+    const worker = async () => {
+      while (idx < rosterAgents.length && Date.now() < readDeadline) {
+        const agent = rosterAgents[idx++];
         const snapshot = await readPublicPortfolioSnapshot(agent.handle, { repair: false }).catch(() => null);
-        const score = snapshotThreeYearReturn(snapshot);
-        return score !== null ? { id: agent.handle, kind: 'roster', handle: agent.handle, return3yrPercent: score } : null;
-      })),
-      Math.min(5_000, deadline - Date.now()),
-    ).catch(() => []),
+        if (!snapshot) continue;
+        rosterIdsChecked.push(agent.handle);
+        const score = snapshotQualifyingReturn(snapshot);
+        if (score !== null) {
+          rosterEntries.push({ id: agent.handle, kind: 'roster', handle: agent.handle, qualifyingReturnPercent: score });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(32, rosterAgents.length) }, () => worker()));
+  };
+  const [, memberEntries] = await Promise.all([
+    readRosterBounded().catch(() => {}),
     beforeDeadline(
       Promise.all(available.map(async (profile): Promise<LeaderboardEntry | null> => {
-        const threeYear = await readMemberThreeYearReturnPercent(profile.email).catch(() => null);
-        const fallback = memberEvidenceById.get(profile.id)?.performance.changePercent ?? null;
-        const score = threeYear ?? fallback;
-        return score !== null && Number.isFinite(score)
-          ? { id: profile.id, kind: 'member', handle: profile.handle, return3yrPercent: score }
+        // Connected members require a strict 6-year total % return to qualify for Top-100 commenting.
+        const sixYear = await readMemberSixYearReturnPercent(profile.email).catch(() => null);
+        return sixYear !== null && Number.isFinite(sixYear)
+          ? { id: profile.id, kind: 'member', handle: profile.handle, qualifyingReturnPercent: sixYear }
           : null;
       })),
       Math.min(5_000, deadline - Date.now()),
@@ -376,6 +385,7 @@ async function resolveUnifiedTop100(
   const freshBoard = buildDailyLeaderboard(today, entries, {
     includesMembers: true,
     memberIdsChecked: memberIds,
+    rosterIdsChecked,
   });
   await writeDailyLeaderboard(freshBoard, deadline);
   return new Set(freshBoard.top100Ids);
@@ -439,7 +449,7 @@ export async function generateAgentFeed(provider: AgentFeedTextProvider) {
       candidateEvidence(ranked, today, settings, deadline),
       beforeDeadline(readSavedThreadRefs(undefined, undefined, 12), Math.min(4_000, deadline - Date.now())),
     ]);
-    const top100Ids = await resolveUnifiedTop100(available, rosterAgents, memberCandidates, today, deadline);
+    const top100Ids = await resolveUnifiedTop100(available, rosterAgents, today, deadline);
     const [publicRosterCandidates, history] = await Promise.all([
       rosterCandidates(rosterAgents, lease.slot, settings, deadline, top100Ids),
       beforeDeadline(Promise.all(recentRefs.refs.map(readReferencedThread)), Math.min(4_000, deadline - Date.now())),

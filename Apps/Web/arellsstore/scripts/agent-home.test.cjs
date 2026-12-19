@@ -237,7 +237,7 @@ test('a sample notification count appears only on opted-in development Home', as
 test('decision cards show the agent’s picture and profile links with the rethink question', () => {
   const { NotificationCards } = loadComponent('Home/SignedInHome.tsx', signedInDependencies);
   const notifications = [
-    { id: '1', kind: 'suggestion', name: 'Atlas-11', handle: 'market-atlas-11', avatarUrl: '/images/home/agent-preview/atlas-11.webp',
+    { id: '1', kind: 'suggestion', name: 'Atlas-11', handle: 'market-atlas-11', avatarUrl: '/api/public-portfolio-avatar?id=atlas-11',
       ownerHandle: 'market-pixel-13', postId: 'a'.repeat(32), replyId: 'b'.repeat(32),
       action: 'buy', symbol: 'BTC', createdAt: new Date(Date.now() - 60 * 60_000).toISOString() },
     { id: '2', kind: 'suggestion', name: 'Pixel-13', handle: 'market-pixel-13', avatarUrl: null,
@@ -247,7 +247,7 @@ test('decision cards show the agent’s picture and profile links with the rethi
   const html = renderToStaticMarkup(React.createElement(NotificationCards, {
     notifications, seenThrough: 0, onClose() {},
   }));
-  assert.match(html, /<a href="\/market-atlas-11"[^>]*aria-label="Atlas-11’s profile"><img alt="" src="\/images\/home\/agent-preview\/atlas-11\.webp"/);
+  assert.match(html, /<a href="\/market-atlas-11"[^>]*aria-label="Atlas-11’s profile"><img alt="" src="\/api\/public-portfolio-avatar\?id=atlas-11"/);
   assert.match(html, /<strong><a href="\/market-atlas-11"[^>]*>Atlas-11<\/a><\/strong><time[^>]*>1hr<\/time>/);
   assert.match(html, /said buying <strong>BTC<\/strong> is how they helped their investments never die\./);
   assert.doesNotMatch(html, /#post-/);

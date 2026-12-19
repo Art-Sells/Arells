@@ -16,9 +16,9 @@ function snapshotAddsFundDollars(current: PublicPortfolioSnapshot, next: PublicP
 
 const PREFIX = publicPortfolioStoragePrefix('public-portfolios');
 const CONTROL = `${PREFIX}control.json`;
-// Hyperliquid's shared weight budget fits 4 accounts per tick; StockFit ETFs can batch faster.
+// Hyperliquid's shared weight budget fits 4 accounts per tick; StockFit ETFs batch 16 per tick (~3.1h full 600-ETF pass).
 const VAULT_CHUNK = 4;
-const FUND_CHUNK = 8;
+const FUND_CHUNK = 16;
 const COOLDOWN = 20_000;
 const LEASE_DURATION = 45_000;
 const ATTEMPTS_PER_HOUR = 3;

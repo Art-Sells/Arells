@@ -15,7 +15,12 @@ export type LeaderboardEntry = {
   id: string;
   kind: 'roster' | 'member';
   handle: string;
-  return3yrPercent: number;
+  /**
+   * Qualifying total % return for Top-100 commenting:
+   * - Hyperliquid crypto: 3-year total % (only if account >= 3 years old)
+   * - ETFs & connected members: 6-year total % (only if >= 6 years old)
+   */
+  qualifyingReturnPercent: number;
 };
 
 export type DailyLeaderboard = {
@@ -24,13 +29,26 @@ export type DailyLeaderboard = {
   computedAt: string;
   includesMembers: boolean;
   memberIdsChecked: string[];
+  rosterIdsChecked?: string[];
   top100Ids: string[];
   entries: LeaderboardEntry[];
 };
 
-/** Extract the best available 3-year % return from a public portfolio snapshot. */
-export function snapshotThreeYearReturn(snapshot: PublicPortfolioSnapshot | null | undefined): number | null {
+/**
+ * Extract the strict age-gated qualifying total % return from a public portfolio snapshot:
+ * - Newly synced snapshots explicitly set `qualifyingReturnPercent` (`number` when passing >= 3yr HL / >= 6yr ETF,
+ *   `null` when disqualified by age — NEVER falls back to 1yr/24hr!).
+ * - Legacy pre-upgrade snapshots (missing both `qualifyingReturnPercent` and `historyYears`) temporarily fall back
+ *   until their next sync pass writes `qualifyingReturnPercent`.
+ */
+export function snapshotQualifyingReturn(snapshot: PublicPortfolioSnapshot | null | undefined): number | null {
   if (!snapshot) return null;
+  if (snapshot.qualifyingReturnPercent !== undefined) {
+    return typeof snapshot.qualifyingReturnPercent === 'number' && Number.isFinite(snapshot.qualifyingReturnPercent)
+      ? snapshot.qualifyingReturnPercent
+      : null;
+  }
+  if (snapshot.historyYears !== undefined) return null;
   if (typeof snapshot.return3yrPercent === 'number' && Number.isFinite(snapshot.return3yrPercent)) {
     return snapshot.return3yrPercent;
   }
@@ -40,19 +58,19 @@ export function snapshotThreeYearReturn(snapshot: PublicPortfolioSnapshot | null
   return typeof daily === 'number' && Number.isFinite(daily) ? daily : null;
 }
 
-/** Rank combined performers descending by 3-year % return; only ranks 1..limit may comment. */
+/** Rank combined age-qualified performers descending by total % return; only ranks 1..limit may comment. */
 export function rankTopPerformers(
   entries: readonly LeaderboardEntry[],
   limit = TOP_PERFORMER_LIMIT,
 ): { top100Ids: string[]; entries: LeaderboardEntry[] } {
   const byId = new Map<string, LeaderboardEntry>();
   for (const entry of entries) {
-    if (!entry.id || typeof entry.return3yrPercent !== 'number' || !Number.isFinite(entry.return3yrPercent)) continue;
+    if (!entry.id || typeof entry.qualifyingReturnPercent !== 'number' || !Number.isFinite(entry.qualifyingReturnPercent)) continue;
     const prev = byId.get(entry.id);
-    if (!prev || entry.return3yrPercent > prev.return3yrPercent) byId.set(entry.id, entry);
+    if (!prev || entry.qualifyingReturnPercent > prev.qualifyingReturnPercent) byId.set(entry.id, entry);
   }
   const sorted = [...byId.values()].sort(
-    (a, b) => b.return3yrPercent - a.return3yrPercent || a.id.localeCompare(b.id),
+    (a, b) => b.qualifyingReturnPercent - a.qualifyingReturnPercent || a.id.localeCompare(b.id),
   );
   return {
     top100Ids: sorted.slice(0, Math.max(0, limit)).map(({ id }) => id),
@@ -73,9 +91,10 @@ export function isLeaderboardFreshForDay(
       if (options.currentMemberIds.some((id) => !checked.has(id))) return false;
     }
   } else if (!board.includesMembers && options.currentRosterIds?.length) {
-    // Refresh a preliminary roster-only board when newly synced roster snapshots arrive.
-    const rankedIds = new Set(board.entries.map(({ id }) => id));
-    if (options.currentRosterIds.some((id) => !rankedIds.has(id))) return false;
+    // Refresh a preliminary roster-only board when newly synced roster snapshots arrive,
+    // without thrashing on roster handles already checked and disqualified by the age gate.
+    const checked = new Set(board.rosterIdsChecked?.length ? board.rosterIdsChecked : board.entries.map(({ id }) => id));
+    if (options.currentRosterIds.some((id) => !checked.has(id))) return false;
   }
   return true;
 }
@@ -115,6 +134,7 @@ async function readVersionedLeaderboard(
         computedAt: typeof parsed.computedAt === 'string' ? parsed.computedAt : new Date().toISOString(),
         includesMembers: parsed.includesMembers === true,
         memberIdsChecked: Array.isArray(parsed.memberIdsChecked) ? parsed.memberIdsChecked.filter((v): v is string => typeof v === 'string') : [],
+        rosterIdsChecked: Array.isArray(parsed.rosterIdsChecked) ? parsed.rosterIdsChecked.filter((v): v is string => typeof v === 'string') : [],
         top100Ids: parsed.top100Ids.filter((v): v is string => typeof v === 'string'),
         entries: Array.isArray(parsed.entries) ? parsed.entries : [],
       },
@@ -156,7 +176,13 @@ export async function writeDailyLeaderboard(
 export function buildDailyLeaderboard(
   day: string,
   entries: readonly LeaderboardEntry[],
-  options: { includesMembers: boolean; memberIdsChecked?: readonly string[]; limit?: number; now?: number },
+  options: {
+    includesMembers: boolean;
+    memberIdsChecked?: readonly string[];
+    rosterIdsChecked?: readonly string[];
+    limit?: number;
+    now?: number;
+  },
 ): DailyLeaderboard {
   const { top100Ids, entries: ranked } = rankTopPerformers(entries, options.limit ?? TOP_PERFORMER_LIMIT);
   return {
@@ -164,6 +190,7 @@ export function buildDailyLeaderboard(
     computedAt: new Date(options.now ?? Date.now()).toISOString(),
     includesMembers: options.includesMembers,
     memberIdsChecked: [...new Set(options.memberIdsChecked ?? [])],
+    rosterIdsChecked: [...new Set(options.rosterIdsChecked ?? [])],
     top100Ids,
     entries: ranked,
   };

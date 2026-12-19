@@ -148,11 +148,21 @@ export function fundReturns(closes: FundClose[], now: number, netAssets: number 
     pnlPercent[range] = percentChange(start, last);
     pnlPeriods[range] = periodOf(start.time, last.time);
   }
-  const threeYearBoundary = last.time - 3 * 365 * DAY;
+  const YEAR_MS = 365.25 * DAY;
+  const historyYears = Math.round(((last.time - closes[0].time) / YEAR_MS) * 100) / 100;
+  const threeYearBoundary = last.time - 3 * YEAR_MS;
   let threeYearStart = closeAtOrBefore(closes, threeYearBoundary);
   if (threeYearStart && threeYearBoundary - threeYearStart.time > RANGE_TOLERANCE) threeYearStart = null;
   if (!threeYearStart && closes[0].time > threeYearBoundary) threeYearStart = closes[0];
   const return3yrPercent = threeYearStart && threeYearStart !== last ? percentChange(threeYearStart, last) : null;
+  // Strict >= 6-year gate for ETF commenting eligibility: NO inception fallback for ETFs < 6 years old.
+  const sixYearBoundary = last.time - 6 * YEAR_MS;
+  let sixYearStart = closeAtOrBefore(closes, sixYearBoundary);
+  if (sixYearStart && sixYearBoundary - sixYearStart.time > RANGE_TOLERANCE) sixYearStart = null;
+  const return6yrPercent = sixYearStart && sixYearStart !== last ? percentChange(sixYearStart, last) : null;
+  const qualifyingReturnPercent = return6yrPercent !== null && Number.isFinite(return6yrPercent)
+    ? return6yrPercent
+    : null;
   // Agents are compared over the same completed UTC day. Between sessions a fund's value
   // is its last official close, so each midnight takes the close before it, and a day with
   // no session (weekend, holiday, missing bar) has no discussion return at all.
@@ -168,6 +178,9 @@ export function fundReturns(closes: FundClose[], now: number, netAssets: number 
       : null,
     pnlPercent,
     return3yrPercent,
+    return6yrPercent,
+    historyYears: Number.isFinite(historyYears) ? historyYears : null,
+    qualifyingReturnPercent,
     pnlUsd: fundDollarReturns(pnlPercent, netAssets),
     pnlPeriods,
   };

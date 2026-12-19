@@ -50,8 +50,18 @@ export type PublicPortfolioSnapshot = {
   pnlUsd: Record<PortfolioRange, number | null>;
   /** Fund agents keep price % for Gained/Lost; dollars are AUM × that % when net assets are known. */
   pnlPercent?: Record<PortfolioRange, number | null>;
-  /** Trailing 3-year price/equity % return (inception fallback if < 3yr) used for daily UTC Top-100 ranking. */
+  /** Trailing 3-year price/equity % return when observed (kept for compatibility). */
   return3yrPercent?: number | null;
+  /** Trailing 6-year price % return for ETFs that have at least 6 years of history. */
+  return6yrPercent?: number | null;
+  /** Exact observed account or ETF history span in years from earliest sample to latest close. */
+  historyYears?: number | null;
+  /**
+   * Strict age-gated total % return for daily UTC Top-100 commenting eligibility:
+   * - Hyperliquid accounts: 3-year total % ONLY if history >= 3 years, else null (disqualified from commenting).
+   * - ETFs: 6-year total % ONLY if history >= 6 years, else null (disqualified from commenting).
+   */
+  qualifyingReturnPercent?: number | null;
   /** Opening equity used for vault % = pnlUsd / pnlEquity. Lets the header track $ even when a flat % was stored. */
   pnlEquity?: Partial<Record<PortfolioRange, number | null>>;
   pnlPeriods?: Partial<Record<PortfolioRange, { periodStart: string; periodEnd: string }>>;

@@ -74,7 +74,7 @@ const sources = new Map<string, PortfolioSource>(
   [...roster, ...retiredRoster].map((source) => [source.profile.handle, source]),
 );
 const syncTargets = [...sources.values()].map(({ profile, kind }) => ({ handle: profile.handle, kind }));
-const MAX_SNAPSHOT_AGE = 6 * HOUR;
+const MAX_SNAPSHOT_AGE = 12 * HOUR;
 const FETCH_BUDGET = 22_000;
 // Core Hyperliquid weight per account (portfolio + userFills + spot + ~11 dexes + 2 ledgers).
 const VAULT_CORE_WEIGHT = 210;
@@ -151,10 +151,19 @@ export async function syncPublicPortfolioSnapshots() {
   };
   const vaultHandles = claim.handles.filter((handle) => sources.get(handle)?.kind === 'vault');
   const fundHandles = claim.handles.filter((handle) => sources.get(handle)?.kind === 'fund');
+  const FUND_CONCURRENCY = 4;
   try {
-    // Run StockFit ETFs concurrently while pacing Hyperliquid accounts sequentially to prevent 429 bursts.
+    // Pace StockFit ETFs at concurrency 4 (avoiding WAF bursts) while pacing Hyperliquid accounts sequentially.
     await Promise.all([
-      Promise.all(fundHandles.map((handle) => syncHandle(handle))),
+      (async () => {
+        let nextFund = 0;
+        const fundWorker = async () => {
+          while (nextFund < fundHandles.length && deadline - Date.now() > 1_500) {
+            await syncHandle(fundHandles[nextFund++]);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(FUND_CONCURRENCY, fundHandles.length) }, () => fundWorker()));
+      })(),
       (async () => {
         for (let i = 0; i < vaultHandles.length; i++) {
           if (i > 0 && deadline - Date.now() > 2_000) await delay(200);

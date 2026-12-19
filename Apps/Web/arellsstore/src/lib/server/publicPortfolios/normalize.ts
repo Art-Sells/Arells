@@ -114,13 +114,33 @@ export function readPortfolio(raw: unknown, now: number) {
   // Lifetime samples are a week apart, or two weeks for the oldest vaults, so the nearest one can be 7 days from a boundary.
   const quarterly = longer('allTime', 90 * DAY, 7.5 * DAY, 16 * DAY);
   const annual = longer('allTime', 365 * DAY, 7.5 * DAY, 16 * DAY);
+  const allTimePoints = portfolioPoints(histories.get('allTime'));
+  const YEAR_MS = 365.25 * DAY;
+  const THREE_YEARS_MS = 3 * YEAR_MS;
+  const historyYears = allTimePoints && Math.abs(allTimePoints[allTimePoints.length - 1].time - end.time) <= 60_000
+    ? (allTimePoints[allTimePoints.length - 1].time - allTimePoints[0].time) / YEAR_MS
+    : null;
+  // Strict >= 3-year gate for Hyperliquid commenting eligibility: NO inception fallback for accounts < 3 years old,
+  // and require at least $100 funded equity at the 3-year boundary so sub-dollar dust accounts cannot distort %.
+  const MIN_QUALIFYING_EQUITY_USD = 100;
+  const strictThreeYearWindow = allTimePoints && historyYears !== null && historyYears >= 3
+    ? coveredWindow(allTimePoints, THREE_YEARS_MS, 14 * DAY, 14 * DAY, 21 * DAY)
+    : null;
+  const strictThreeYearPercent = strictThreeYearWindow && strictThreeYearWindow.start.equity >= MIN_QUALIFYING_EQUITY_USD
+    ? ((strictThreeYearWindow.end.pnl - strictThreeYearWindow.start.pnl) / strictThreeYearWindow.start.equity) * 100
+    : null;
+  const qualifyingReturnPercent = strictThreeYearPercent !== null && Number.isFinite(strictThreeYearPercent)
+    ? strictThreeYearPercent
+    : null;
   const threeYear = longer('allTime', 3 * 365 * DAY, 14 * DAY, 21 * DAY);
   return {
     observedAt: new Date(end.time).toISOString(),
     dailyWindow,
     discussionDay: new Date(dayEnd - DAY).toISOString().slice(0, 10),
     discussionWindow,
-    return3yrPercent: threeYear?.percent ?? annual?.percent ?? null,
+    return3yrPercent: qualifyingReturnPercent ?? threeYear?.percent ?? annual?.percent ?? null,
+    historyYears: historyYears !== null && Number.isFinite(historyYears) ? Math.round(historyYears * 100) / 100 : null,
+    qualifyingReturnPercent,
     pnlUsd: {
       '24hr': null,
       '1wk': weekly?.value ?? null,

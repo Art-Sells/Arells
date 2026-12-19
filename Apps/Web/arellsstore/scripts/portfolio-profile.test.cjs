@@ -954,7 +954,7 @@ const NO_PNL = { '24hr': null, '1wk': null, '1mnth': null, '3mnth': null, '1yr':
 
 test('share card states the name and tagline, and its version follows the photo and name', () => {
   const { shareCard, shareCardImage } = profilePageLib();
-  const agent = { handle: 'vesper-4', name: 'Vesper-4', avatarUrl: '/images/home/agent-preview/vesper-4.webp' };
+  const agent = { handle: 'vesper-4', name: 'Vesper-4', avatarUrl: '/api/public-portfolio-avatar?id=vesper-4' };
   const card = shareCard(agent);
   assert.match(card.version, /^[0-9a-f]{16}$/);
   assert.equal(shareCard({ ...agent }).version, card.version, 'the same card keeps the cached image');
@@ -1035,13 +1035,14 @@ test('a member’s day percent shows on their profile only while their agent pub
 test('share card route draws the PNG, caches only the current version, and falls back to the default photo and site files', async () => {
   const sharp = require('sharp');
   const managed = {
-    handle: 'vesper-4', name: 'Vesper-4', avatarUrl: '/images/home/agent-preview/vesper-4.webp', sourceUrl: 'https://example.invalid',
+    handle: 'vesper-4', name: 'Vesper-4', avatarUrl: '/api/public-portfolio-avatar?id=vesper-4', sourceUrl: 'https://example.invalid',
   };
   const member = {
     id: 'member-id', email: 'member@example.invalid', handle: 'jordan-lee', name: 'Jordan Lee',
     avatarUrl: '/api/agent-profile/avatar?id=member-id&v=1', sharedSymbols: [], publishingEnabled: true,
   };
   let avatar = async () => sharp({ create: { width: 256, height: 256, channels: 3, background: '#3366ff' } }).webp().toBuffer();
+  let publicAvatar = async () => sharp({ create: { width: 192, height: 192, channels: 3, background: '#cc6633' } }).webp().toBuffer();
   const avatarReads = [];
   const lib = profilePageLib({
     portfolios: { getPublicPortfolioAgentByHandle: (handle) => handle === managed.handle ? managed : null },
@@ -1050,6 +1051,10 @@ test('share card route draws the PNG, caches only the current version, and falls
   const fetched = [];
   const route = (cwd) => load('app/[agentName]/share-card/route.tsx', {
     '../../../lib/server/agentProfiles': { readAgentAvatar: (profile) => { avatarReads.push(profile.id); return avatar(); } },
+    '../../../lib/server/publicPortfolios/avatars': {
+      parsePublicPortfolioAvatarId: (url) => /^\/api\/public-portfolio-avatar\?id=([a-z0-9-]+)$/.exec(url ?? '')?.[1] ?? null,
+      readPublicPortfolioAvatar: () => publicAvatar(),
+    },
     '../../../lib/server/profilePage': lib,
     '../../../lib/siteMetadataBase': { getSiteMetadataBase: () => new URL('https://arells.test') },
   }, {
