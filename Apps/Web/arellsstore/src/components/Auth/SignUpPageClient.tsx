@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthPageShell from './AuthPageShell';
@@ -9,6 +9,7 @@ import AuthSuccessArellsMark from './AuthSuccessArellsMark';
 import AuthOtpCodeForm from './AuthOtpCodeForm';
 import AuthGoogleSection from './AuthGoogleSection';
 import { useAuthCredentialsRevealHeight } from './useAuthCredentialsRevealHeight';
+import { syncAuthAccentLinkPhase } from './syncAuthAccentLinkPhase';
 import { useUser } from '../../context/UserContext';
 import { EMAIL_RE, normalizeEmail } from '../../lib/auth/normalize';
 import {
@@ -26,6 +27,7 @@ const COLLAPSE_MS = 1500;
 const SignUpPageClient: React.FC = () => {
   const router = useRouter();
   const { refreshAuthSession } = useUser();
+  const termsLinkRef = useRef<HTMLAnchorElement>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -43,6 +45,19 @@ const SignUpPageClient: React.FC = () => {
   /** Email/password fields hidden until Sign up is clicked. */
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const credentialsReveal = useAuthCredentialsRevealHeight(credentialsOpen);
+
+  useLayoutEffect(() => {
+    if (phase !== 'form' && phase !== 'exiting' && phase !== 'googleExiting') return;
+    const el = termsLinkRef.current;
+    if (!el) return;
+    const run = () => syncAuthAccentLinkPhase(el);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        run();
+        window.setTimeout(run, 0);
+      });
+    });
+  }, [phase, credentialsOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -397,6 +412,12 @@ const SignUpPageClient: React.FC = () => {
                   >
                     {submitting ? 'Signing up…' : 'Sign up'}
                   </button>
+                  <p className="auth-signup-legal">
+                    By signing-up, you agree to our
+                    <Link ref={termsLinkRef} href="/terms" className="auth-signup-legal-link">
+                      Terms of Use
+                    </Link>
+                  </p>
                 </form>
               </div>
             </div>

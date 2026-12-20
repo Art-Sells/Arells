@@ -1,0 +1,1165 @@
+.profile {
+  --account-accent: var(--myinv-accent-color, #ff5aa0);
+  /* Amber and teal accents need darkening to stay readable as small text. */
+  --account-accent-text: color-mix(in srgb, var(--account-accent) 55%, #000);
+  --account-ink: #232322;
+  --account-muted: #54504f;
+  --account-line: color-mix(in srgb, var(--account-accent) 32%, transparent);
+  --account-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  --author-color: #000;
+  --portrait-border: 2px solid #000;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  /* Same width shell as my-investments: 700 / 350 over 750, 340 under. */
+  width: min(700px, calc(100% - 20px));
+  min-width: 350px;
+  min-height: 100svh;
+  margin-inline: auto;
+  padding-top: calc(20px + env(safe-area-inset-top, 0px));
+  padding-bottom: var(--account-bottom-inset);
+  color: var(--account-ink);
+  font-family: Arial, sans-serif;
+  /* Feed/photo load shouldn’t nudge the viewport while mount slides run. */
+  overflow-anchor: none;
+}
+
+/* Sticky left/right buttons only — tagline scrolls away with the page.
+   Must stay a direct child of .profile so sticky isn’t clipped by a short wrapper. */
+.topActions {
+  position: sticky;
+  top: max(0.5rem, env(safe-area-inset-top, 0px));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.topActionsFaded {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.topActions > .iconButton,
+.topActions > :global(button),
+.topActions > :global(.home-guest-mount-slide) {
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+
+.topActions > :global(.home-guest-mount-slide) :global(button) {
+  pointer-events: auto;
+}
+
+.iconButton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--account-accent);
+  cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.iconButton::before,
+.photoButton::before,
+.editButton::before {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background-color: var(--account-accent);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
+}
+
+.iconButton:focus:not(:focus-visible),
+.iconButton:active:not(:focus-visible),
+.photoButton:focus:not(:focus-visible),
+.photoButton:active:not(:focus-visible),
+.editButton:focus:not(:focus-visible),
+.editButton:active:not(:focus-visible) {
+  outline: none;
+}
+
+.iconButton > :global(.nav-control-spinner) {
+  border-color: var(--account-line);
+  border-top-color: var(--account-accent);
+}
+
+.homeIcon,
+.profileIcon,
+.notificationsIcon,
+.editIcon {
+  width: 22px;
+  height: 22px;
+  background-color: var(--account-accent);
+  -webkit-mask: var(--account-icon) center / contain no-repeat;
+  mask: var(--account-icon) center / contain no-repeat;
+}
+
+.homeIcon { --account-icon: url('/images/icons/home.png'); }
+.profileIcon { --account-icon: url('/images/icons/profile.png'); }
+.notificationsIcon { --account-icon: url('/images/icons/notifications.png'); }
+
+.editIcon {
+  --account-icon: url('/images/icons/edit.png');
+  width: 17px;
+  height: 17px;
+}
+
+.bottomActions {
+  position: sticky;
+  z-index: 5;
+  bottom: var(--account-bottom-inset);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.bottomSpacer {
+  width: 44px;
+  height: 44px;
+}
+
+.bottomActions .iconButton {
+  pointer-events: auto;
+}
+
+.signInPanel {
+  width: 100%;
+}
+
+.notificationsButton {
+  position: relative;
+  background: #fff;
+  color: var(--account-accent);
+}
+
+.unreadBadge {
+  position: absolute;
+  inset-block-start: -12px;
+  inset-inline-end: -9px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  padding-inline: 5px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background-color: var(--account-accent);
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.settingsFallback {
+  color: var(--account-accent);
+  font-size: 22px;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: -20px;
+  text-align: center;
+}
+
+.tagline {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  /* -44px onto the button row, minus the 16px profile flex gap so the slogan isn’t pushed down. */
+  margin: -60px 0 0;
+  padding: 0 52px;
+  color: var(--account-muted);
+  font-size: 13px;
+  line-height: 44px;
+  text-align: center;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Mount slide ends at 0.7 — global pageSlideUp would leave this at full opacity. */
+.tagline:global(.home-guest-mount-slide) {
+  animation: taglineMount 1s ease both;
+}
+
+@keyframes taglineMount {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+  to {
+    opacity: 0.7;
+    transform: translateY(0);
+  }
+}
+
+/* The border is on the frame, not the photo, so the faded default photo keeps a solid border. */
+.photo {
+  position: relative;
+  box-sizing: border-box;
+  width: 120px;
+  height: 120px;
+  margin-bottom: 10px;
+  border: 3px solid #000;
+  border-radius: 50%;
+}
+
+.avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #fff;
+  object-fit: cover;
+}
+
+/* Default silhouette uses the same profile.png mask as the bottom icon, in the accent color. */
+.avatarDefault {
+  background-color: var(--account-accent);
+  -webkit-mask: url('/images/icons/profile.png') center / contain no-repeat;
+  mask: url('/images/icons/profile.png') center / contain no-repeat;
+}
+
+/* New photo sits on top of the current one and fades in after it finishes loading. */
+.avatarIncoming {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.55s ease;
+  pointer-events: none;
+}
+
+.avatarIncoming[data-ready='true'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatarIncoming {
+    transition: none;
+  }
+}
+
+/* Same look as the feed's loading circle, drawn around the photo while it saves. */
+.photoRing {
+  position: absolute;
+  z-index: 1;
+  inset: -9px;
+  box-sizing: border-box;
+  border: 4px solid color-mix(in srgb, var(--account-accent) 28%, transparent);
+  border-top-color: var(--account-accent);
+  border-radius: 50%;
+  animation: photoRingSpin 1s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes photoRingSpin {
+  to { transform: rotate(360deg); }
+}
+
+.photoButton {
+  position: absolute;
+  z-index: 2;
+  right: -9px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--account-accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.photoButton:disabled { cursor: default; }
+
+.photoError { margin: -4px 0 8px; }
+
+/* Equal room on both sides keeps the name centered with the edit icon beside it. */
+.nameRow {
+  position: relative;
+  max-width: calc(100% - 76px);
+}
+
+.name {
+  margin: 0;
+  color: var(--account-ink);
+  font-size: 18px;
+  letter-spacing: -0.5px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.editButton {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  margin-left: 6px;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  transform: translateY(-50%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nameForm {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 320px);
+}
+
+.nameFields {
+  display: flex;
+  gap: 6px;
+}
+
+.nameInput {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--account-line);
+  border-radius: 8px;
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background: #fff;
+  color: var(--account-ink);
+  font: inherit;
+  /* 16px keeps iOS from zooming the page when the field is focused. */
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.nameInput:focus,
+.nameInput[aria-invalid='true'] { border-color: var(--account-accent); }
+
+@media (max-width: 750px) {
+  .profile {
+    width: min(340px, calc(100% - 20px));
+    min-width: 0;
+  }
+
+  .tagline {
+    font-size: 10px;
+  }
+
+  .photo {
+    width: 104px;
+    height: 104px;
+  }
+
+  .name {
+    font-size: 15px;
+  }
+}
+
+.handle {
+  margin: 3px 0 0;
+  color: var(--account-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.daily {
+  margin: 8px 0 0;
+  color: var(--account-muted);
+  font-size: 13px;
+}
+
+.daily strong[data-direction='gain'],
+.amount[data-direction='gain'] { color: #246145; }
+
+.daily strong[data-direction='loss'],
+.amount[data-direction='loss'] { color: #a3213d; }
+
+.summary,
+.investments {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--account-line);
+  border-radius: 14px;
+  background: #fff;
+  text-align: center;
+}
+
+.investments h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.badgePanel {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--account-line);
+  border-radius: 10px;
+  background: transparent;
+}
+
+.badgePanel .badges {
+  margin-top: 0;
+}
+
+.badgePanel .note {
+  margin-top: 0;
+}
+
+.amount {
+  margin: 12px 0 0;
+  padding: 20px 12px;
+  border: 1px solid var(--account-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--account-accent) 20%, #fff);
+  overflow-wrap: anywhere;
+}
+
+.amountSymbol,
+.amountValue {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -2px;
+}
+
+/* Placeholder digits only — never the bordered amount box. */
+.amountZeroPlaceholder {
+  opacity: 0.5;
+}
+
+.amountSymbol {
+  margin-right: calc(0.2em - 1px);
+}
+
+@media (max-width: 750px) {
+  .amountSymbol,
+  .amountValue {
+    font-size: 25px;
+  }
+}
+
+.ranges,
+.activity {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.range {
+  padding: 6px 10px;
+  border: 1px solid var(--account-accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--account-accent);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.1;
+  cursor: pointer;
+  transition: transform 0.5s ease;
+}
+
+.range:active {
+  transform: translateY(-2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .range:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.range[aria-pressed='true'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--account-accent) 25%, #fff);
+  color: var(--account-accent-text);
+  cursor: default;
+  transform: none;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+}
+
+.badge {
+  max-width: 100%;
+  padding: 7px 12px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--account-accent) 14%, #fff);
+  color: var(--account-accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.feed {
+  width: 100%;
+  min-width: 0;
+}
+
+.footer {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 2rem;
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+.activity {
+  gap: 16px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--account-line);
+}
+
+.activityButton {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0 solid transparent;
+  border-bottom-width: 2px;
+  background: transparent;
+  color: var(--account-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.activityButton:hover {
+  color: var(--account-ink);
+}
+
+.activityButton[aria-pressed='true'] {
+  border-color: var(--account-accent);
+  color: var(--account-ink);
+  font-weight: 700;
+}
+
+.button,
+.linkButton,
+.close {
+  box-sizing: border-box;
+  border: 1px solid var(--account-line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--account-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.button,
+.linkButton {
+  min-height: 36px;
+  padding: 7px 12px;
+}
+
+/* Same accent tracking as .myinv-about-button: var() text + masked ::after ring. */
+.button.more {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  min-height: 0;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+.button.more::after,
+.close::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--myinv-accent-color);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.button.more,
+.moreText {
+  font-weight: 400;
+}
+
+.moreText {
+  position: relative;
+  z-index: 3;
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+/* Same accent ring + label as Disconnect / close — beats UA link colors. */
+.accentOutline {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  border: none !important;
+  /* No var() fallback — a fallback freezes the cycling :root accent on pink. */
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
+.accentOutline::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--myinv-accent-color);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.accentLabel {
+  position: relative;
+  z-index: 3;
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
+.signInPrompt { margin: 0 0 12px; }
+
+.button:enabled:hover,
+.linkButton:hover,
+.close:enabled:hover {
+  border-color: var(--account-accent);
+}
+
+/* Settings open + disconnect: short loader shell, then height-down + fade-in. */
+.settingsBody {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.5rem;
+}
+
+.settingsBodyAnimating {
+  overflow: hidden;
+  transition: height 0.45s ease;
+}
+
+.settingsBodyLoader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.settingsBodyLoaderFadeOut {
+  opacity: 0;
+}
+
+.settingsBodyLoaderRing {
+  width: 33px;
+  height: 33px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--account-accent) 20%, transparent);
+  border: 6.5px solid color-mix(in srgb, var(--account-accent) 28%, transparent);
+  border-top-color: var(--account-accent);
+  animation: settingsBodyLoaderSpin 1s linear infinite;
+}
+
+.settingsBodyLoaderFadeOut .settingsBodyLoaderRing {
+  animation: none;
+}
+
+@keyframes settingsBodyLoaderSpin {
+  to { transform: rotate(360deg); }
+}
+
+.settingsBodyFade {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.settingsBodyFadeVisible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settingsBodyAnimating,
+  .settingsBodyLoader,
+  .settingsBodyFade {
+    transition: none;
+  }
+}
+
+/* One section-grid cell so the collapsed notice slot doesn’t add gap: 8px. */
+.connectAccountsWrap {
+  display: block;
+  width: 100%;
+}
+
+/* Same Coming soon expand + fade as the Home connect-investment modal. */
+.connectNoticeSlot {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 0;
+  margin: 0;
+  overflow: hidden;
+  text-align: center;
+  transition: max-height 0.45s ease, margin 0.45s ease;
+}
+
+.connectNoticeSlotOpen {
+  max-height: 4rem;
+  margin: 10px 0 6px;
+}
+
+.connectNotice {
+  width: 100%;
+  margin: 0;
+  color: var(--myinv-accent-color, #ff5aa0);
+  -webkit-text-fill-color: var(--myinv-accent-color, #ff5aa0);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+.connectNoticeVisible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Same filled accent CTA as the Home connect-investment modal. */
+.connectAccounts {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--myinv-accent-color, #ff5aa0);
+  box-shadow: none;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.connectAccounts:enabled:active {
+  transform: translateY(-2px);
+}
+
+.connectAccounts:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.connectAccounts:focus:not(:focus-visible),
+.connectAccounts:active:not(:focus-visible) {
+  outline: none;
+}
+
+.connectAccounts:focus-visible {
+  outline: 2px solid var(--myinv-accent-color, #ff5aa0);
+  outline-offset: 2px;
+}
+
+.button:disabled,
+.close:disabled { opacity: 0.6; cursor: default; }
+
+.iconButton:focus-visible,
+.photoButton:focus-visible,
+.editButton:focus-visible,
+.button:focus-visible,
+.linkButton:focus-visible,
+.close:focus-visible,
+.range:focus-visible,
+.activityButton:focus-visible {
+  outline: 2px solid var(--account-accent);
+  outline-offset: 2px;
+}
+
+/* <dialog> is a full-viewport scrollport so sides outside the card stay scrollable;
+   the panel keeps a fixed max height (no dvh) so it doesn’t resize with page height. */
+.dialog {
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  color: var(--account-ink);
+  box-shadow: none;
+  font: 14px/1.35 Arial, sans-serif;
+  text-align: left;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* Rendered inside `.topActions`, whose pointer-events: none is inherited. */
+  pointer-events: auto;
+}
+
+.dialog[open] {
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+}
+
+.dialog::backdrop { background: rgb(35 25 29 / 30%); }
+
+.dialog[open],
+.dialog[open]::backdrop {
+  animation: settingsDialogFade 0.35s ease both;
+}
+
+.dialog[open][data-closing],
+.dialog[open][data-closing]::backdrop {
+  animation: settingsDialogFadeOut 0.35s ease both;
+}
+
+@keyframes settingsDialogFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes settingsDialogFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.dialogPanel {
+  box-sizing: border-box;
+  /* Same width shell as `.profile` / my-investments — media query must follow this block. */
+  width: min(700px, calc(100% - 20px));
+  min-width: 350px;
+  max-height: 700px;
+  margin: 0;
+  padding: 0 clamp(12px, 4vw, 18px) 14px;
+  border: 1px solid var(--account-line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 4px 22px rgb(42 35 33 / 16%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+@media (max-width: 750px) {
+  .dialogPanel {
+    width: min(340px, calc(100% - 20px));
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open],
+  .dialog[open]::backdrop,
+  .dialog[open][data-closing],
+  .dialog[open][data-closing]::backdrop {
+    animation: none;
+  }
+}
+
+.dialogHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 12px 8px;
+  background: #fff;
+}
+
+.dialogHeader h2,
+.section h3 { margin: 0; color: var(--account-ink); }
+.dialogHeader h2 { font-size: 18px; }
+.section h3 { font-size: 15px; }
+
+/* Same accent tracking as .button.more: var() text + masked ::after ring. */
+.close {
+  position: relative;
+  isolation: isolate;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
+  font-size: 20px;
+}
+
+.section {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+  border-top: 1px solid var(--account-line);
+}
+
+.note,
+.status {
+  margin: 0;
+  color: var(--account-muted);
+  font-size: 13px;
+}
+
+.usernameHint {
+  font-size: 10px;
+}
+
+.status { padding: 5px 0 9px; }
+.status[data-error='true'] { color: #a3213d; }
+
+.note[data-error='true'] {
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
+}
+
+.label {
+  color: var(--account-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.usernameField {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-inline: 10px;
+  border: 1px solid var(--account-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--account-muted);
+  /* 16px keeps iOS from zooming the page when the field is focused. */
+  font-size: 16px;
+}
+
+/* Focus recolors the one border instead of adding a ring outside it. */
+.usernameField:focus-within,
+.usernameField[data-invalid='true'] { border-color: var(--account-accent); }
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  color: var(--account-ink);
+  font: inherit;
+}
+
+.input:disabled { color: var(--account-muted); }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+}
+
+.connectedAccountsTitle {
+  margin: 0;
+  color: var(--account-ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.connections {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.connection {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 7px;
+  border: 1px solid var(--account-line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.connection .actions {
+  width: 100%;
+  justify-content: center;
+}
+
+.connection .button.more {
+  width: 100%;
+  margin-top: 0;
+}
+
+.dialogFooter {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--account-line);
+}
+
+.dialogFooter .button {
+  font-weight: 400;
+}
+
+.confirmDialog {
+  z-index: 2;
+}
+
+.confirmPanel {
+  max-height: none;
+  padding-top: 18px;
+  padding-bottom: 16px;
+  border-radius: 6px;
+  text-align: center;
+}
+
+.confirmTitle {
+  margin: 0;
+  color: var(--myinv-accent-color);
+  -webkit-text-fill-color: var(--myinv-accent-color);
+  font-size: 18px;
+}
+
+.confirmCopyBox {
+  margin: 0 auto 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--account-line);
+  border-radius: 8px;
+  max-width: 28em;
+}
+
+.confirmCopy {
+  margin: 0;
+  color: var(--account-muted);
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.confirmActions {
+  display: flex;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.confirmAction {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+
+.mountDelay1 { animation-delay: 0.08s; }
+.mountDelay2 { animation-delay: 0.16s; }
+.mountDelay3 { animation-delay: 0.24s; }
+.mountDelay4 { animation-delay: 0.32s; }
+.mountDelay5 { animation-delay: 0.4s; }
+.mountDelay6 { animation-delay: 0.48s; }
+.mountDelay7 { animation-delay: 0.56s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .profile :global(.home-guest-mount-slide) {
+    animation: none;
+  }
+}

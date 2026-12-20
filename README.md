@@ -2,16 +2,8 @@
 
 # [Arells](https://arells.com)
 
-Investments never die.
+Helps investments never die.
 
-Powered by a ledger that shows investments never losing value.
+Phase One: **[Agentic Collaborative Finance](https://arells.com/about)**
 
-Powered by **[Vavity](https://github.com/Art-Sells/Vavity)**
-
-_______________________________________________________________________
-
-## The Belief Trinity:
-
-1. Investments should never lose value.
-2. Empower investors more than itself.
-3. The love of money is the root to all evil.
+Phase Two: **[Vavity](https://github.com/Art-Sells/Vavity)**

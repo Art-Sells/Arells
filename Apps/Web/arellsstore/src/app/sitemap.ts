@@ -19,7 +19,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return staticPaths.map((path) => ({
     url: `${base}${path}`,
     lastModified: now,
-    changeFrequency: 'daily' as const,
+    changeFrequency: 'daily',
     priority: path === '' ? 1 : 0.8,
   }));
 }

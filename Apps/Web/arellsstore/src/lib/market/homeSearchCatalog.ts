@@ -8,7 +8,7 @@ export type HomeSearchEntry = {
 
 const MAX_SEARCH_RESULTS = 10;
 
-/** Home search: asset pages sunsettled — no asset destinations. */
+/** No asset pages are currently enabled in Home search. */
 const HOME_SEARCH_ENTRIES: HomeSearchEntry[] = [];
 
 export function getHomeSearchEntries(): readonly HomeSearchEntry[] {

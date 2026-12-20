@@ -1,0 +1,39 @@
+/* Width and vertical placement come from the page that renders the panel. */
+.panel {
+  position: sticky;
+  z-index: 5;
+  bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  padding: 0.875rem clamp(0.75rem, 3vw, 1.25rem);
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 3px 20px rgb(42 35 33 / 12%);
+  text-align: center;
+}
+
+/* No border of its own (19px padding keeps the bordered height): a pressed link's border can paint dark. */
+.panel :global(.home-guest-signin-button.auth-submit--accent) {
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  padding-block: 19px;
+  box-shadow: none;
+  text-transform: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.panel :global(.home-guest-signin-button.auth-submit--accent):focus:not(:focus-visible),
+.panel :global(.home-guest-signin-button.auth-submit--accent):active:not(:focus-visible) {
+  outline: none;
+}
+
+.panel :global(.home-guest-signin-button.auth-submit--accent):focus-visible {
+  outline: 2px solid var(--myinv-accent-color);
+  outline-offset: 2px;
+}
+
+.panel :global(.home-guest-signin-button) > :global(.nav-control-spinner) {
+  border-color: rgb(255 255 255 / 55%);
+  border-top-color: #fff;
+}

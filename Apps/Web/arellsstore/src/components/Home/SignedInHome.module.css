@@ -1,0 +1,497 @@
+:global(#overlayy):has(.bottomActions) {
+  --account-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-bottom: var(--account-bottom-inset);
+}
+
+.notice {
+  width: min(90%, 380px);
+  margin: 4px auto 10px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.feedLayout,
+.notificationList {
+  --portrait-border: 2px solid #000;
+  --author-color: #000;
+}
+
+/* Main Home discussion shell: short on mount, 5s height to full after load succeeds. */
+.feedLayout {
+  --ink: #232322;
+  --muted: #555451;
+  --line: color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 8rem;
+  /* Flex min-height:auto + guest viewport clamp(14rem) was blowing this past 8rem while loading. */
+  min-height: 0;
+  max-height: 8rem;
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 1.0625rem;
+  background: #fff;
+  overflow: hidden;
+  transition: height 5s ease, max-height 5s ease;
+}
+
+/* Hide until .page-slide-down so it fades in instead of painting full then restarting. */
+.feedLayout:not(:global(.page-slide-down)) {
+  opacity: 0;
+  transform: translateY(40px);
+}
+
+.feedLayout.isExpanded {
+  height: 900px;
+  max-height: 900px;
+}
+
+@media (max-width: 700px) {
+  .feedLayout {
+    margin-top: 9.5px;
+  }
+}
+
+/* Transparent sticky layer: only the two icon buttons receive pointer events. */
+.bottomActions {
+  --shortcut-accent: var(--myinv-accent-color, #ff5aa0);
+  position: sticky;
+  z-index: 5;
+  bottom: var(--account-bottom-inset);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 0 16px;
+  background: transparent;
+  pointer-events: none;
+}
+
+/* Hide until .page-slide-in so the delayed mount class doesn’t flash full opacity then restart. */
+.bottomActions:not(:global(.page-slide-in)) {
+  opacity: 0;
+  transform: translateY(40px);
+}
+
+.bottomActions:global(.page-slide-in) {
+  animation-delay: 1.4s;
+  animation-fill-mode: both;
+}
+
+.iconButton {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--shortcut-accent);
+  border-radius: 10px;
+  background-color: var(--shortcut-accent);
+  color: #fff;
+  box-shadow: 0 3px 20px rgb(42 35 33 / 12%);
+  cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.iconButton:focus:not(:focus-visible),
+.iconButton:active:not(:focus-visible) {
+  outline: none;
+}
+
+.iconButton:focus-visible {
+  outline: 2px solid var(--shortcut-accent);
+  outline-offset: 2px;
+}
+
+.iconButton.accountButton {
+  position: relative;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Use the same painted accent ring as the profile and About buttons. */
+.accountButton::before {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background-color: var(--shortcut-accent);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
+}
+
+.accountButton > :global(.nav-control-spinner) {
+  border-color: rgb(255 255 255 / 55%);
+  border-top-color: #fff;
+}
+
+.profileIcon,
+.notificationsIcon {
+  width: 22px;
+  height: 22px;
+  background-color: #fff;
+  -webkit-mask: var(--account-icon) center / contain no-repeat;
+  mask: var(--account-icon) center / contain no-repeat;
+}
+
+.profileIcon { --account-icon: url('/images/icons/profile.png'); }
+.notificationsIcon {
+  --account-icon: url('/images/icons/notifications.png');
+  background-color: var(--shortcut-accent);
+}
+
+.notificationsButton {
+  position: relative;
+  background-color: #fff;
+  color: var(--shortcut-accent);
+}
+
+.unreadBadge {
+  position: absolute;
+  inset-block-start: -12px;
+  inset-inline-end: -9px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  padding-inline: 5px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background-color: var(--myinv-accent-color, #ff5aa0);
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* Own shell — don’t use `.blood-overlay-card` (that class forces height: 270px).
+   <dialog> is a full-viewport scrollport so sides outside the card stay scrollable;
+   the card itself keeps a fixed size (list does not resize with page height). */
+.dialog {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  color: #222;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+.dialog[open] {
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+}
+
+.dialog[open],
+.dialog[open]::backdrop {
+  animation: notificationsDialogFade 0.35s ease both;
+}
+
+.dialog[open][data-closing],
+.dialog[open][data-closing]::backdrop {
+  animation: notificationsDialogFadeOut 0.35s ease both;
+}
+
+.dialog:not([open]) {
+  display: none;
+}
+
+.dialog::backdrop {
+  background: rgb(255 255 255 / 86%);
+}
+
+@keyframes notificationsDialogFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes notificationsDialogFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.dialogContent {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(350px, calc(100vw - 32px));
+  padding: 14px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.dialogContent h2,
+.dialogContent p {
+  margin: 0;
+}
+
+.dialogContent h2 {
+  font-size: 15px;
+  color: var(--myinv-accent-color, #222);
+}
+
+.dialogContent p {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.dialogButton {
+  width: auto;
+  min-height: 44px;
+  padding-inline: 12px;
+  text-transform: none;
+}
+
+.notificationScroll {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  width: 100%;
+  height: 8rem;
+  max-height: 8rem;
+  padding: 8px;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  transition: height 5s ease, max-height 5s ease;
+}
+
+.notificationScroll.isExpanded {
+  align-content: start;
+  height: 380px;
+  max-height: 380px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.notificationScroll.isEmpty {
+  align-content: center;
+  opacity: 0.5;
+  text-align: center;
+}
+
+/* Mount loader overlays the scroll shell so fade-out doesn’t collapse layout. */
+.mountLoader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.mountLoaderFadeOut {
+  opacity: 0;
+}
+
+.mountLoaderFadeOut .notificationLoaderRing {
+  animation: none;
+}
+
+.listFade {
+  opacity: 0;
+  transition: opacity 5s ease;
+}
+
+.listFadeVisible {
+  opacity: 1;
+}
+
+.notificationScrollEnd {
+  height: 1px;
+}
+
+.notificationLoader {
+  display: grid;
+  place-items: center;
+  padding: 12px 0 4px;
+}
+
+.notificationLoaderRing {
+  width: var(--toggle-knob-size, 33px);
+  height: var(--toggle-knob-size, 33px);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, transparent);
+  border: var(--asset-chart-line-width, 6.5px) solid
+    color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
+  border-top-color: var(--myinv-accent-color, #ff5aa0);
+  animation: notificationLoaderSpin 1s linear infinite;
+}
+
+@keyframes notificationLoaderSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notificationLoaderRing {
+    animation: none;
+  }
+}
+
+.notificationList {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notification {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  overflow-wrap: anywhere;
+  transition: background 0.45s ease, border-color 0.45s ease, border-radius 0.45s ease;
+}
+
+/* Same tinted shell as account `.amount` (dollar numbers). */
+.notificationUnread {
+  border-color: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 32%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, #fff);
+}
+
+.notificationMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.notificationContent {
+  display: grid;
+  flex: 1;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.notificationHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.notificationHeader strong {
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.notificationAge {
+  color: #555451;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.notificationContent p a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.notificationQuestion {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.notificationQuestion p {
+  margin: 0;
+  color: #000;
+  font-size: 10px;
+  line-height: 1.15;
+}
+
+.notificationActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.notificationActionButton {
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 12px;
+  text-transform: none;
+}
+
+:global(.myinv-range-button).notificationSelected:disabled {
+  opacity: 1;
+  cursor: default;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 35%, transparent);
+  background: transparent !important;
+  color: var(--myinv-accent-color, #222);
+}
+
+.dismiss {
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open],
+  .dialog[open]::backdrop,
+  .dialog[open][data-closing],
+  .dialog[open][data-closing]::backdrop {
+    animation: none;
+  }
+
+  .mountLoader {
+    transition: none;
+  }
+
+  .listFade {
+    transition: none;
+  }
+}

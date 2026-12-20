@@ -4,18 +4,18 @@ import './css/global.css';
 import { UserProvider } from '../context/UserContext';
 import AssetNavCircleLoaderHost from '../components/Assets/shared/AssetNavCircleLoaderHost';
 import AnalyticsBeacon from '../components/Analytics/AnalyticsBeacon';
+import ConnectInvestmentPrompt from '../components/Home/ConnectInvestmentPrompt';
 import ReferralCaptureRoot from './referral-capture';
-import { VavityProvider } from '../context/VavityAggregator';
 import { defaultSiteIcons } from '../lib/defaultSiteIcons';
 import { getSiteMetadataBase } from '../lib/siteMetadataBase';
 
-/** Default tab icons; `/vavity` and other routes may override via their own `metadata.icons`. */
+/** Default tab icons; individual pages can override these via `metadata.icons`. */
 export const metadata: Metadata = {
   metadataBase: getSiteMetadataBase(),
   icons: defaultSiteIcons,
 };
 
-/** Lets `env(safe-area-inset-*)` reflect notch / home indicator on phones. */
+/** Lets `env(safe-area-inset-*)` reflect the notch and home indicator on phones. */
 export const viewport: Viewport = {
   viewportFit: 'cover',
 };
@@ -62,7 +62,9 @@ const RootLayout = ({ children }: LayoutProps) => {
         <UserProvider>
           <ReferralCaptureRoot />
           <AnalyticsBeacon />
-          <VavityProvider>{children}</VavityProvider>
+          {/* Before page children so portal-return dismiss reads the query before Home strips it. */}
+          <ConnectInvestmentPrompt />
+          {children}
           <AssetNavCircleLoaderHost />
         </UserProvider>
       </body>

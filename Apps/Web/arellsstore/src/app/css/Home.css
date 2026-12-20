@@ -5364,7 +5364,8 @@ a.asset-action-button--myinv-asset-link {
 	animation-fill-mode: both;
 }
 
-.home-assets-wrapper.page-slide-down {
+.home-assets-wrapper.page-slide-down,
+.page-slide-down.page-slide-down--no-opacity {
 	animation-name: pageSlideUpNoOpacity;
 }
 
@@ -7031,7 +7032,7 @@ a.phase-one-bitcoin-alien-race-button:focus-visible {
 	opacity: 0.95;
 }
 
-/* “on a mission to ensure investments never die” — accent; not `.myinv-mission-sub` (“currently in”). */
+/* “on a mission to help investments never die” — accent; not `.myinv-mission-sub` (“currently in”). */
 .myinv-mission-line {
 	margin: 0;
 	font-size: 15px;
@@ -7296,6 +7297,12 @@ a.phase-one-bitcoin-alien-race-button:focus-visible {
 	margin: var(--home-assets-about-gap, 50px) auto 0;
 	display: flex;
 	justify-content: center;
+}
+
+/* Same flash guard as .auth-page-stack:not(.page-slide-in). */
+.home-assets-about-wrap:not(.page-slide-in) {
+	opacity: 0;
+	transform: translateY(40px);
 }
 
 .home-assets-about-wrap.page-slide-in {
@@ -13014,6 +13021,34 @@ a.growth-metrics-about-button:focus-visible {
 	padding-bottom: var(--auth-signup-submit-padding-block, 18px);
 }
 
+.auth-signup-legal {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 1px;
+	margin: 36px 0 0;
+	padding: 0 12px;
+	text-align: center;
+	font-size: 11px;
+	line-height: 1.2;
+	font-weight: 400;
+	color: #6b6b6b;
+}
+
+.auth-page .auth-signup-legal .auth-signup-legal-link:link,
+.auth-page .auth-signup-legal .auth-signup-legal-link:visited {
+	color: #ff5aa0;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	animation: authForgotLinkAccentCycle 15s linear infinite;
+}
+
+.auth-page .auth-signup-legal .auth-signup-legal-link:hover,
+.auth-page .auth-signup-legal .auth-signup-legal-link:focus-visible {
+	opacity: 0.88;
+	outline: none;
+}
+
 .auth-secondary-link {
 	margin-top: 4px;
 	width: 100%;
@@ -13060,6 +13095,17 @@ a.auth-secondary-link.auth-submit--accent:focus-visible {
 	max-width: calc(100% - 20px);
 	margin: 20px auto 0;
 	text-align: center;
+}
+
+.auth-signin-below-signup {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	width: 100%;
+}
+
+.auth-signin-below-signup .auth-secondary-link {
+	width: 100%;
 }
 
 .auth-success-arells-mark {
@@ -14564,6 +14610,10 @@ a.asset-action-button--save-signin {
 
 .home-guest-mount-slide--slogan {
 	animation-delay: 0.24s;
+}
+
+.home-guest-mount-slide--feed {
+	animation-delay: 0.2s;
 }
 
 .home-guest-mount-slide--signin {

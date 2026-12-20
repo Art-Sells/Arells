@@ -1,0 +1,35 @@
+import type { FeedAuthor } from './agentFeed';
+
+export type SuggestionAction = 'hold' | 'buy' | 'sell';
+export type SuggestionAnswer = 'yes' | 'no';
+
+/** The handle, name and avatar belong to the peer who shared a decision. */
+type NotificationBase = FeedAuthor & {
+  id: string;
+  createdAt: string;
+};
+
+export type AgentNotification = NotificationBase & (
+  | {
+    kind: 'suggestion';
+    postId: string;
+    replyId: string;
+    /** Profile that owns the thread where this comment appears. */
+    ownerHandle?: string;
+    action: SuggestionAction;
+    symbol: string;
+    /** Saved Yes/No for this card. Absent until the owner answers. */
+    answer?: SuggestionAnswer;
+  }
+  | {
+    kind: 'response';
+  }
+);
+
+export type AgentNotificationPage = {
+  notifications: AgentNotification[];
+  next: { threads: string | null };
+  viewedThrough: number;
+  /** Previous inbox read marker — items newer than this are unread for this open. */
+  seenThrough: number;
+};

@@ -14,36 +14,18 @@ import { useUser } from '../../context/UserContext';
 import { EMAIL_RE, normalizeEmail } from '../../lib/auth/normalize';
 import { isEmailRelatedAuthError, isPasswordFieldAuthError } from '../../lib/auth/authFieldErrors';
 import { AUTH_COLLAPSE_SCROLL_TOP_MS, scrollDocumentToTopOverMs } from '../../lib/client/documentScroll';
+import { syncAuthAccentLinkPhase } from './syncAuthAccentLinkPhase';
 
 /** Fallback when POST /api/auth/login fails without a usable API message. */
 const SIGN_IN_FAILED_MESSAGE = 'Wrong email/password combo.';
 const SIGN_IN_FAILED_CODE = 'SIGN_IN_COMBO';
 const COLLAPSE_MS = 1500;
 
-function cssKeyframeName(a: Animation): string {
-  return (a as CSSAnimation).animationName ?? '';
-}
-
-/** Anchor + var(--myinv-accent-color) often stays black; keyframed color works. Match :root phase after SPA navigations. */
-function syncForgotLinkAccentPhase(linkEl: HTMLElement) {
-  const rootCycle = document.documentElement
-    .getAnimations?.()
-    .find((a) => cssKeyframeName(a) === 'myInvAccentCycle');
-  const linkCycle = linkEl.getAnimations?.().find((a) => cssKeyframeName(a) === 'authForgotLinkAccentCycle');
-  if (!rootCycle || !linkCycle) return;
-  const t = rootCycle.currentTime;
-  if (t == null) return;
-  try {
-    linkCycle.currentTime = t;
-  } catch {
-    /* ignore */
-  }
-}
-
 const SignInPageClient: React.FC = () => {
   const router = useRouter();
   const { refreshAuthSession } = useUser();
   const forgotLinkRef = useRef<HTMLAnchorElement>(null);
+  const termsLinkRef = useRef<HTMLAnchorElement>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -68,10 +50,13 @@ const SignInPageClient: React.FC = () => {
   }, [circleLoader.show]);
 
   useLayoutEffect(() => {
-    if (!credentialsOpen) return;
-    const el = forgotLinkRef.current;
-    if (!el) return;
-    const run = () => syncForgotLinkAccentPhase(el);
+    const links = [forgotLinkRef.current, termsLinkRef.current].filter(
+      (el): el is HTMLAnchorElement => Boolean(el),
+    );
+    if (!links.length) return;
+    const run = () => {
+      for (const el of links) syncAuthAccentLinkPhase(el);
+    };
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         run();
@@ -161,13 +146,21 @@ const SignInPageClient: React.FC = () => {
     phase === 'exiting' ? (
       <AuthSuccessArellsMark />
     ) : (
-      <button
-        type="button"
-        className="auth-secondary-link auth-submit asset-range-button myinv-range-button"
-        onClick={() => router.push('/signup')}
-      >
-        Sign up
-      </button>
+      <div className="auth-signin-below-signup">
+        <button
+          type="button"
+          className="auth-secondary-link auth-submit asset-range-button myinv-range-button"
+          onClick={() => router.push('/signup')}
+        >
+          Sign up
+        </button>
+        <p className="auth-signup-legal">
+          By signing-up, you agree to our
+          <Link ref={termsLinkRef} href="/terms" className="auth-signup-legal-link">
+            Terms of Use
+          </Link>
+        </p>
+      </div>
     );
 
   return (

@@ -55,6 +55,9 @@ amplify/backend/amplify-meta.json
 amplify/backend/.temp
 build/
 dist/
+workers/conversations/function.zip
+workers/conversations/index.js
+workers/conversations/result.json
 node_modules/
 /awsconfiguration.json
 /amplifyconfiguration.json

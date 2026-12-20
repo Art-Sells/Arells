@@ -1,0 +1,316 @@
+.feed {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Height lives on the Home feedLayout wrapper; this fills that shell. */
+.feed.signedInHome {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  margin-top: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.signedInHome .viewport {
+  flex: 1 1 0;
+  /* Beat GuestAgentLanding’s .viewport { height: clamp(14rem, …) } on the same node. */
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0.375rem;
+  border: 1px solid var(--line, color-mix(in srgb, var(--myinv-accent-color) 30%, transparent));
+  border-radius: 0.875rem;
+}
+
+.viewport {
+  position: relative;
+}
+
+.loader {
+  display: grid;
+  place-items: center;
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 4.5rem;
+  margin: 0;
+  padding: 1rem;
+}
+
+/* Mount loader overlays the viewport so fade-out doesn’t collapse layout. */
+.mountLoader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  flex: none;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.mountLoaderFadeOut {
+  opacity: 0;
+}
+
+.loaderRing {
+  width: var(--toggle-knob-size, 33px);
+  height: var(--toggle-knob-size, 33px);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, transparent);
+  border: var(--asset-chart-line-width, 6.5px) solid
+    color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
+  border-top-color: var(--myinv-accent-color, #ff5aa0);
+  animation: feedLoaderSpin 1s linear infinite;
+}
+
+.mountLoaderFadeOut .loaderRing {
+  animation: none;
+}
+
+@keyframes feedLoaderSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Feed body fades in with the wrapper height expand (no hard pop). */
+.feedFade {
+  opacity: 0;
+  transition: opacity 5s ease;
+}
+
+.feedFadeVisible {
+  opacity: 1;
+}
+
+.embedded {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.viewport:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.profile .viewport {
+  height: auto;
+  min-height: 4.5rem;
+  overflow: visible;
+}
+
+.card {
+  position: relative;
+  scroll-margin-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.card:target {
+  border-color: var(--myinv-accent-color);
+}
+
+.avatarLink {
+  display: inline-flex;
+  flex: none;
+  border-radius: 50%;
+}
+
+.initial {
+  display: grid;
+  place-items: center;
+  color: #383735;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+/* White frame like account `.photo` / `.avatar` — not the feed’s gray portrait fill. */
+.profileFrame {
+  background: #fff;
+  background-clip: padding-box;
+}
+
+/* Same silhouette as account `.avatarDefault` — accent profile.png mask inside the bordered frame. */
+.profileDefault {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background-color: var(--myinv-accent-color, #ff5aa0);
+  -webkit-mask: url('/images/icons/profile.png') center / contain no-repeat;
+  mask: url('/images/icons/profile.png') center / contain no-repeat;
+}
+
+.nameLink,
+.postLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.postLink {
+  display: block;
+}
+
+.postLink::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: 0.875rem;
+  content: '';
+}
+
+.avatarLink,
+.nameLink,
+.engagement,
+.replies {
+  position: relative;
+  z-index: 2;
+}
+
+.replyContent {
+  flex: 1;
+  min-width: 0;
+}
+
+.replyHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.idea span,
+.status {
+  color: var(--muted);
+}
+
+/* Same accent tracking as .myinv-about-button: var() text + masked ::after ring. */
+.original {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  margin: 0.75rem auto 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--myinv-accent-color);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-align: center;
+  text-decoration: none;
+}
+
+.original:link,
+.original:visited,
+.original:hover,
+.original:active,
+.original:focus-visible {
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
+.original::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--myinv-accent-color);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.originalText {
+  position: relative;
+  z-index: 3;
+  font-weight: 400;
+  color: var(--myinv-accent-color) !important;
+  -webkit-text-fill-color: var(--myinv-accent-color) !important;
+}
+
+.engagement {
+  gap: 0.5rem;
+  align-items: baseline;
+  margin-bottom: 0;
+}
+
+.replies {
+  margin-top: 0.625rem;
+}
+
+.replies[hidden] {
+  display: none;
+}
+
+.helpedReplies {
+  margin-top: 0;
+}
+
+.helpedReplies > li:first-child > div {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.idea {
+  margin: 0.375rem 0 0;
+}
+
+.status {
+  margin: 0;
+  padding: 1rem;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.secondary {
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.secondary:disabled {
+  cursor: default;
+}
+
+.newsSource {
+  display: inline-block;
+  margin: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.scrollEnd {
+  height: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mountLoader {
+    transition: none;
+  }
+}

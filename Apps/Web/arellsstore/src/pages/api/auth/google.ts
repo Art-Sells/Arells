@@ -8,8 +8,6 @@ import {
   buildSessionCookie,
   signSessionEmail,
 } from '../../../lib/auth/session';
-import { ensureUserVavityAggregateExists } from '../../../lib/vavity/ensureUserVavityAggregate';
-
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -70,7 +68,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           updatedAt: now,
         })
       );
-      await ensureUserVavityAggregateExists(email);
     } else {
       await putUserAuth(email, {
         email,
@@ -79,7 +76,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         updatedAt: now,
       });
       await attachReferrerOnRegister(email, referralCode);
-      await ensureUserVavityAggregateExists(email);
     }
 
     const sessionToken = await signSessionEmail(email);

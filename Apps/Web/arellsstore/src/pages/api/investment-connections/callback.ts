@@ -1,0 +1,64 @@
+import type { NextApiRequest, NextApiResponse } from 'next';
+import { AUTH_COOKIE_NAME, getSessionFromRequest } from '../../../lib/auth/session';
+import { INVESTMENT_CONNECTION_MESSAGE } from '../../../lib/investmentConnectionPortal';
+import { completeInvestmentConnection, investmentConnectionOrigin, InvestmentError } from '../../../lib/server/investments';
+
+const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : undefined;
+
+function returnPage(result: string, targetOrigin: string) {
+  // Popup return: notify the opener and close. Full-page fallback keeps the old Home query.
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Connection</title></head>
+<body>
+<script>
+(function () {
+  var result = ${JSON.stringify(result)};
+  var target = ${JSON.stringify(targetOrigin)} || window.location.origin;
+  var source = ${JSON.stringify(INVESTMENT_CONNECTION_MESSAGE)};
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage({ source: source, result: result }, target);
+    }
+  } catch (e) {}
+  if (window.opener) {
+    try { window.close(); } catch (e) {}
+    document.body.textContent = 'You can close this window.';
+    return;
+  }
+  location.replace('/?investmentConnection=' + encodeURIComponent(result));
+})();
+</script>
+</body>
+</html>`;
+}
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (req.method !== 'GET') {
+    res.setHeader('Allow', 'GET');
+    return res.status(405).json({ error: 'Method not allowed.' });
+  }
+
+  const origin = investmentConnectionOrigin() ?? '';
+  const send = (result: string) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.status(200).send(returnPage(result, origin || (typeof req.headers.origin === 'string' ? req.headers.origin : '')));
+  };
+
+  const session = await getSessionFromRequest(req);
+  const sessionToken = req.cookies[AUTH_COOKIE_NAME];
+  if (!session || !sessionToken) return send('signin');
+
+  try {
+    const result = await completeInvestmentConnection(
+      session.email, sessionToken, one(req.query.state) ?? '', one(req.query.status), one(req.query.connection_id),
+    );
+    return send(result);
+  } catch (error) {
+    const result = error instanceof InvestmentError && error.status === 409 ? 'busy' : 'error';
+    if (!(error instanceof InvestmentError)) console.error('[investment-connections] Could not verify the portal return.');
+    return send(result);
+  }
+}

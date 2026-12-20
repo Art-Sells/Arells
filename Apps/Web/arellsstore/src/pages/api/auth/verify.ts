@@ -12,7 +12,6 @@ import {
 } from '../../../lib/auth/session';
 import { EMAIL_RE, normalizeEmail } from '../../../lib/auth/normalize';
 import { normalizeOtpCode } from '../../../lib/auth/otpCode';
-import { ensureUserVavityAggregateExists } from '../../../lib/vavity/ensureUserVavityAggregate';
 
 async function completeVerification(
   email: string,
@@ -40,8 +39,6 @@ async function completeVerification(
       updatedAt: Date.now(),
     })
   );
-  await ensureUserVavityAggregateExists(email);
-
   if (authSecretConfigured()) {
     const sessionToken = await signSessionEmail(email);
     if (sessionToken) {

@@ -1,0 +1,458 @@
+'use client';
+
+import { usePathname } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { useUser } from '../../context/UserContext';
+import { useGuestPreview } from '../../hooks/useGuestPreview';
+import {
+  INVESTMENT_CONNECTED_EVENT,
+  openInvestmentConnectionPortal,
+  type InvestmentPortalResult,
+} from '../../lib/investmentConnectionPortal';
+import styles from './ConnectInvestmentPrompt.module.css';
+
+// Older builds deferred the prompt for the whole tab; clear that so it shows again.
+const LEGACY_DISMISSED_KEY = 'arells:investment-connection-deferred';
+/** Signed-in Home fires this once the page has opened, so the prompt never covers sign-in. */
+const HOME_OPENED_EVENT = 'arells:home-opened';
+
+type ConnectionStatus = 'disconnected' | 'pending' | 'connected' | 'error';
+type PromptView = 'connect' | 'connected';
+
+function readConnectionReturn(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return new URL(window.location.href).searchParams.get('investmentConnection');
+  } catch {
+    return null;
+  }
+}
+
+function connectionError() {
+  return 'Connection error';
+}
+
+function parseConnectionPayload(data: {
+  status?: string;
+  configured?: boolean;
+  connections?: unknown;
+}): { status: ConnectionStatus; configured: boolean; institution: string } | null {
+  if (typeof data.configured !== 'boolean' ||
+    !['disconnected', 'pending', 'connected', 'error'].includes(data.status ?? '')) {
+    return null;
+  }
+  const rows = Array.isArray(data.connections) ? data.connections : [];
+  const named = [...rows].reverse().find((row) => (
+    row && typeof row === 'object' && typeof (row as { name?: string }).name === 'string'
+    && (row as { name: string }).name.trim()
+    && ['connected', 'pending', 'stale'].includes((row as { status?: string }).status ?? '')
+  )) as { name: string } | undefined;
+  return {
+    status: data.status as ConnectionStatus,
+    configured: data.configured,
+    institution: named?.name.trim() || 'Investment',
+  };
+}
+
+function ConnectInvestmentDialog({
+  view,
+  institution,
+  configured,
+  onDismiss,
+  onConnectAnother,
+  onPortalResult,
+}: {
+  view: PromptView;
+  institution: string;
+  configured: boolean;
+  onDismiss: () => void;
+  onConnectAnother: () => void;
+  onPortalResult: (result: InvestmentPortalResult) => void | Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [messageOpen, setMessageOpen] = useState(false);
+  const titleId = view === 'connected' ? 'investment-connected-title' : 'investment-connection-title';
+
+  useEffect(() => {
+    const node = dialog.current;
+    if (node && !node.open) {
+      node.showModal();
+      // Focus the dialog shell, not the CTA — otherwise the open focus ring looks like a double border.
+      node.focus();
+    }
+    return () => {
+      if (node?.open) node.close();
+    };
+  }, []);
+
+  // Collapse to 0 when empty; expand + fade only while a message is showing.
+  useEffect(() => {
+    if (error) {
+      setMessage(error);
+      setMessageOpen(false);
+      const show = window.setTimeout(() => setMessageOpen(true), 48);
+      return () => window.clearTimeout(show);
+    }
+    setMessageOpen(false);
+    const clear = window.setTimeout(() => setMessage(''), 500);
+    return () => window.clearTimeout(clear);
+  }, [error]);
+
+  function dismiss() {
+    const node = dialog.current;
+    if (connecting || !node?.open || node.dataset.closing !== undefined) return;
+    // Reduced motion turns the fade off, so no animationend would ever finish dismiss.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.close();
+      onDismiss();
+      return;
+    }
+    node.dataset.closing = '';
+  }
+
+  async function connect() {
+    if (connecting) return;
+    if (view === 'connected') {
+      onConnectAnother();
+      return;
+    }
+    setConnecting(true);
+    setError('');
+    if (!configured) {
+      setError('Connection error');
+      setConnecting(false);
+      return;
+    }
+    try {
+      const response = await fetch('/api/investment-connections', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'start' }),
+      });
+      const data = await response.json();
+      if (!response.ok || typeof data.url !== 'string') {
+        throw new Error(connectionError());
+      }
+      const url = new URL(data.url);
+      if (url.protocol !== 'https:') throw new Error(connectionError());
+      // Popup keeps Home put; full-page fallback only if the popup is blocked.
+      const result = await openInvestmentConnectionPortal(url.href);
+      setConnecting(false);
+      await onPortalResult(result);
+    } catch {
+      setError(connectionError());
+      setConnecting(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.dialog}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+      onAnimationEnd={(event) => {
+        if (event.target !== event.currentTarget || event.currentTarget.dataset.closing === undefined) return;
+        event.currentTarget.close();
+        onDismiss();
+      }}
+      onClose={(event) => { delete event.currentTarget.dataset.closing; }}
+    >
+      <div className={styles.dialogContent}>
+        {view === 'connected' ? (
+          <p id={titleId} className={`${styles.intro} ${styles.connectedTitle}`}>
+            {institution} Account Connected
+          </p>
+        ) : (
+          <p id={titleId} className={styles.intro}>
+            Connect your investment accounts so<br />
+            Agents can help your Agent<br />
+            save your investments.
+          </p>
+        )}
+        <div
+          className={`${styles.errorSlot}${message ? ` ${styles.errorSlotOpen}` : ''}`}
+          aria-hidden={!messageOpen || !message}
+        >
+          {message ? (
+            <p
+              className={`${styles.error}${messageOpen ? ` ${styles.errorVisible}` : ''}`}
+              role={messageOpen ? 'alert' : undefined}
+            >
+              {message}
+            </p>
+          ) : null}
+        </div>
+        {view === 'connected' ? (
+          <div className={styles.connectSection}>
+            <p className={styles.subcopy}>Connect another?</p>
+            <button
+              type="button"
+              disabled={connecting}
+              aria-busy={connecting}
+              onClick={() => void connect()}
+              className={styles.connect}
+            >
+              {connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={connecting}
+            aria-busy={connecting}
+            onClick={() => void connect()}
+            className={styles.connect}
+          >
+            {connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
+          </button>
+        )}
+        <button type="button" className={styles.dismiss} onClick={dismiss} disabled={connecting}>
+          <span className={styles.dismissLabel}>{view === 'connected' ? 'Close' : 'Not Now'}</span>
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+/** Opens on Home after that page has opened, until brokerage is connected. Not Now hides it until the next Home visit. */
+const CONNECT_PROMPT_ENABLED = true;
+
+export default function ConnectInvestmentPrompt() {
+  const { email, authSessionLoading } = useUser();
+  const guestPreview = useGuestPreview();
+  const pathname = usePathname();
+  const onHome = pathname === '/';
+  const [connection, setConnection] = useState<{
+    status: ConnectionStatus;
+    configured: boolean;
+    institution: string;
+  } | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [homeOpened, setHomeOpened] = useState(false);
+  const [view, setView] = useState<PromptView>(() => (
+    readConnectionReturn() === 'connected' ? 'connected' : 'connect'
+  ));
+  /** After a successful connect, “Connect another” re-opens the connect modal even though status is connected. */
+  const [connectingAnother, setConnectingAnother] = useState(false);
+  /** Settings / off-Home portal success — show Account Connected even when not on `/`. */
+  const [forceConnected, setForceConnected] = useState(false);
+  const [dialogKey, setDialogKey] = useState(0);
+  const pathHandled = useRef<string | null>(null);
+  const returnResult = useRef(readConnectionReturn());
+
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(LEGACY_DISMISSED_KEY);
+    } catch {
+      // Storage may be unavailable.
+    }
+  }, []);
+
+  // Wait for signed-in Home to open before showing — never during / after sign-in itself.
+  useEffect(() => {
+    if (!onHome) {
+      setHomeOpened(false);
+      return;
+    }
+    const markOpened = () => setHomeOpened(true);
+    window.addEventListener(HOME_OPENED_EVENT, markOpened);
+    return () => window.removeEventListener(HOME_OPENED_EVENT, markOpened);
+  }, [onHome]);
+
+  // Settings (and other off-Home) connects announce success so this modal can open anywhere.
+  useEffect(() => {
+    if (authSessionLoading || !email || guestPreview) return;
+    const onConnected = () => {
+      setForceConnected(true);
+      setView('connected');
+      setConnectingAnother(false);
+      setDismissed(false);
+      setDialogKey((value) => value + 1);
+      void fetch('/api/investment-connections', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const parsed = parseConnectionPayload(await response.json());
+          if (parsed) setConnection(parsed);
+        })
+        .catch(() => {
+          // Still show the success shell with the fallback institution name.
+          setConnection((current) => current ?? {
+            status: 'connected',
+            configured: true,
+            institution: 'Investment',
+          });
+        });
+    };
+    window.addEventListener(INVESTMENT_CONNECTED_EVENT, onConnected);
+    return () => window.removeEventListener(INVESTMENT_CONNECTED_EVENT, onConnected);
+  }, [authSessionLoading, email, guestPreview]);
+
+  useEffect(() => {
+    if (authSessionLoading) return;
+    if (!email) {
+      setConnection(null);
+      setDismissed(false);
+      setHomeOpened(false);
+      setView('connect');
+      setConnectingAnother(false);
+      pathHandled.current = null;
+      returnResult.current = null;
+      return;
+    }
+    if (guestPreview) {
+      setConnection(null);
+      return;
+    }
+
+    // Portal-return query: success opens the connected modal; other outcomes suppress the connect prompt.
+    if (pathHandled.current !== pathname) {
+      pathHandled.current = pathname;
+      const result = returnResult.current ?? readConnectionReturn();
+      returnResult.current = result;
+      if (result === 'connected') {
+        setView('connected');
+        setConnectingAnother(false);
+        setDismissed(false);
+      } else if (result === 'pending' || result === 'abandoned' || result === 'busy') {
+        setDismissed(true);
+      } else {
+        setDismissed(false);
+      }
+    }
+
+    const controller = new AbortController();
+    void fetch('/api/investment-connections', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok || controller.signal.aborted) return;
+        const parsed = parseConnectionPayload(await response.json());
+        if (!controller.signal.aborted && parsed) setConnection(parsed);
+      })
+      .catch(() => {
+        // The signed-in pages stay usable if connection status can't be fetched.
+      });
+    return () => controller.abort();
+  }, [authSessionLoading, email, guestPreview, pathname, onHome]);
+
+  async function refreshAfterPortal(result: InvestmentPortalResult) {
+    try {
+      const response = await fetch('/api/investment-connections', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (response.ok) {
+        const parsed = parseConnectionPayload(await response.json());
+        if (parsed) setConnection(parsed);
+      }
+    } catch {
+      // Stay on the current prompt if status can't refresh.
+    }
+    if (result === 'connected' || result === 'pending') {
+      try {
+        const syncResponse = await fetch('/api/investment-connections', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'sync' }),
+        });
+        const synced = syncResponse.ok ? parseConnectionPayload(await syncResponse.json()) : null;
+        if (synced) setConnection(synced);
+      } catch {
+        // Keep the connection state read above if immediate sync is still waiting on the brokerage.
+      }
+      setView('connected');
+      setConnectingAnother(false);
+      setDismissed(false);
+      setForceConnected(true);
+      setDialogKey((value) => value + 1);
+      returnResult.current = null;
+      return;
+    }
+    if (result === 'abandoned' || result === 'closed' || result === 'expired' || result === 'busy') {
+      // User closed or left the portal — drop the unfinished attempt so Home/Settings don’t stay “waiting”.
+      try {
+        await fetch('/api/investment-connections', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'cancel' }),
+        });
+      } catch {
+        // Status refresh below still runs.
+      }
+      try {
+        const response = await fetch('/api/investment-connections', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (response.ok) {
+          const parsed = parseConnectionPayload(await response.json());
+          if (parsed) setConnection(parsed);
+        }
+      } catch {
+        // Stay on the current prompt if status can't refresh.
+      }
+      return;
+    }
+  }
+
+  const showForcedConnected = forceConnected && view === 'connected';
+  const readyToShow = !onHome || homeOpened;
+
+  if (
+    !CONNECT_PROMPT_ENABLED
+    || !email
+    || authSessionLoading
+    || guestPreview
+    || !connection
+    || dismissed
+    || (!showForcedConnected && !readyToShow)
+  ) {
+    return null;
+  }
+
+  // Hide the default connect prompt once linked — unless they chose “Connect another”.
+  if (view === 'connect' && connection.status === 'connected' && !connectingAnother) {
+    return null;
+  }
+
+  return (
+    <ConnectInvestmentDialog
+      key={`${view}-${dialogKey}`}
+      view={view}
+      institution={connection.institution}
+      configured={connection.configured}
+      onDismiss={() => {
+        setDismissed(true);
+        setView('connect');
+        setConnectingAnother(false);
+        setForceConnected(false);
+        returnResult.current = null;
+      }}
+      onConnectAnother={() => {
+        setConnectingAnother(true);
+        setForceConnected(true);
+        setView('connect');
+        setDialogKey((value) => value + 1);
+      }}
+      onPortalResult={refreshAfterPortal}
+    />
+  );
+}
