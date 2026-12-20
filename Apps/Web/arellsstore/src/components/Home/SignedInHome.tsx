@@ -490,18 +490,34 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const [accountHref, setAccountHref] = useState('/');
   const [feedExpanded, setFeedExpanded] = useState(false);
   const [feedReady, setFeedReady] = useState(false);
+  const [sectionCollapseDone, setSectionCollapseDone] = useState(true);
   const [homeSection, setHomeSection] = useState<'news' | 'investors'>('news');
   const [assetFilter, setAssetFilter] = useState<FeedAssetFilter>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
   const connectionReturn = useRef<string | null | undefined>(undefined);
 
+  // When switching between HELPS and BEST INVESTORS, finish heighting up before expanding again.
+  useEffect(() => {
+    if (sectionCollapseDone) return;
+    const t = window.setTimeout(() => setSectionCollapseDone(true), 750);
+    return () => window.clearTimeout(t);
+  }, [sectionCollapseDone]);
+
   // Keep the short shell painted before the 5s height-down so expand doesn’t start on first paint.
   useEffect(() => {
-    if (!feedReady || !slideIn) return;
+    if (!feedReady || !slideIn || !sectionCollapseDone) return;
     const t = window.setTimeout(() => setFeedExpanded(true), 400);
     return () => window.clearTimeout(t);
-  }, [feedReady, slideIn]);
+  }, [feedReady, slideIn, sectionCollapseDone]);
+
+  function selectHomeSection(next: 'news' | 'investors') {
+    if (next === homeSection) return;
+    setHomeSection(next);
+    setFeedExpanded(false);
+    setFeedReady(false);
+    setSectionCollapseDone(false);
+  }
 
   // Let the connect prompt wait until Home has actually opened (not during sign-in).
   useEffect(() => {
@@ -573,7 +589,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
               type="button"
               aria-pressed={homeSection === option.id}
               className={`${styles.filterButton}${homeSection === option.id ? ` ${styles.filterButtonActive}` : ''}`}
-              onClick={() => setHomeSection(option.id)}
+              onClick={() => selectHomeSection(option.id)}
             >
               {option.label}
             </button>
@@ -609,7 +625,12 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
             }}
           />
         ) : (
-          <TopInvestorsList assetFilter={assetFilter} />
+          <TopInvestorsList
+            assetFilter={assetFilter}
+            onLoadStateChange={(loadState) => {
+              if (loadState === 'ready') setFeedReady(true);
+            }}
+          />
         )}
       </div>
 
