@@ -115,7 +115,7 @@ function settings() {
   return {
     // EventBridge’s floor is 1 minute; within each tick, posts can land every few seconds.
     cadence: setting('CADENCE_MINUTES', 1, 1, 1440),
-    calls: process.env.NODE_ENV === 'development' ? LOCAL_DAILY_GROK_CALLS : setting('MAX_DAILY_CALLS', 40, 0, 100_000),
+    calls: process.env.NODE_ENV === 'development' ? LOCAL_DAILY_GROK_CALLS : setting('MAX_DAILY_CALLS', 50_000, 0, 100_000),
     callsPerAccount: setting('CALLS_PER_ACCOUNT', DAILY_CALLS_PER_ACCOUNT, 0, 100),
     posts: setting('POSTS_PER_RUN', 4, 1, 4),
     spacingMs: setting('POST_SPACING_SECONDS', 5, 0, 30) * 1000,
