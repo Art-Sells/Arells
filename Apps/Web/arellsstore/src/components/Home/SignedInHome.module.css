@@ -16,6 +16,56 @@
   --author-color: #000;
 }
 
+.feedFilters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  flex: none;
+  margin-bottom: 10px;
+}
+
+.filterButton {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: #232322;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 750px) {
+  .filterButton {
+    font-size: 10px;
+  }
+}
+
+.filterButton:focus:not(:focus-visible),
+.filterButton:active:not(:focus-visible) {
+  outline: none;
+}
+
+.filterButton:focus-visible {
+  outline: 2px solid var(--myinv-accent-color);
+  outline-offset: 2px;
+}
+
+.filterButtonActive {
+  border-color: var(--myinv-accent-color);
+  background: var(--myinv-accent-color);
+  color: #fff;
+  opacity: 0.5;
+}
+
 /* Main Home discussion shell: short on mount, 5s height to full after load succeeds. */
 .feedLayout {
   --ink: #232322;
