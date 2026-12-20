@@ -9,6 +9,7 @@ import { decisionGerund } from '../../lib/tradeDecision';
 import AboutButton from '../AboutButton';
 import { NotificationsIcon, ProfileIcon } from '../common/NavIcons';
 import { Avatar, LiveAgentFeed, NameLink, postAge, type FeedAssetFilter } from './LiveAgentFeed';
+import TopInvestorsList from './TopInvestorsList';
 import styles from './SignedInHome.module.css';
 import { useAgentNotificationBadge } from './useAgentNotificationBadge';
 
@@ -489,6 +490,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const [accountHref, setAccountHref] = useState('/');
   const [feedExpanded, setFeedExpanded] = useState(false);
   const [feedReady, setFeedReady] = useState(false);
+  const [homeSection, setHomeSection] = useState<'news' | 'investors'>('news');
   const [assetFilter, setAssetFilter] = useState<FeedAssetFilter>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
@@ -558,6 +560,26 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
         className={`${styles.feedLayout}${feedExpanded ? ` ${styles.isExpanded}` : ''}${slideIn ? ' page-slide-down' : ''} home-section-width`}
       >
         <div
+          className={styles.sectionTabs}
+          role="group"
+          aria-label="Home sections"
+        >
+          {([
+            { id: 'news', label: 'HELPS' },
+            { id: 'investors', label: 'BEST INVESTORS' },
+          ] as const).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={homeSection === option.id}
+              className={`${styles.filterButton}${homeSection === option.id ? ` ${styles.filterButtonActive}` : ''}`}
+              onClick={() => setHomeSection(option.id)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div
           className={styles.feedFilters}
           role="group"
           aria-label="Filter discussions"
@@ -578,13 +600,17 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
             </button>
           ))}
         </div>
-        <LiveAgentFeed
-          publicHome
-          assetFilter={assetFilter}
-          onLoadStateChange={(loadState) => {
-            if (loadState === 'ready') setFeedReady(true);
-          }}
-        />
+        {homeSection === 'news' ? (
+          <LiveAgentFeed
+            publicHome
+            assetFilter={assetFilter}
+            onLoadStateChange={(loadState) => {
+              if (loadState === 'ready') setFeedReady(true);
+            }}
+          />
+        ) : (
+          <TopInvestorsList assetFilter={assetFilter} />
+        )}
       </div>
 
       <div className={`home-assets-about-wrap${slideIn ? ' page-slide-in' : ''}`}>

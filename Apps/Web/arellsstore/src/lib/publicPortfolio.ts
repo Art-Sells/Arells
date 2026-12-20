@@ -13,10 +13,12 @@ export type PublicPortfolioAgent = {
 
 /** Hyperliquid symbols read "BTC (perp)", "HYPE (spot)" or "HYPE/USDC (spot)"; other symbols are shown as saved. */
 export function displaySymbol(symbol: string) {
-  if (symbol.endsWith(' (perp)')) return `${symbol.slice(0, -' (perp)'.length)} futures`;
-  if (/-PERP$/i.test(symbol)) return `${symbol.replace(/-PERP$/i, '')} futures`;
-  const spot = /^([^/]+)(?:\/[^/]+)? \(spot\)$/.exec(symbol);
-  return spot ? spot[1] : symbol;
+  // HIP-3 builder DEX perps carry a namespace prefix ("xyz:NVDA (perp)"); the market reads as its plain ticker.
+  const bare = symbol.replace(/^[a-z0-9]+:(?=[A-Za-z])/i, '');
+  if (bare.endsWith(' (perp)')) return `${bare.slice(0, -' (perp)'.length)} futures`;
+  if (/-PERP$/i.test(bare)) return `${bare.replace(/-PERP$/i, '')} futures`;
+  const spot = /^([^/]+)(?:\/[^/]+)? \(spot\)$/.exec(bare);
+  return spot ? spot[1] : bare;
 }
 
 /** Keep a futures contract distinct from the spot coin. Spot pairs collapse to the base ticker. */

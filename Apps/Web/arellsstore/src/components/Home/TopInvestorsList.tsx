@@ -1,0 +1,112 @@
+'use client';
+
+import Image from 'next/image';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { feedPercentMagnitude } from '../../lib/feedReturn';
+import type { TopInvestorItem, TopInvestorsResponse } from '../../pages/api/top-investors';
+import { ProfileIcon } from '../common/NavIcons';
+import type { FeedAssetFilter } from './LiveAgentFeed';
+import styles from './SignedInHome.module.css';
+
+function InvestorAvatar({ item }: { item: TopInvestorItem }) {
+  const [failed, setFailed] = useState(false);
+  if (item.avatarUrl && !failed) {
+    return (
+      <Image
+        src={item.avatarUrl}
+        alt=""
+        width={36}
+        height={36}
+        className={styles.investorAvatar}
+        unoptimized
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <span className={styles.investorAvatarFallback} aria-hidden="true">
+      <ProfileIcon size={22} />
+    </span>
+  );
+}
+
+function formatReturn(value: number) {
+  if (value === 0) return '0%';
+  const positive = value > 0;
+  const amount = feedPercentMagnitude(value);
+  return `${amount.startsWith('<') ? '' : positive ? '+' : '−'}${amount}`;
+}
+
+export default function TopInvestorsList({ assetFilter }: { assetFilter: FeedAssetFilter }) {
+  const [data, setData] = useState<TopInvestorsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    void fetch('/api/top-investors', { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok || controller.signal.aborted) return;
+        const json = await res.json() as TopInvestorsResponse;
+        if (!controller.signal.aborted) setData(json);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    viewportRef.current?.scrollTo({ top: 0 });
+  }, [assetFilter]);
+
+  const items = data ? data[assetFilter] : [];
+
+  return (
+    <section className={styles.investorsSection} aria-label="Top investors">
+      <div className={styles.investorsViewport} ref={viewportRef} tabIndex={0}>
+        {loading ? (
+          <div className={styles.investorsLoader} role="status" aria-label="Loading best investors">
+            <span className={styles.investorsLoaderRing} aria-hidden="true" />
+          </div>
+        ) : !items.length ? (
+          <div className={styles.investorsState}>
+            {assetFilter === 'stocks'
+              ? 'No ranked stock investors yet.'
+              : assetFilter === 'crypto'
+                ? 'No ranked crypto investors yet.'
+                : 'No ranked investors yet.'}
+          </div>
+        ) : (
+          <ol className={styles.investorsList}>
+            {items.map((item) => {
+              const positive = item.returnPercent > 0;
+              const negative = item.returnPercent < 0;
+              return (
+                <li key={`${item.returnPeriod}-${item.handle}`} className={styles.investorRow}>
+                  <Link href={`/${encodeURIComponent(item.handle)}`} className={styles.investorLink}>
+                    <span className={styles.investorRank}>#{item.rank}</span>
+                    <InvestorAvatar item={item} />
+                    <span className={styles.investorIdentity}>
+                      <span className={styles.investorName}>{item.name}</span>
+                      <span className={styles.investorHandle}>@{item.handle}</span>
+                    </span>
+                    <span
+                      className={`${styles.investorReturn}${positive ? ` ${styles.investorReturnGain}` : negative ? ` ${styles.investorReturnLoss}` : ''}`}
+                    >
+                      <span className={styles.investorReturnValue}>{formatReturn(item.returnPercent)}</span>
+                      <span className={styles.investorReturnPeriod}>{item.returnPeriod}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </div>
+    </section>
+  );
+}

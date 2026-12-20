@@ -16,6 +16,15 @@
   --author-color: #000;
 }
 
+.sectionTabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  flex: none;
+  margin-bottom: 8px;
+}
+
 .feedFilters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -532,4 +541,166 @@
   .listFade {
     transition: none;
   }
+}
+
+.investorsSection {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+
+.investorsViewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+
+.investorsLoader {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 2rem 1rem;
+  box-sizing: border-box;
+}
+
+.investorsLoaderRing {
+  width: var(--toggle-knob-size, 33px);
+  height: var(--toggle-knob-size, 33px);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, transparent);
+  border: var(--asset-chart-line-width, 6.5px) solid
+    color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
+  border-top-color: var(--myinv-accent-color, #ff5aa0);
+  animation: investorsLoaderSpin 1s linear infinite;
+}
+
+@keyframes investorsLoaderSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.investorsState {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--muted, #555451);
+  font-size: 13px;
+}
+
+.investorsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.investorRow {
+  margin: 0;
+  padding: 0;
+}
+
+.investorLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink, #232322);
+  text-decoration: none;
+}
+
+.investorLink:hover {
+  border-color: var(--myinv-accent-color);
+}
+
+.investorRank {
+  flex: none;
+  min-width: 30px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted, #555451);
+  font-variant-numeric: tabular-nums;
+}
+
+.investorAvatar,
+.investorAvatarFallback {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid #000;
+  box-sizing: border-box;
+  object-fit: cover;
+  background: #fff;
+}
+
+.investorAvatarFallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--myinv-accent-color, #ff5aa0);
+}
+
+.investorIdentity {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.investorName {
+  font-size: 14px;
+  font-weight: 700;
+  color: #000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.investorHandle {
+  font-size: 12px;
+  color: var(--muted, #555451);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.investorReturn {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.investorReturnValue {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.investorReturnPeriod {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted, #555451);
+  text-transform: uppercase;
+}
+
+.investorReturnGain .investorReturnValue {
+  color: #0d8a4e;
+}
+
+.investorReturnLoss .investorReturnValue {
+  color: #c62828;
 }
