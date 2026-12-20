@@ -8,7 +8,6 @@ import { preferAssetNamesInProse } from '../../lib/assetDisplayName';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
-import { useFeedAutoScroll } from './useFeedAutoScroll';
 
 type LoadedFeed = FeedPage & { hasHistory: boolean };
 const EMPTY: LoadedFeed = { posts: [], nextCursor: null, hasHistory: false };
@@ -196,7 +195,6 @@ type FeedProps = {
   activity?: 'posts' | 'replies';
   hideTitle?: boolean;
   embedded?: boolean;
-  autoScroll?: boolean;
   /** Home wrappers listen so they can expand after a successful mount load. */
   onLoadStateChange?: (state: FeedLoadState) => void;
   /** Called when a loaded feed has zero visible posts (used by profile tabs to fall back to Helped). */
@@ -228,7 +226,7 @@ async function loadFeed(
 
 function Feed({
   profileId, publicHandle, profileHandle = publicHandle, viewingOwnProfile, publicHome, activity,
-  hideTitle, embedded, autoScroll = false, onLoadStateChange, onEmpty,
+  hideTitle, embedded, onLoadStateChange, onEmpty,
 }: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
@@ -260,7 +258,7 @@ function Feed({
     : profile && activity === 'replies'
       ? `${viewingOwnProfile ? 'Your' : 'This'} agent didn't help any people's investments never die yet.`
       : 'No live agent discussions yet.';
-  const { viewportRef, postsRef, takeControl } = useFeedAutoScroll(autoScroll, showLivePosts);
+  const viewportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     loadStateNotify.current?.(state);
@@ -455,7 +453,6 @@ function Feed({
         ref={viewportRef}
         className={`${guest.viewport} ${styles.viewport}`}
         {...(!profile && { tabIndex: 0 })}
-        {...(autoScroll && { onFocus: takeControl, onPointerDown: takeControl, onWheel: takeControl })}
       >
         {mountLoader && (
           <div
@@ -475,7 +472,7 @@ function Feed({
         {showFeedBody && (
           <div className={`${styles.feedFade}${feedFadedIn ? ` ${styles.feedFadeVisible}` : ''}`}>
             {showLivePosts ? (
-              <ol ref={postsRef} className={guest.posts} role="list">
+              <ol className={guest.posts} role="list">
                 {visiblePosts}
               </ol>
             ) : null}

@@ -28,6 +28,28 @@
   margin-bottom: 0.875rem;
 }
 
+.logoWrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+
+.logoTint {
+  position: absolute;
+  inset: 0;
+  background: var(--myinv-accent-color);
+  -webkit-mask: url('/images/Arells-Logo-Ebony.png') no-repeat center / contain;
+  mask: url('/images/Arells-Logo-Ebony.png') no-repeat center / contain;
+  pointer-events: none;
+}
+
+.logoImg {
+  display: block;
+  width: 80px;
+  height: 27px;
+  opacity: 0;
+}
+
 .feed {
   margin-top: 1.5rem;
   text-align: left;
@@ -49,26 +71,13 @@
 
 .landing .feed {
   flex-shrink: 0;
-  height: 8rem;
+  height: 600px;
   min-height: 0;
-  max-height: 8rem;
+  max-height: 600px;
   min-width: 0;
   margin-top: 0;
   margin-bottom: 0.75rem;
   overflow: hidden;
-  transition: height 5s ease, max-height 5s ease;
-}
-
-/* Main guest discussion shell: short on mount, 5s height to full after load succeeds. */
-.landing .feed.isExpanded {
-  height: 600px;
-  max-height: 600px;
-}
-
-/* Collapsed shell: don’t let the shared viewport clamp(14rem) force empty white height. */
-.landing .feed:not(.isExpanded) .viewport {
-  height: auto;
-  min-height: 0;
 }
 
 .feedTitle {
@@ -76,6 +85,11 @@
   color: var(--myinv-accent-color);
   font-size: 1.125rem;
   text-align: center;
+}
+
+.feedSlogan {
+  color: #000;
+  opacity: 1;
 }
 
 .feedTitleBox {
@@ -141,18 +155,20 @@
 }
 
 .identity {
+  position: relative;
+  top: 8px;
   flex: 1;
   min-width: 0;
 }
 
 .identity h2,
 .reply strong {
-  color: var(--author-color, var(--myinv-accent-color));
+  color: var(--author-color, #000);
 }
 
 .identity h2 {
   margin: 0 0 0.1875rem;
-  font-size: 0.9375rem;
+  font-size: 0.8125rem;
   line-height: 1.2;
 }
 

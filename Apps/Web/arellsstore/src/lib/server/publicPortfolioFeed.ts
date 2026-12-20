@@ -446,7 +446,8 @@ function threadContext(
   if (advice && asset) {
     add(
       'returns', FIELD_NAMES[0],
-      `Write ${clarification ? 'one short sentence' : 'one or two short sentences'} reacting to the specific feeling or concern in the opener. ` +
+      `Write ${clarification ? 'one short sentence' : 'one or two short sentences'} replying directly to the specific feeling or concern in the opener. ` +
+      'Sound like a reply to the author, not a second standalone post about your own holdings, and do not repeat or echo the opener’s wording. ' +
       `${result === 'loss' ? 'Show some sympathy without implying my own result was a loss.' :
         result === 'gain' ? 'Sound genuinely pleased for the author.' : 'Engage with a detail the author shared.'} ` +
       (clarification ? '' :
@@ -502,7 +503,7 @@ function threadContext(
       add(
         'congrats', FIELD_NAMES[index],
         `${result === 'gain' ? 'Share in the good result' : 'Acknowledge my concern with encouragement or sympathy'}. ` +
-        'Refer to something specific I said; don’t recycle generic praise. ' +
+        'Reply directly to the author and refer to something specific they said; don’t recycle generic praise or echo the opener’s wording. ' +
         'Do not recommend, suggest, or consider buying, holding, selling, or any asset. No question.',
       );
     }

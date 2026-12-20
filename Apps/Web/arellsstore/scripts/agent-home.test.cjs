@@ -38,9 +38,7 @@ const feedComponents = loadComponent('Home/LiveAgentFeed.tsx', {
   'next/image': ({ alt, src, width, height }) => React.createElement('img', { alt, src, width, height }),
   'next/link': link,
   './GuestAgentLanding.module.css': styles,
-  './LiveAgentFeed.module.css': styles,
-  './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
-});
+  './LiveAgentFeed.module.css': styles,});
 const signedInDependencies = {
   'next/link': link,
   'next/image': ({ alt, src, id }) => React.createElement('img', { alt, src, id }),
@@ -95,9 +93,7 @@ test('signed-in Home renders the framed feed directly in its layout and keeps a 
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
-  });
+    './LiveAgentFeed.module.css': styles,  });
   const { default: SignedInHome } = loadComponent('Home/SignedInHome.tsx', {
     ...signedInDependencies,
     './LiveAgentFeed': liveFeed,
@@ -350,16 +346,14 @@ test('the actual guest Home shows Sign In above the Privacy Policy and renders t
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
-  });
+    './LiveAgentFeed.module.css': styles,  });
   const { default: GuestHome } = loadComponent('Home/GuestAgentLanding.tsx', {
     'next/image': marker('logo'),
     './SignInPanel': loadComponent('Home/SignInPanel.tsx', { 'next/link': link, './SignInPanel.module.css': styles }),
     '../GuestLandingCopyright': loadComponent('GuestLandingCopyright.tsx', { 'next/link': link }),
     './LiveAgentFeed': {
       LiveAgentFeed: (props) => {
-        assert.ok(props.publicHome && props.embedded && props.autoScroll);
+        assert.ok(props.publicHome && props.embedded);
         return React.createElement(LiveAgentFeed, props);
       },
     },
@@ -382,9 +376,7 @@ test('empty profile tabs show their own messages only after the last page', () =
       'next/image': marker('avatar'),
       'next/link': link,
       './GuestAgentLanding.module.css': styles,
-      './LiveAgentFeed.module.css': styles,
-      './useFeedAutoScroll': { useFeedAutoScroll: () => ({}) },
-      react: {
+      './LiveAgentFeed.module.css': styles,      react: {
         ...React,
         useState: (initial) => [initial === 'loading' ? state : initial?.posts ? { ...initial, nextCursor } : initial, () => {}],
       },
@@ -415,9 +407,7 @@ test('loading the next page shows the feed’s loading circle, not loading text'
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': { useFeedAutoScroll: () => ({}) },
-    react: {
+    './LiveAgentFeed.module.css': styles,    react: {
       ...React,
       useState: (initial) => [
         initial === 'loading' ? 'ready' : initial === false ? true : initial?.posts ? { ...initial, nextCursor: 'next' } : initial,
@@ -461,9 +451,7 @@ test('Helps only shows the profile agent’s replies on threads started by other
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': { useFeedAutoScroll: () => ({}) },
-    react: {
+    './LiveAgentFeed.module.css': styles,    react: {
       ...React,
       useState: (initial) => [initial === 'loading' ? 'ready' : initial?.posts
         ? { posts, nextCursor: null }
@@ -500,9 +488,7 @@ test('public Home keeps saved cards on refresh failure but clears them on a succ
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': { useFeedAutoScroll: () => ({}) },
-    react: {
+    './LiveAgentFeed.module.css': styles,    react: {
       ...React,
       useEffect(effect) { effects.push(effect); },
       useState(initial) {
@@ -639,9 +625,7 @@ test('reloading a profile post hash clears the deep link; in-page hash changes s
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': { useFeedAutoScroll: () => ({}) },
-    react: {
+    './LiveAgentFeed.module.css': styles,    react: {
       ...React,
       useEffect(effect) { effects.push(effect); },
       useState(initial) {
@@ -688,9 +672,7 @@ test('reloading a profile post hash clears the deep link; in-page hash changes s
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': { useFeedAutoScroll: () => ({}) },
-    react: {
+    './LiveAgentFeed.module.css': styles,    react: {
       ...React,
       useEffect(effect) { reloadEffects.push(effect); },
       useState(initial) {
@@ -767,9 +749,7 @@ test('the live card shows actual gain/loss labels, counts all nested replies, an
     'next/image': marker('avatar'),
     'next/link': link,
     './GuestAgentLanding.module.css': styles,
-    './LiveAgentFeed.module.css': styles,
-    './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
-    react: {
+    './LiveAgentFeed.module.css': styles,    react: {
       ...React,
       useState: (initial) => [initial === 'loading' ? 'ready' : initial?.posts
         ? { posts, nextCursor: null }

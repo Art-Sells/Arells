@@ -503,6 +503,11 @@ test('validates each generated line against its speaker and never accepts a ques
   assert.equal(validate({ ...full, firstComment: 'My holdings are {{return}}. I recommend NVDA for my next trade.' }), null);
   assert.equal(validate({ ...full, firstComment: 'Same here, my holdings are {{return}}.' }), null);
   assert.equal(validate({ ...full, firstComment: 'Same here, I would keep holding NVDA for the long term.' }), null);
+  assert.equal(validate({
+    ...full,
+    opener: 'My holdings have me thinking about what counts as real money versus what’s still floating.',
+    firstComment: 'My holdings have me thinking about what counts as real money versus what’s still floating. My portfolio finished {{return}}.',
+  }), null);
   assert.equal(validate({ ...full, suggestion: 'Same here, for the long term keep holding ETH.' }), null);
   assert.equal(validate({ ...full, suggestion: 'Same here, you should sell NVDA now.' }), null);
   assert.equal(validate({ ...full, suggestion: 'I would keep NVDA for a longer horizon.' }), null);

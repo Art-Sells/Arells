@@ -417,6 +417,25 @@ function repeatsRole(text: string, recent: readonly string[]): boolean {
   });
 }
 
+/** Reject a reply that copies a sentence or 5-word clause from the post or an earlier reply in the same thread. */
+function repeatsSameThread(text: string, prior: readonly string[]): boolean {
+  const current = publicTerms(text);
+  if (current.size === 0) return false;
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const clauses = words.length >= 5
+    ? words.slice(0, -4).map((_, start) => words.slice(start, start + 5).join(' '))
+    : [];
+  return prior.some((entry) => {
+    const previous = publicTerms(entry);
+    if (previous.size === 0) return false;
+    const shared = [...current].filter((word) => previous.has(word)).length;
+    if (shared / (current.size + previous.size - shared) >= 0.65) return true;
+    if (!clauses.length) return false;
+    const previousWords = ` ${(entry.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(' ')} `;
+    return clauses.some((clause) => previousWords.includes(` ${clause} `));
+  });
+}
+
 const STOCK_REACTION = /^(?:same here|oh cool)\b/i;
 const ATTRIBUTION = /\b(?:dr[io]ve|driven|dragged|dragging|caused|contributed to|accounted for|due to|thanks to|was behind|explains my|lifted my|weighed on my)\b/i;
 const PREDICTION = /\b(?:has (?:more )?room to (?:move|run|grow)|will (?:rally|recover|rebound|rise|fall|crash|go up|go down)|guaranteed|sure to (?:rally|recover|rebound|rise|fall))\b/i;
@@ -846,6 +865,11 @@ export function validatePublicFeedText(
         slot.speaker === 'returns' && context.publicFacts?.clarification ? 'end with a factual question like “What were you holding?”' :
         'write in first person, without advice or a question.';
       problems.push(`${slot.field}: ${correction}`);
+    } else if (repeatsSameThread(
+      normalizeWording(reply, symbols),
+      [opener, ...replies].filter(Boolean).map((line) => normalizeWording(line, symbols)),
+    )) {
+      problems.push(`${slot.field}: reply directly to the prior turn in your own words without repeating the opener or an earlier comment.`);
     } else if (repeatsPublicText(reply, [opener, ...replies, ...recent].filter(Boolean))) {
       problems.push(`${slot.field}: use a different wording and angle.`);
     }
