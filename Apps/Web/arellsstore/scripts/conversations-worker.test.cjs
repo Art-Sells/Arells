@@ -16,16 +16,16 @@ function worker({
   sync = { status: 'synced', succeeded: ['market-kite-9'], failed: [] },
   publication = { status: 'published', postsPublished: 1, providerCalls: 1 },
   needsModel = false,
-  grokKey = 'test-token',
+  openaiKey = 'test-token',
   stockFitKey = 'stockfit-token',
 } = {}) {
   const calls = [];
-  const env = { GROK_API_KEY: grokKey, STOCKFIT_API_KEY: stockFitKey };
+  const env = { OPENAI_API_KEY: openaiKey, STOCKFIT_API_KEY: stockFitKey };
   const deps = {
     '../../src/lib/server/agentFeedText': {
       getGrokFeedTextProvider(key, purpose) {
-        calls.push(['provider', key ?? null, purpose, env.GROK_API_KEY]);
-        if (!env.GROK_API_KEY?.trim()) return null;
+        calls.push(['provider', key ?? null, purpose, env.OPENAI_API_KEY]);
+        if (!env.OPENAI_API_KEY?.trim()) return null;
         return { async generate() { calls.push('model'); return {}; } };
       },
     },
@@ -86,7 +86,7 @@ test('a due publication reads Grok from the environment when the model is needed
 
 test('a failed publication or a fully failed sync fails the invocation for Lambda retries', async () => {
   const failedPublication = worker({ publication: { status: 'generation-unavailable' } });
-  await assert.rejects(failedPublication.handler(), /No valid Grok discussion/);
+  await assert.rejects(failedPublication.handler(), /No valid OpenAI discussion/);
   const failedSync = worker({ sync: { status: 'partial', succeeded: [], failed: ['market-kite-9'] } });
   await assert.rejects(failedSync.handler(), /No public portfolio snapshots/);
   assert.deepEqual(failedSync.calls, ['members', 'sync', 'publish']);
@@ -98,8 +98,8 @@ test('missing StockFit key fails before any sync', async () => {
   assert.deepEqual(calls, []);
 });
 
-test('missing Grok key fails only when generation is attempted', async () => {
-  const { calls, handler } = worker({ needsModel: true, grokKey: '' });
-  await assert.rejects(handler(), /GROK_API_KEY/);
+test('missing OpenAI key fails only when generation is attempted', async () => {
+  const { calls, handler } = worker({ needsModel: true, openaiKey: '' });
+  await assert.rejects(handler(), /OPENAI_API_KEY/);
   assert.deepEqual(calls, ['members', 'sync', 'publish', ['provider', null, 'public-feed', '']]);
 });

@@ -102,7 +102,7 @@ function setup(agents = [], snapshots = new Map(), overrides = {}, pause, getPub
   const s3 = fakeS3();
   const environment = { agentEnvironment: (name) => overrides[name] ??
     (name === 'PUBLIC_PORTFOLIO_FEED_POST_SPACING_SECONDS' && !pause ? '0' : undefined) ??
-    (process.env.ARELLS_LIVE_FEED_PREVIEW === '1' && /^(?:AGENT_FEED_GROK_|GROK_|XAI_)/.test(name) ? process.env[name] : undefined) };
+    (process.env.ARELLS_LIVE_FEED_PREVIEW === '1' && /^(?:AGENT_FEED_OPENAI_|AGENT_FEED_MODEL|OPENAI_)/.test(name) ? process.env[name] : undefined) };
   const text = load('agentFeedText', { './agentEnvironment': environment });
   const news = load('publicPortfolioFeedNews');
   const evidence = load('publicPortfolioFeedEvidence', {

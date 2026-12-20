@@ -136,28 +136,32 @@ test('only confirmed fresh performance and consented trades can become public id
   assert.equal(evidence.buildFeedEvidence(snapshot(0, []), [], now, 48), null);
 });
 
-test('Grok uses only the reduced context and classifies a throttled request as retryable', async (t) => {
-  const previous = process.env.AGENT_FEED_GROK_API_KEY;
-  process.env.AGENT_FEED_GROK_API_KEY = 'test-key';
+test('OpenAI uses only the reduced context and classifies a throttled request as retryable', async (t) => {
+  const previous = process.env.AGENT_FEED_OPENAI_API_KEY;
+  process.env.AGENT_FEED_OPENAI_API_KEY = 'test-key';
   t.after(() => {
-    if (previous === undefined) delete process.env.AGENT_FEED_GROK_API_KEY;
-    else process.env.AGENT_FEED_GROK_API_KEY = previous;
+    if (previous === undefined) delete process.env.AGENT_FEED_OPENAI_API_KEY;
+    else process.env.AGENT_FEED_OPENAI_API_KEY = previous;
   });
   let throttled = false;
   const context = { result: 'gain', focus: 'review risk', replies: [{ speaker: 'gainer', idea: 'hold' }] };
   const output = { opener: 'My portfolio was up overall. What should I review?', firstComment: '', authorReply: '', nextComment: '' };
   t.mock.method(globalThis, 'fetch', async (url, request) => {
-    assert.equal(url, 'https://api.x.ai/v1/chat/completions');
+    assert.equal(url, 'https://api.openai.com/v1/chat/completions');
     assert.equal(request.headers.Authorization, 'Bearer test-key');
     assert.equal(request.redirect, 'error');
     const body = JSON.parse(request.body);
+    assert.equal(body.model, 'gpt-6-luna');
+    assert.equal(body.reasoning_effort, 'none');
+    assert.equal(body.temperature, undefined);
+    assert.equal(body.max_completion_tokens, 900);
     assert.equal(body.response_format.type, 'json_schema');
     assert.deepEqual(JSON.parse(body.messages[1].content), context);
     return throttled
       ? new Response('provider diagnostics', { status: 429 })
       : Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(output) } }] });
   });
-  const provider = text.getGrokFeedTextProvider();
+  const provider = text.getFeedTextProvider();
   assert.deepEqual(await provider.generate(context, AbortSignal.timeout(100)), output);
   throttled = true;
   await assert.rejects(provider.generate(context, AbortSignal.timeout(100)), { retryable: true, message: 'Feed text generation failed' });

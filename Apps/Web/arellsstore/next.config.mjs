@@ -129,10 +129,10 @@ const nextConfig = {
       }
 
       /*
-       * Grok: do NOT DefinePlugin-replace process.env.GROK_API_KEY.
+       * OpenAI: do NOT DefinePlugin-replace process.env.OPENAI_API_KEY.
        * Replacing it baked the build-time value forever, so fixing the Amplify Console
        * key did nothing until rebuild — and a wrong bake kept returning "Incorrect API key".
-       * Inline a fallback name only; runtime GROK_API_KEY / XAI_API_KEY win when present.
+       * Inline a fallback name only; runtime OPENAI_API_KEY wins when present.
        */
       const normalizeSecret = (raw) => {
         if (!raw) return '';
@@ -146,11 +146,9 @@ const nextConfig = {
         if (/^bearer\s+/i.test(k)) k = k.replace(/^bearer\s+/i, '').trim();
         return k;
       };
-      const grokApiKey = normalizeSecret(
-        process.env.GROK_API_KEY || process.env.XAI_API_KEY
-      );
-      if (grokApiKey) {
-        defs['process.env.ARELLS_GROK_API_KEY_BUILD'] = JSON.stringify(grokApiKey);
+      const openaiApiKey = normalizeSecret(process.env.OPENAI_API_KEY);
+      if (openaiApiKey) {
+        defs['process.env.ARELLS_OPENAI_API_KEY_BUILD'] = JSON.stringify(openaiApiKey);
       }
 
       const agentConfig = Object.fromEntries([
@@ -159,8 +157,9 @@ const nextConfig = {
         'SNAPTRADE_CLIENT_ID',
         'SNAPTRADE_CONSUMER_KEY',
         'AGENT_FEED_JOB_SECRET',
-        'AGENT_FEED_GROK_API_KEY',
-        'AGENT_FEED_GROK_MODEL',
+        'AGENT_FEED_OPENAI_API_KEY',
+        'AGENT_FEED_OPENAI_MODEL',
+        'AGENT_FEED_MODEL',
         'AGENT_FEED_CADENCE_MINUTES',
         'AGENT_FEED_MAX_DAILY_CALLS',
         'AGENT_FEED_CALLS_PER_ACCOUNT',

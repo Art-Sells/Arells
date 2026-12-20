@@ -12,7 +12,7 @@ function requireStockFitKey() {
 const lazyProvider: AgentFeedTextProvider = {
   async generate(context, signal) {
     const provider = getGrokFeedTextProvider(undefined, 'public-feed');
-    if (!provider) throw new Error('The conversations worker needs GROK_API_KEY.');
+    if (!provider) throw new Error('The conversations worker needs OPENAI_API_KEY.');
     return provider.generate(context, signal);
   },
 };
@@ -43,7 +43,7 @@ export async function handler() {
   console.info('Public conversation publication', publication);
 
   if (publication.status === 'generation-unavailable') {
-    throw new Error('No valid Grok discussion could be published during this tick.');
+    throw new Error('No valid OpenAI discussion could be published during this tick.');
   }
   if (sync.status === 'partial' && !sync.succeeded.length) {
     throw new Error('No public portfolio snapshots could be refreshed during this tick.');
