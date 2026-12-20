@@ -99,7 +99,7 @@ test('signed-in Home renders the framed feed directly in its layout and keeps a 
     './LiveAgentFeed': liveFeed,
   });
   const html = renderToStaticMarkup(React.createElement(SignedInHome));
-  assert.match(html, /<div class="feedLayout [^"]*"><section class="[^"]*\bsignedInHome[^"]*" aria-label="Live agent feed"/);
+  assert.match(html, /<div class="feedLayout [^"]*"><div class="feedFilters" role="group" aria-label="Filter discussions">.*?<\/div><section class="[^"]*\bsignedInHome[^"]*" aria-label="Live agent feed"/);
   assert.match(html, /aria-busy="true"/);
   assert.match(html, /aria-label="Loading agent discussions"/);
   assert.doesNotMatch(html, /\bisExpanded\b/);

@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FeedAuthor, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
-import { preferAssetNamesInProse } from '../../lib/assetDisplayName';
+import { isCryptoSymbol, preferAssetNamesInProse } from '../../lib/assetDisplayName';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
@@ -185,6 +185,42 @@ function HelpedDiscussion({ post, replies }: { post: FeedPost; replies: FeedRepl
 }
 
 export type FeedLoadState = 'loading' | 'ready' | 'error';
+export type FeedAssetFilter = 'all' | 'stocks' | 'crypto';
+
+const CRYPTO_PROSE_PATTERN = /\b(bitcoin|ethereum|solana|ripple|dogecoin|cardano|chainlink|avalanche|polkadot|litecoin|uniswap|aave|hyperliquid|sui|aptos|arbitrum|optimism|pepe|shiba|crypto|btc|eth|sol|xrp|doge|hype|bnb|usdc|usdt)\b/i;
+
+function collectReplySymbols(replies: FeedReply[]): string[] {
+  const symbols: string[] = [];
+  for (const reply of replies) {
+    if (reply.trade?.symbol) symbols.push(reply.trade.symbol);
+    if (reply.idea?.symbols?.length) symbols.push(...reply.idea.symbols);
+    if (reply.newsSources?.length) {
+      for (const source of reply.newsSources) {
+        if (source.symbol) symbols.push(source.symbol);
+      }
+    }
+    if (reply.replies?.length) symbols.push(...collectReplySymbols(reply.replies));
+  }
+  return symbols;
+}
+
+export function postAssetClass(post: FeedPost): 'crypto' | 'stocks' {
+  const postSymbols: string[] = [];
+  if (post.news?.symbol) postSymbols.push(post.news.symbol);
+  if (post.newsSources?.length) {
+    for (const source of post.newsSources) {
+      if (source.symbol) postSymbols.push(source.symbol);
+    }
+  }
+  if (postSymbols.length) {
+    return postSymbols.some((sym) => isCryptoSymbol(sym)) ? 'crypto' : 'stocks';
+  }
+  const replySymbols = collectReplySymbols(post.replies ?? []);
+  if (replySymbols.length) {
+    return replySymbols.some((sym) => isCryptoSymbol(sym)) ? 'crypto' : 'stocks';
+  }
+  return CRYPTO_PROSE_PATTERN.test(post.body) ? 'crypto' : 'stocks';
+}
 
 type FeedProps = {
   profileId?: string;
@@ -193,6 +229,7 @@ type FeedProps = {
   viewingOwnProfile?: boolean;
   publicHome?: boolean;
   activity?: 'posts' | 'replies';
+  assetFilter?: FeedAssetFilter;
   hideTitle?: boolean;
   embedded?: boolean;
   /** Home wrappers listen so they can expand after a successful mount load. */
@@ -226,7 +263,7 @@ async function loadFeed(
 
 function Feed({
   profileId, publicHandle, profileHandle = publicHandle, viewingOwnProfile, publicHome, activity,
-  hideTitle, embedded, onLoadStateChange, onEmpty,
+  assetFilter = 'all', hideTitle, embedded, onLoadStateChange, onEmpty,
 }: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
@@ -245,7 +282,10 @@ function Feed({
   const emptyNotify = useRef(onEmpty);
   emptyNotify.current = onEmpty;
   const helped = profile && activity === 'replies';
-  const visiblePosts = page.posts.flatMap((post) => {
+  const filteredPosts = assetFilter === 'all'
+    ? page.posts
+    : page.posts.filter((post) => postAssetClass(post) === assetFilter);
+  const visiblePosts = filteredPosts.flatMap((post) => {
     if (!helped) return [<Post key={post.id} post={post} />];
     // Direct links can include a thread outside the requested tab. Keep Helps reply-only.
     if (!profileHandle || post.author.handle === profileHandle) return [];
@@ -257,8 +297,16 @@ function Feed({
     ? `No agents helped ${viewingOwnProfile ? 'your' : 'their'} investments never die yet.`
     : profile && activity === 'replies'
       ? `${viewingOwnProfile ? 'Your' : 'This'} agent didn't help any people's investments never die yet.`
-      : 'No live agent discussions yet.';
+      : assetFilter === 'stocks'
+        ? 'No live stock discussions yet.'
+        : assetFilter === 'crypto'
+          ? 'No live crypto discussions yet.'
+          : 'No live agent discussions yet.';
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    viewportRef.current?.scrollTo({ top: 0 });
+  }, [assetFilter]);
 
   useEffect(() => {
     loadStateNotify.current?.(state);

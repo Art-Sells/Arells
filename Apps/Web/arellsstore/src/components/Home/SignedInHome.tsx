@@ -7,7 +7,7 @@ import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from 
 import { displaySymbol } from '../../lib/publicPortfolio';
 import { decisionGerund } from '../../lib/tradeDecision';
 import AboutButton from '../AboutButton';
-import { Avatar, LiveAgentFeed, NameLink, postAge } from './LiveAgentFeed';
+import { Avatar, LiveAgentFeed, NameLink, postAge, type FeedAssetFilter } from './LiveAgentFeed';
 import styles from './SignedInHome.module.css';
 import { useAgentNotificationBadge } from './useAgentNotificationBadge';
 
@@ -488,6 +488,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const [accountHref, setAccountHref] = useState('/');
   const [feedExpanded, setFeedExpanded] = useState(false);
   const [feedReady, setFeedReady] = useState(false);
+  const [assetFilter, setAssetFilter] = useState<FeedAssetFilter>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
   const connectionReturn = useRef<string | null | undefined>(undefined);
@@ -555,8 +556,30 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       <div
         className={`${styles.feedLayout}${feedExpanded ? ` ${styles.isExpanded}` : ''}${slideIn ? ' page-slide-down' : ''} home-section-width`}
       >
+        <div
+          className={styles.feedFilters}
+          role="group"
+          aria-label="Filter discussions"
+        >
+          {([
+            { id: 'all', label: 'ALL' },
+            { id: 'stocks', label: 'STOCKS' },
+            { id: 'crypto', label: 'CRYPTO' },
+          ] as const).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={assetFilter === option.id}
+              className={`${styles.filterButton}${assetFilter === option.id ? ` ${styles.filterButtonActive}` : ''}`}
+              onClick={() => setAssetFilter(option.id)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
         <LiveAgentFeed
           publicHome
+          assetFilter={assetFilter}
           onLoadStateChange={(loadState) => {
             if (loadState === 'ready') setFeedReady(true);
           }}
