@@ -555,17 +555,33 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  box-sizing: border-box;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding-right: 2px;
+  padding: 0.375rem;
+  border: 1px solid var(--line, color-mix(in srgb, var(--myinv-accent-color) 30%, transparent));
+  border-radius: 0.875rem;
 }
 
 .investorsLoader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: grid;
   place-items: center;
-  min-height: 100%;
   padding: 2rem 1rem;
   box-sizing: border-box;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.investorsLoaderFadeOut {
+  opacity: 0;
+}
+
+.investorsLoaderFadeOut .investorsLoaderRing {
+  animation: none;
 }
 
 .investorsLoaderRing {
@@ -583,6 +599,26 @@
 @keyframes investorsLoaderSpin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+.investorsFade {
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+
+.investorsFadeVisible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .investorsLoader,
+  .investorsFade {
+    transition: none;
+  }
+
+  .investorsLoaderRing {
+    animation: none;
   }
 }
 
