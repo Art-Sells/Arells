@@ -4,6 +4,7 @@ import { DISCUSSION_SAMPLE_TOLERANCE_MS, type PublicPortfolioSnapshot, type Publ
 
 export const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const MAX_DISCUSSION_LOOKBACK_DAYS = 7;
 export const TRADE_RETENTION = 10 * 365 * DAY;
 export const MAX_SAVED_TRADES = 10_000;
 const FUTURE_SKEW = 60_000;
@@ -82,11 +83,28 @@ export function readPortfolio(raw: unknown, now: number) {
   const dailyWindow = coveredWindow(day, DAY, 2 * HOUR, HOUR, 6 * HOUR);
   // Latest 24h observations are sampled at different instants per vault. To compare agents,
   // separately build a completed UTC-day window from samples near the same two midnights.
+  // If that day had no move, step back one day at a time through the 7-day series.
   const tolerance = DISCUSSION_SAMPLE_TOLERANCE_MS;
   const dayEnd = Math.floor((now - tolerance) / DAY) * DAY;
   const week = portfolioPoints(histories.get('week'));
-  const discussionWindow = week && between(week,
-    nearest(week, dayEnd - DAY, tolerance, tolerance), nearest(week, dayEnd, tolerance, tolerance), 6 * HOUR);
+  let discussionWindow: Window | null = null;
+  let discussionDay = new Date(dayEnd - DAY).toISOString().slice(0, 10);
+  let discussionLookbackDays: number | null = null;
+  if (week) {
+    for (let back = 0; back < MAX_DISCUSSION_LOOKBACK_DAYS; back++) {
+      const endMs = dayEnd - back * DAY;
+      const startMs = endMs - DAY;
+      const candidate = between(week,
+        nearest(week, startMs, tolerance, tolerance), nearest(week, endMs, tolerance, tolerance), 6 * HOUR);
+      if (!candidate || candidate.start.equity <= 0) continue;
+      const delta = candidate.end.pnl - candidate.start.pnl;
+      if (!Number.isFinite(delta) || delta === 0) continue;
+      discussionWindow = candidate;
+      discussionDay = new Date(startMs).toISOString().slice(0, 10);
+      discussionLookbackDays = back;
+      break;
+    }
+  }
   function longer(name: 'week' | 'month' | 'allTime', period: number, margin: number, maxGap: number) {
     const points = portfolioPoints(histories.get(name));
     // The lifetime curve begins at the vault's first deposit, so a younger vault's whole history is the period.
@@ -136,8 +154,9 @@ export function readPortfolio(raw: unknown, now: number) {
   return {
     observedAt: new Date(end.time).toISOString(),
     dailyWindow,
-    discussionDay: new Date(dayEnd - DAY).toISOString().slice(0, 10),
+    discussionDay,
     discussionWindow,
+    discussionLookbackDays,
     return3yrPercent: qualifyingReturnPercent ?? threeYear?.percent ?? annual?.percent ?? null,
     historyYears: historyYears !== null && Number.isFinite(historyYears) ? Math.round(historyYears * 100) / 100 : null,
     qualifyingReturnPercent,

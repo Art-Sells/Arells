@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { FeedPerformance, FeedTradeIdea } from '../agentFeed';
+import type { FeedNews, FeedPerformance, FeedReplyTrade, FeedTradeIdea } from '../agentFeed';
 import { getServerS3 } from './awsS3';
 import { s3BucketNameOrThrow } from './s3Bucket';
+import { publicPortfolioStoragePrefix } from './publicPortfolioStorage';
 
 const PREFIX = 'ACF/human-agent-feed/v1/';
 const CONTROL = `${PREFIX}control.json`;
@@ -17,6 +18,9 @@ export type SavedReply = {
   body: string;
   performance?: FeedPerformance;
   idea?: FeedTradeIdea;
+  /** Verified buy shown beside the reply. Public-pipeline threads store it this way. */
+  trade?: FeedReplyTrade;
+  newsSources?: FeedNews[];
 };
 
 export type SavedThread = {
@@ -25,6 +29,7 @@ export type SavedThread = {
   authorId: string;
   body: string;
   performance: FeedPerformance;
+  newsSources?: FeedNews[];
   // A bounded linear conversation, projected as nested replies on read.
   replies: SavedReply[];
 };
@@ -135,6 +140,69 @@ export function reserveFeedPost(lease: Lease, id: string, postCap: number, deadl
     return state.postClaims.length >= postCap ? { result: false }
       : { next: { ...state, postClaims: [...state.postClaims, id] }, result: true };
   });
+}
+
+// Local-only diagnostics for connected-member generation. Stores status and skip reasons, never portfolio values.
+const ACTIVITY = `${publicPortfolioStoragePrefix('human-agent-feed')}activity.json`;
+const ACTIVITY_TICKS = 24;
+const ACTIVITY_REJECTIONS = 36;
+const ACTIVITY_TEXT = 180;
+
+export type AgentFeedActivityTick = {
+  at: string;
+  status: string;
+  postsPublished: number;
+  providerCalls: number;
+  rejections: string[];
+  notes: string[];
+};
+
+export type AgentFeedActivityLog = {
+  updatedAt: string;
+  lastCheckedAt: string;
+  lastStatus: string;
+  counts: Record<string, number>;
+  ticks: AgentFeedActivityTick[];
+  rejections: { at: string; reason: string }[];
+};
+
+const clipActivity = (value: string) => value.replace(/\s+/g, ' ').trim().slice(0, ACTIVITY_TEXT);
+
+export async function readAgentFeedActivity(): Promise<AgentFeedActivityLog | null> {
+  const log = (await getJson<AgentFeedActivityLog>(ACTIVITY))?.value;
+  return log?.lastCheckedAt ? log : null;
+}
+
+export async function recordAgentFeedTick(tick: {
+  status: string;
+  postsPublished: number;
+  providerCalls: number;
+  rejections: readonly string[];
+  notes: readonly string[];
+  acquired: boolean;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  const status = clipActivity(tick.status) || 'unknown';
+  const rejections = tick.rejections.map(clipActivity).filter(Boolean).slice(0, 8);
+  const notes = tick.notes.map(clipActivity).filter(Boolean).slice(0, 12);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await getJson<AgentFeedActivityLog>(ACTIVITY);
+    const log: AgentFeedActivityLog = current?.value?.lastCheckedAt ? current.value
+      : { updatedAt: now, lastCheckedAt: now, lastStatus: 'idle', counts: {}, ticks: [], rejections: [] };
+    const next: AgentFeedActivityLog = {
+      updatedAt: now,
+      lastCheckedAt: now,
+      lastStatus: status,
+      counts: { ...log.counts, [status]: (log.counts[status] ?? 0) + 1 },
+      // Busy and already-ran checks only move the counters, so the recent-tick list stays readable.
+      ticks: tick.acquired
+        ? [...log.ticks, { at: now, status, postsPublished: tick.postsPublished, providerCalls: tick.providerCalls, rejections, notes }]
+          .slice(-ACTIVITY_TICKS)
+        : log.ticks,
+      rejections: [...log.rejections, ...rejections.map((reason) => ({ at: now, reason }))].slice(-ACTIVITY_REJECTIONS),
+    };
+    if (await putJson(ACTIVITY, next, current?.etag)) return;
+  }
 }
 
 export function finishFeedLease(lease: Lease, completed: boolean): Promise<void> {

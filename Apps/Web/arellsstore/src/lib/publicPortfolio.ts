@@ -47,6 +47,8 @@ export type PublicPortfolioSnapshot = {
   performance: FeedPerformance | null;
   discussionDay?: string;
   discussionPerformance?: FeedPerformance | null;
+  /** Days back from the latest completed day to the discussion day; 0 when that day moved. Null when no move was found. */
+  discussionLookbackDays?: number | null;
   pnlUsd: Record<PortfolioRange, number | null>;
   /** Fund agents keep price % for Gained/Lost; dollars are AUM × that % when net assets are known. */
   pnlPercent?: Record<PortfolioRange, number | null>;

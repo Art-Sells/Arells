@@ -10,6 +10,8 @@ const DAY = 24 * HOUR;
 /** A long weekend plus a market holiday. */
 export const MAX_FUND_PRICE_AGE = 6 * DAY;
 const RANGE_DAYS = { '1wk': 7, '1mnth': 30, '3mnth': 90, '1yr': 365 } as const;
+/** Days searched backward for the most recent discussion day with a real move (same cap as members). */
+const MAX_DISCUSSION_LOOKBACK_DAYS = 7;
 // Weekends and holidays leave no close on many boundaries; the nearest earlier close is used.
 const RANGE_TOLERANCE = 5 * DAY;
 const MIN_TRADE_WEIGHT = 0.25;
@@ -163,19 +165,29 @@ export function fundReturns(closes: FundClose[], now: number, netAssets: number 
   const qualifyingReturnPercent = return6yrPercent !== null && Number.isFinite(return6yrPercent)
     ? return6yrPercent
     : null;
-  // Agents are compared over the same completed UTC day. Between sessions a fund's value
-  // is its last official close, so each midnight takes the close before it, and a day with
-  // no session (weekend, holiday, missing bar) has no discussion return at all.
+  // Agents are compared over a completed UTC day. Between sessions a fund's value is its last
+  // official close, so each midnight takes the close before it. A day with no session (weekend,
+  // holiday, missing bar) or no move steps back one day at a time to the most recent day that
+  // did move; the lookback is recorded on the snapshot. A flat day is never discussed.
   const dayEnd = Math.floor((now - DISCUSSION_SAMPLE_TOLERANCE_MS) / DAY) * DAY;
+  let discussion: { start: number; end: number; changePercent: number; lookbackDays: number } | null = null;
+  for (let back = 0; back < MAX_DISCUSSION_LOOKBACK_DAYS && !discussion; back++) {
+    const end = dayEnd - back * DAY;
+    const start = end - DAY;
+    const opening = closeAtOrBefore(closes, start);
+    const closing = closeAtOrBefore(closes, end);
+    if (!opening || !closing || closing.time <= start) continue;
+    const changePercent = percentChange(opening, closing);
+    if (Number.isFinite(changePercent) && changePercent !== 0) discussion = { start, end, changePercent, lookbackDays: back };
+  }
   const dayStart = dayEnd - DAY;
-  const opening = closeAtOrBefore(closes, dayStart);
-  const closing = closeAtOrBefore(closes, dayEnd);
   return {
     performance: { changePercent: pnlPercent['24hr']!, ...periodOf(previous.time, last.time) },
-    discussionDay: new Date(dayStart).toISOString().slice(0, 10),
-    discussionPerformance: opening && closing && closing.time > dayStart
-      ? { changePercent: percentChange(opening, closing), ...periodOf(dayStart, dayEnd) }
+    discussionDay: new Date(discussion?.start ?? dayStart).toISOString().slice(0, 10),
+    discussionPerformance: discussion
+      ? { changePercent: discussion.changePercent, ...periodOf(discussion.start, discussion.end) }
       : null,
+    discussionLookbackDays: discussion ? discussion.lookbackDays : null,
     pnlPercent,
     return3yrPercent,
     return6yrPercent,

@@ -21,21 +21,95 @@ const SOURCES = [
     articlePath: /^\/story\/[a-z0-9-]+-[a-f0-9]{8}\/?$/,
   },
 ] as const;
+const EXTRA_MOVE_SOURCES: readonly Source[] = [
+  {
+    publisher: 'Decrypt',
+    feedUrl: 'https://decrypt.co/feed',
+    hosts: ['decrypt.co', 'www.decrypt.co'],
+    articlePath: /^\/\d+\/[a-z0-9-]+\/?$/,
+  },
+  {
+    publisher: 'CryptoSlate',
+    feedUrl: 'https://cryptoslate.com/feed/',
+    hosts: ['cryptoslate.com', 'www.cryptoslate.com'],
+    articlePath: /^\/[a-z0-9-]+\/?$/,
+  },
+  {
+    publisher: 'Investing.com',
+    feedUrl: 'https://www.investing.com/rss/news_301.rss',
+    hosts: ['investing.com', 'www.investing.com'],
+    articlePath: /^\/news\/[a-z0-9-]+\/[a-z0-9-]+-\d+\/?$/,
+  },
+  {
+    publisher: 'Investing.com',
+    feedUrl: 'https://www.investing.com/rss/news_25.rss',
+    hosts: ['investing.com', 'www.investing.com'],
+    articlePath: /^\/news\/[a-z0-9-]+\/[a-z0-9-]+-\d+\/?$/,
+  },
+];
+const ALL_KNOWN_SOURCES: readonly Source[] = [...SOURCES, ...EXTRA_MOVE_SOURCES];
 type Source = {
   publisher: string;
   feedUrl: string;
   hosts: readonly string[];
   articlePath: RegExp;
   google?: boolean;
+  bing?: boolean;
 };
 
 const GOOGLE_HOSTS = ['news.google.com'] as const;
 const GOOGLE_PATH = /^\/(?:rss\/)?articles\/[A-Za-z0-9._=-]+\/?$/;
+const BING_PUBLISHER_HOSTS = [
+  'reuters.com', 'www.reuters.com',
+  'bloomberg.com', 'www.bloomberg.com',
+  'cnbc.com', 'www.cnbc.com',
+  'wsj.com', 'www.wsj.com',
+  'ft.com', 'www.ft.com',
+  'barrons.com', 'www.barrons.com',
+  'forbes.com', 'www.forbes.com',
+  'businessinsider.com', 'www.businessinsider.com',
+  'finance.yahoo.com',
+  'msn.com', 'www.msn.com',
+  'fool.com', 'www.fool.com',
+  'coindesk.com', 'www.coindesk.com',
+  'seekingalpha.com', 'www.seekingalpha.com',
+  'benzinga.com', 'www.benzinga.com',
+  'investing.com', 'www.investing.com',
+  'thestreet.com', 'www.thestreet.com',
+  'investors.com', 'www.investors.com',
+  'morningstar.com', 'www.morningstar.com',
+  'zacks.com', 'www.zacks.com',
+  'tipranks.com', 'www.tipranks.com',
+  'fxstreet.com', 'www.fxstreet.com',
+  'financefeeds.com', 'www.financefeeds.com',
+  'beincrypto.com', 'www.beincrypto.com',
+  'ambcrypto.com', 'www.ambcrypto.com',
+  'cryptopotato.com', 'www.cryptopotato.com',
+  'cryptonews.com', 'www.cryptonews.com',
+  'dlnews.com', 'www.dlnews.com',
+  'u.today', 'www.u.today',
+  'coingape.com', 'www.coingape.com',
+  'coinpedia.org', 'www.coinpedia.org',
+  'newsbtc.com', 'www.newsbtc.com',
+  'bitcoinist.com', 'www.bitcoinist.com',
+  'zycrypto.com', 'www.zycrypto.com',
+  'blockworks.co', 'www.blockworks.co',
+  'unchainedcrypto.com', 'www.unchainedcrypto.com',
+  'protos.com', 'www.protos.com',
+  'stocktwits.com', 'www.stocktwits.com',
+  '247wallst.com', 'www.247wallst.com',
+  'nasdaq.com', 'www.nasdaq.com',
+  'kiplinger.com', 'www.kiplinger.com',
+  'abcnews.go.com', 'apnews.com', 'www.apnews.com',
+] as const;
+const BING_ARTICLE_PATH = /^\/[A-Za-z0-9._~/-]{2,300}$/;
 const PUBLISHER_NAME = /^[A-Za-z0-9][A-Za-z0-9 .,'’&+-]{1,60}$/;
 
 const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 1_400;
 const GOOGLE_TIMEOUT_MS = 2_500;
+const GOOGLE_BACKOFF_MS = 2 * 60_000;
+const BING_TIMEOUT_MS = 2_000;
 const CACHE_MS = 5 * 60_000;
 const RETRY_MS = 60_000;
 const MAX_FEED_BYTES = 1_048_576;
@@ -204,11 +278,20 @@ function splitGoogleTitle(title: string): { title: string; publisher: string | n
 
 function safeUrl(source: Source, value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 2_048) return null;
-  const link = value.trim();
+  let link = value.trim();
+  if (source.bing && /^https?:\/\/(?:www\.)?bing\.com\/news\/apiclick\.aspx\?/i.test(link)) {
+    try {
+      const target = new URL(link).searchParams.get('url');
+      if (!target) return null;
+      link = target.trim();
+    } catch {
+      return null;
+    }
+  }
   if (/[\s\\\p{C}]/u.test(link)) return null;
   // Match the raw authority and path as well, so credentials, lookalike
   // domains, encoded separators and path normalization cannot hide in a link.
-  const parts = /^https:\/\/([a-z0-9.]+)(\/[^?#]*)(?:[?#].*)?$/.exec(link);
+  const parts = /^https:\/\/([a-z0-9.-]+)(\/[^?#]*)(?:[?#].*)?$/.exec(link);
   if (!parts) return null;
   try {
     const url = new URL(link);
@@ -232,6 +315,7 @@ const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 
 function rssTime(value: string): number {
   const date = value.trim();
+  if (/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(date)) return isoTime(`${date.replace(' ', 'T')}Z`);
   const rfc = /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d\d:\d\d:\d\d) (GMT|UTC|[+-]\d{4})$/.exec(date);
   if (!rfc) return isoTime(date);
   const [, day, month, year, time, zone] = rfc;
@@ -248,6 +332,16 @@ function googleSource(query: string): Source {
     hosts: GOOGLE_HOSTS,
     articlePath: GOOGLE_PATH,
     google: true,
+  };
+}
+
+function bingSource(query: string): Source {
+  return {
+    publisher: '',
+    feedUrl: `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss`,
+    hosts: BING_PUBLISHER_HOSTS,
+    articlePath: BING_ARTICLE_PATH,
+    bing: true,
   };
 }
 
@@ -269,15 +363,15 @@ export function copyPublicFeedNews(news: FeedNews): FeedNews | null {
   const title = safeTitle(news.title);
   const time = typeof news.publishedAt === 'string' ? isoTime(news.publishedAt) : NaN;
   if (!title || !Number.isFinite(time) || !mentionsAsset(market, title)) return null;
-  const known = SOURCES.find(({ publisher }) => publisher === news?.publisher);
+  const known = ALL_KNOWN_SOURCES.find(({ publisher }) => publisher === news?.publisher);
   if (known) {
     const url = safeUrl(known, news.url);
     return url ? { symbol, title, publisher: known.publisher, url, publishedAt: new Date(time).toISOString() } : null;
   }
   const publisher = safePublisher(news.publisher);
-  const google = googleSource(symbol);
-  const url = publisher ? safeUrl(google, news.url) : null;
-  if (!publisher || !url) return null;
+  if (!publisher) return null;
+  const url = safeUrl(googleSource(symbol), news.url) ?? safeUrl(bingSource(symbol), news.url);
+  if (!url) return null;
   return { symbol, title, publisher, url, publishedAt: new Date(time).toISOString() };
 }
 
@@ -300,8 +394,9 @@ function parseFeed(source: Source, xml: string): Headline[] {
     if (path.length === 2 && path[0] === 'rss' && name === 'channel') rss = true;
     if (path.length === 3 && rss && path[1] === 'channel' && name === 'item' && items++ < MAX_ITEMS) item = {};
     if (!item) return;
-    if (path.length === 4 && (name === 'title' || name === 'link' || name === 'pubDate' || (source.google && name === 'source'))) {
-      field = name;
+    if (path.length === 4 && (name === 'title' || name === 'link' || name === 'pubDate' ||
+        (source.google && name === 'source') || (source.bing && name === 'News:Source'))) {
+      field = name === 'News:Source' ? 'source' : name;
       item[field] = field in item ? null : '';
     } else if (field) {
       item[field] = null; // Only accept scalar metadata, never markup.
@@ -323,6 +418,9 @@ function parseFeed(source: Source, xml: string): Headline[] {
         const split = splitGoogleTitle(title);
         publisher = safePublisher(item.source) ?? split.publisher ?? '';
         title = cleanHeadline(split.title, publisher || split.publisher);
+      } else if (source.bing && title) {
+        publisher = safePublisher(item.source) ?? '';
+        title = cleanHeadline(title, publisher || null);
       } else if (title) {
         title = cleanHeadline(title, publisher || null);
       }
@@ -345,7 +443,7 @@ async function fetchFeed(source: Source, signal: AbortSignal): Promise<Headline[
   try {
     const response = await fetch(source.feedUrl, {
       signal, redirect: 'error', cache: 'no-store', credentials: 'omit',
-      headers: source.google ? { 'User-Agent': 'ArellsFeed/1.0' } : undefined,
+      headers: source.google || source.bing ? { 'User-Agent': 'ArellsFeed/1.0' } : undefined,
     });
     if (!response.ok || Number(response.headers.get('content-length')) > MAX_FEED_BYTES) {
       void response.body?.cancel().catch(() => undefined);
@@ -373,6 +471,7 @@ async function fetchFeed(source: Source, signal: AbortSignal): Promise<Headline[
 
 type CacheEntry = { headlines?: Headline[]; expiresAt: number; pending?: Promise<Headline[] | undefined> };
 const feedCache = new Map<string, CacheEntry>();
+let googleBackoffUntil = 0;
 
 function loadFeed(source: Source, timeoutMs = TIMEOUT_MS): Promise<Headline[] | undefined> {
   const cached = feedCache.get(source.feedUrl);
@@ -389,6 +488,9 @@ function loadFeed(source: Source, timeoutMs = TIMEOUT_MS): Promise<Headline[] | 
   });
   const pending = Promise.race([timeout, fetchFeed(source, controller.signal)]).then((headlines) => {
     clearTimeout(timer);
+    if (source.google && headlines === undefined) {
+      googleBackoffUntil = Date.now() + GOOGLE_BACKOFF_MS;
+    }
     feedCache.set(source.feedUrl, { headlines, expiresAt: Date.now() + (headlines ? CACHE_MS : RETRY_MS) });
     return headlines;
   });
@@ -398,16 +500,17 @@ function loadFeed(source: Source, timeoutMs = TIMEOUT_MS): Promise<Headline[] | 
 
 export type ReportedAssetMove = FeedNews & { result: 'gain' | 'loss' };
 
+const CRYPTO_ONLY_RSS = new Set(['Cointelegraph', 'The Block', 'Decrypt', 'CryptoSlate']);
+
 function pickMoves(
   requested: readonly string[], reports: Headline[], direction?: 'gain' | 'loss',
 ): ReportedAssetMove[] {
   const matches: ReportedAssetMove[] = [];
   for (const symbol of requested) {
     for (const { time, title, publisher, url } of reports) {
-      const rssCrypto = publisher === 'Cointelegraph' || publisher === 'The Block';
       const market = marketTicker(symbol) ?? symbol;
       if (publisher === 'MarketWatch' && !STOCKS.has(market)) continue;
-      if (rssCrypto && STOCKS.has(market)) continue;
+      if (CRYPTO_ONLY_RSS.has(publisher) && STOCKS.has(market)) continue;
       const result = reportedMove(symbol, title);
       if (!result || (direction && result !== direction)) continue;
       matches.push({ symbol, result, title, publisher, url, publishedAt: new Date(time).toISOString() });
@@ -417,18 +520,28 @@ function pickMoves(
   return matches;
 }
 
+async function searchAssetNews(symbol: string, after: string, before: string): Promise<Headline[] | undefined> {
+  if (Date.now() >= googleBackoffUntil) {
+    const google = await loadFeed(googleSource(`${searchName(symbol)} after:${after} before:${before}`), GOOGLE_TIMEOUT_MS);
+    if (google !== undefined) return google;
+  }
+  const market = marketTicker(symbol) ?? symbol;
+  const query = STOCKS.has(market) ? `${searchName(symbol)} stock` : `${searchName(symbol)} price`;
+  return loadFeed(bingSource(query), BING_TIMEOUT_MS);
+}
+
 async function collectAssetMoves(
   requested: readonly string[], start: number, end: number, includeRss: boolean, direction?: 'gain' | 'loss',
 ): Promise<ReportedAssetMove[]> {
   const after = utcDay(start);
   const before = utcDay(end + DAY_MS);
-  const googleFeeds = await Promise.all(requested.map((symbol) =>
-    loadFeed(googleSource(`${searchName(symbol)} after:${after} before:${before}`), GOOGLE_TIMEOUT_MS)));
+  const searchFeeds = await Promise.all(requested.map((symbol) => searchAssetNews(symbol, after, before)));
   const rssSources = includeRss
-    ? SOURCES.filter(({ publisher }) => publisher !== 'MarketWatch' || requested.some((symbol) => STOCKS.has(marketTicker(symbol) ?? symbol)))
+    ? ALL_KNOWN_SOURCES.filter(({ publisher }) =>
+        publisher !== 'MarketWatch' || requested.some((symbol) => STOCKS.has(marketTicker(symbol) ?? symbol)))
     : [];
   const rssFeeds = await Promise.all(rssSources.map((source) => loadFeed(source)));
-  const reports = [...googleFeeds, ...rssFeeds].flatMap((feed) => feed ?? [])
+  const reports = [...searchFeeds, ...rssFeeds].flatMap((feed) => feed ?? [])
     .filter(({ time }) => time >= start && time <= end).sort((a, b) => b.time - a.time);
   return pickMoves(requested, reports, direction);
 }
@@ -444,7 +557,7 @@ export async function getPublicFeedAssetMoves(
   const have = new Set(found.map(({ symbol }) => symbol));
   const missing = requested.filter((symbol) => !have.has(symbol));
   if (!missing.length || start <= DAY_MS) return found;
-  const older = await collectAssetMoves(missing, Math.max(0, start - 14 * DAY_MS), start - 1, false, direction);
+  const older = await collectAssetMoves(missing, Math.max(0, start - 14 * DAY_MS), start - 1, true, direction);
   const bySymbol = new Map([...older, ...found].map((report) => [report.symbol, report]));
   return requested.flatMap((symbol) => {
     const report = bySymbol.get(symbol);

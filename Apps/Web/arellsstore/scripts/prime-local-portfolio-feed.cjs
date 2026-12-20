@@ -32,11 +32,9 @@ function loadServices() {
   const { getGrokFeedTextProvider } = require('../src/lib/server/agentFeedText');
   const { syncPublicPortfolioSnapshots } = require('../src/lib/server/publicPortfolios');
   const { generatePublicPortfolioFeed, readPublicPortfolioFeed } = require('../src/lib/server/publicPortfolioFeed');
-  const { generateAgentFeed } = require('../src/lib/server/agentConversations');
   return {
     provider: getGrokFeedTextProvider(undefined, 'public-feed'),
     syncPublicPortfolioSnapshots,
-    generateAgentFeed,
     generatePublicPortfolioFeed,
     readPublicPortfolioFeed,
   };
@@ -57,14 +55,8 @@ async function main() {
     console.log('[local conversations] Portfolio sync:', JSON.stringify(sync));
   }
   async function updateFeed(options) {
-    const { provider, generateAgentFeed, generatePublicPortfolioFeed } = loadServices();
+    const { provider, generatePublicPortfolioFeed } = loadServices();
     if (!provider) throw new Error('Configure a server-side Grok API key to publish discussions.');
-    // Connected members post first on every tick; a member failure must not block public discussions.
-    const members = await generateAgentFeed(provider).catch((error) => {
-      console.error('[local conversations] Member publication failed:', error?.message ?? error);
-      return null;
-    });
-    console.log('[local conversations] Member publication:', JSON.stringify(members));
     const result = await generatePublicPortfolioFeed(provider, {
       ...options,
       postSpacingMs: FEED_INTERVAL_MS,
@@ -96,8 +88,13 @@ async function main() {
           // Keep the five-second cadence even after a cap miss; a new local retryRevision clears calls.
           if (result.status === 'daily-cap') nextFeed = Date.now() + FEED_INTERVAL_MS;
         } catch (error) {
-          const { provider } = loadServices();
-          if (!provider) nextFeed = Math.max(nextFeed, nextSync);
+          let hasProvider = true;
+          try {
+            hasProvider = Boolean(loadServices().provider);
+          } catch {
+            // Do not crash the watch loop if a file is mid-edit and fails to transpile.
+          }
+          if (!hasProvider) nextFeed = Math.max(nextFeed, nextSync);
           reportError(error);
         }
       }

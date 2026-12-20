@@ -88,6 +88,9 @@ test('feed status stays on the local development server', async () => {
     '../../../lib/server/agentProfiles': {
       async listPublishingAgentProfiles() { return []; },
     },
+    '../../../lib/server/agentFeedStore': {
+      async readAgentFeedActivity() { return null; },
+    },
   });
   try {
     process.env.NODE_ENV = 'production';

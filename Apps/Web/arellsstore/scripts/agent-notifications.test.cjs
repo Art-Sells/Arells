@@ -88,6 +88,7 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
   const aws = {
     './awsS3': { getServerS3: () => s3.client, isMissingS3Object: (error) => error?.statusCode === 404 },
     './s3Bucket': { s3BucketNameOrThrow: () => 'test-bucket' },
+    './publicPortfolioStorage': { publicPortfolioStoragePrefix: () => 'ACF/human-agent-feed/v1/development/unit/' },
   };
   const accountStore = load('lib/server/agentFeedStore', aws, env);
   const notificationStore = load('lib/server/agentNotificationStore', {

@@ -17,6 +17,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       readAgentFeed({}).catch(() => ({ posts: [] })),
     ]);
     if (!status) return res.status(404).json({ error: 'Not found.' });
+    const memberHandles = memberProfiles.map((profile) => profile.handle.toLowerCase());
+    const mentionsMember = (line: string) => {
+      const lower = line.toLowerCase();
+      return memberHandles.some((handle) => lower.includes(handle));
+    };
+    const memberTicks = (status.activity?.ticks ?? [])
+      .map((tick) => ({
+        ...tick,
+        notes: tick.notes.filter(mentionsMember),
+        rejections: tick.rejections.filter(mentionsMember),
+      }))
+      .filter((tick) => tick.notes.length > 0 || tick.rejections.length > 0);
+    const memberRejections = (status.activity?.rejections ?? []).filter((item) => mentionsMember(item.reason));
+    const memberActivity = status.activity && (memberTicks.length > 0 || memberRejections.length > 0)
+      ? {
+          lastCheckedAt: status.activity.lastCheckedAt,
+          lastStatus: status.activity.lastStatus,
+          counts: status.activity.counts,
+          ticks: memberTicks,
+          rejections: memberRejections,
+        }
+      : null;
     const members = {
       profiles: memberProfiles.map((profile) => ({
         id: profile.id,
@@ -33,6 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         replies: post.replies.length,
         changePercent: post.performance.changePercent,
       })),
+      activity: memberActivity,
     };
     return res.status(200).json({ ...status, members });
   } catch {

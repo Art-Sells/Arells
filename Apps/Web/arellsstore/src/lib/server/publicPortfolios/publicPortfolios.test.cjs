@@ -154,7 +154,7 @@ test('fund closes keep their trading date, wait for the New York close and must 
   assert.throws(() => fund.readFundCloses({ status: 'OK', results: [] }, now), /Invalid/);
 });
 
-test('fund returns use the close before each boundary, a young fund reports its whole history, and weekends have no discussion return', () => {
+test('fund returns use the close before each boundary, a young fund reports its whole history, and weekends step back to the last session', () => {
   const daily = [];
   for (let time = Date.parse('2026-06-01T12:00:00Z'); time <= Date.parse('2026-12-08T12:00:00Z'); time += DAY) {
     const day = new Date(time).getUTCDay();
@@ -187,8 +187,12 @@ test('fund returns use the close before each boundary, a young fund reports its 
   assert.equal(fund.withFundDollarReturns(returns, 10_000).pnlUsd['24hr'], 10_000 * (returns.pnlPercent['24hr'] / 100));
   const sunday = Date.parse('2026-12-07T03:00:00Z');
   const weekend = fund.fundReturns(fund.readFundCloses(bars(...daily.filter(([date]) => date <= '2026-12-04')), sunday), sunday);
-  assert.equal(weekend.discussionDay, '2026-12-06');
-  assert.equal(weekend.discussionPerformance, null);
+  // Saturday and Sunday have no session; the discussion day is Friday's move, two days back.
+  assert.equal(weekend.discussionDay, '2026-12-04');
+  assert.equal(weekend.discussionPerformance.periodStart, '2026-12-04T00:00:00.000Z');
+  assert.equal(weekend.discussionPerformance.periodEnd, '2026-12-05T00:00:00.000Z');
+  assert.equal(weekend.discussionLookbackDays, 2);
+  assert.equal(returns.discussionLookbackDays, 0);
 });
 
 test('ARK files give holdings and actual trades; other funds infer trades only beyond the creation and redemption flow', () => {

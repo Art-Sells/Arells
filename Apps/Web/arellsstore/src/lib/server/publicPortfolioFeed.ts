@@ -20,8 +20,13 @@ import {
 import {
   EVIDENCE_CLOSINGS, OPEN_POSITION_CLOSINGS,
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
-  evidenceAssetName, isBarePublicPortfolioRecap, validatePublicFeedText, type DraftWording, type PublicFeedEvidence,
+  evidenceAssetName, isBarePublicPortfolioRecap, memberSnapshotToPublicSnapshot, validatePublicFeedText,
+  type DraftWording, type PublicFeedEvidence,
 } from './publicPortfolioFeedEvidence';
+import { listPublishingAgentProfiles, type AgentProfile } from './agentProfiles';
+import { publishSavedThread, readSavedThread, type SavedThread } from './agentFeedStore';
+import { readInvestmentSnapshot } from './investments';
+import { readMemberDiscussableReturn, readMemberSixYearReturnPercent } from './investments/memberReturns';
 import { copyPublicFeedNews, getPublicFeedAssetMoves, type ReportedAssetMove } from './publicPortfolioFeedNews';
 import {
   acquirePublicFeedLease, clearPendingPublicFeedDraft, finishPublicFeedLease, publicFeedDigest, publishPublicSavedThread,
@@ -778,6 +783,76 @@ function conversationFrom(
   ];
 }
 
+/** A connected member's evidence comes from their consented holdings and live return, the same numbers the profile shows. */
+async function readMemberEvidence(
+  profile: AgentProfile,
+  now: number,
+  symbols: Set<string>,
+): Promise<{ evidence: PublicFeedEvidence | null; note?: string }> {
+  const snapshot = await readInvestmentSnapshot(profile.email).catch(() => null);
+  if (!snapshot) return { evidence: null, note: `${profile.handle}: skipped because no investment snapshot has been read yet.` };
+  const result = await readMemberDiscussableReturn(snapshot, now).catch(() => null);
+  if (!result) return { evidence: null, note: `${profile.handle}: skipped because live prices could not be read.` };
+  if (result.kind === 'skip') return { evidence: null, note: `${profile.handle}: skipped because ${result.reason}.` };
+  const agent = { handle: profile.handle, name: profile.name, avatarUrl: profile.avatarUrl, sourceUrl: '' };
+  const publicSnapshot = memberSnapshotToPublicSnapshot(
+    snapshot, profile.sharedSymbols, result.value, now, result.value.lookbackDays,
+  );
+  addPublicFeedSymbols(publicSnapshot, symbols);
+  const evidence = buildPublicFeedEvidence(agent, publicSnapshot, now);
+  if (!evidence) {
+    return {
+      evidence: null,
+      note: `${profile.handle}: skipped because no consented non-stablecoin holdings were eligible.`,
+    };
+  }
+  const note = result.value.lookbackDays > 0
+    ? `${profile.handle}: no move in the last 24 hours, so this uses ${result.value.periodStart.slice(0, 10)} to ${result.value.periodEnd.slice(0, 10)}.`
+    : undefined;
+  return { evidence, note };
+}
+
+/** Member threads store profile ids as authors. Public roster agents keep their handle, which the member feed already reads. */
+function toMemberThread(thread: SavedPublicThread, authorId: (handle: string) => string): SavedThread {
+  return {
+    id: thread.id,
+    createdAt: thread.createdAt,
+    authorId: authorId(thread.handle),
+    body: thread.body,
+    performance: thread.performance,
+    ...(thread.newsSources?.length ? { newsSources: thread.newsSources } : {}),
+    replies: thread.replies.map((reply) => ({
+      id: reply.id,
+      authorId: authorId(reply.handle),
+      body: reply.body,
+      ...(reply.performance ? { performance: reply.performance } : {}),
+      ...(reply.trade ? { trade: reply.trade } : {}),
+      ...(reply.newsSources?.length ? { newsSources: reply.newsSources } : {}),
+    })),
+  };
+}
+
+/** Reads a saved member thread into the shape the generator checks for repeats and comment counts. */
+function fromMemberThread(thread: SavedThread, handleFor: (authorId: string) => string): SavedPublicThread {
+  return {
+    id: thread.id,
+    createdAt: thread.createdAt,
+    handle: handleFor(thread.authorId),
+    body: thread.body,
+    performance: thread.performance,
+    ...(thread.newsSources?.length ? { newsSources: thread.newsSources } : {}),
+    replies: thread.replies.map((reply) => ({
+      id: reply.id,
+      handle: handleFor(reply.authorId),
+      body: reply.body,
+      createdAt: thread.createdAt,
+      ...(reply.performance ? { performance: reply.performance } : {}),
+      ...(reply.trade ? { trade: reply.trade } : {}),
+      ...(reply.newsSources?.length ? { newsSources: reply.newsSources } : {}),
+    })),
+  };
+}
+
 export async function generatePublicPortfolioFeed(
   provider: AgentFeedTextProvider,
   options: {
@@ -845,12 +920,37 @@ export async function generatePublicPortfolioFeed(
       const evidence = evidenceByHandle.get(agent.handle);
       return evidence ? [evidence] : [];
     });
-    if (!candidates.length) {
+    // Connected members are authors in this same pipeline. Their threads are saved to the member store.
+    const members = await listPublishingAgentProfiles(100).catch(() => [] as AgentProfile[]);
+    const memberProfiles = new Map(members.map((profile) => [profile.handle, profile]));
+    const memberHandleById = new Map(members.map((profile) => [profile.id, profile.handle]));
+    const memberResults = await Promise.all(members.map((profile) =>
+      withinPublicFeedDeadline(Math.min(workDeadline, Date.now() + 30_000), () => readMemberEvidence(profile, now, symbols))
+        .catch(() => ({ evidence: null, note: `${profile.handle}: timed out reading live portfolio return.` })),
+    ));
+    const memberEvidence: PublicFeedEvidence[] = [];
+    for (const item of memberResults) {
+      if (item.note) notes.push(item.note);
+      if (item.evidence) memberEvidence.push(item.evidence);
+    }
+    for (const evidence of memberEvidence) evidenceByHandle.set(evidence.agent.handle, evidence);
+    const memberHandles = new Set(memberEvidence.map(({ agent }) => agent.handle));
+    const authorCandidates = [...memberEvidence, ...candidates];
+    if (!authorCandidates.length) {
       notes.push('No agent had a fresh snapshot with an eligible discussion result.');
       tickStatus = 'no-new-posts';
       return { status: tickStatus, postsPublished, providerCalls };
     }
-    const observed = await Promise.all(candidates.map(async (owner) => {
+    const observed = await Promise.all(authorCandidates.map(async (owner) => {
+      if (memberHandles.has(owner.agent.handle)) {
+        const id = threadId(owner.agent.handle, today);
+        const member = await readSavedThread(id).catch(() => null);
+        if (member) notes.push(`${owner.agent.handle}: already posted for ${today}.`);
+        return {
+          owner, id,
+          saved: member ? fromMemberThread(member, (authorId) => memberHandleById.get(authorId) ?? authorId) : null,
+        };
+      }
       const id = dailyId(owner);
       const saved = await readPublicSavedThread(id, workDeadline) ??
         (owner.cohort.includes(':') ? await readPublicSavedThread(threadId(owner.agent.handle, owner.cohort), workDeadline) : null);
@@ -858,11 +958,15 @@ export async function generatePublicPortfolioFeed(
     }));
     const count = (handle: string) => commentCounts.get(handle) ?? 0;
     // Older same-day threads can contain real comments that predate durable quota tracking.
+    // Single Top-100 across all accounts (roster + connected members combined).
+    const memberIds = members.map(({ id }) => id);
     let top100Ids: ReadonlySet<string>;
     if (isLeaderboardFreshForDay(savedBoard, today, {
+      requireMembers: members.length > 0,
+      currentMemberIds: memberIds,
       currentRosterIds: candidates.map(({ agent }) => agent.handle),
     })) {
-      top100Ids = new Set(savedBoard!.top100Ids);
+      top100Ids = new Set(savedBoard!.top100Ids.map((id) => memberHandleById.get(id) ?? id));
     } else {
       const missingHandles = roster.map((agent) => agent.handle).filter((handle) => !snapshotByHandle.has(handle));
       if (missingHandles.length && workDeadline - Date.now() > 6_000) {
@@ -879,13 +983,24 @@ export async function generatePublicPortfolioFeed(
           ? [{ id: agent.handle, kind: 'roster' as const, handle: agent.handle, qualifyingReturnPercent: score }]
           : [];
       });
-      const freshBoard = buildDailyLeaderboard(today, entries, {
-        includesMembers: false,
+      const memberScores = await Promise.all(members.map(async (profile) => {
+        const score = await withinPublicFeedDeadline(
+          Math.min(workDeadline, Date.now() + 6_000),
+          () => readMemberSixYearReturnPercent(profile.email, now),
+        ).catch(() => null);
+        return score !== null
+          ? { id: profile.id, kind: 'member' as const, handle: profile.handle, qualifyingReturnPercent: score }
+          : null;
+      }));
+      const memberEntries = memberScores.flatMap((entry) => entry ? [entry] : []);
+      const freshBoard = buildDailyLeaderboard(today, [...entries, ...memberEntries], {
+        includesMembers: true,
+        memberIdsChecked: memberIds,
         rosterIdsChecked: checkedRosterIds,
         now,
       });
       await writeDailyLeaderboard(freshBoard, workDeadline);
-      top100Ids = new Set(freshBoard.top100Ids);
+      top100Ids = new Set(freshBoard.top100Ids.map((id) => memberHandleById.get(id) ?? id));
       const freshAdvisors = freshBoard.top100Ids
         .filter((handle) => rosterByHandle.has(handle) && !evidenceByHandle.has(handle))
         .slice(0, TOP_ADVISORS_PER_RUN);
@@ -975,8 +1090,10 @@ export async function generatePublicPortfolioFeed(
     if (!claim.canGenerate) notes.push('Daily Grok call cap is used up, so this tick published nothing new.');
     else if (!pending.length) notes.push('No author was free to start: already posted today, still cooling down, or already saved.');
 
-    // Give agents that haven't had a generation attempt the first chance in the next batch.
-    pending.sort((a, b) => (postAttempts[a.id] ?? 0) - (postAttempts[b.id] ?? 0) ||
+    // Connected members go first so they don't wait behind 700 roster accounts; then agents with fewest attempts.
+    pending.sort((a, b) =>
+      Number(memberHandles.has(b.owner.agent.handle)) - Number(memberHandles.has(a.owner.agent.handle)) ||
+      (postAttempts[a.id] ?? 0) - (postAttempts[b.id] ?? 0) ||
       a.owner.performance.changePercent - b.owner.performance.changePercent);
     let mix = claim.mix;
     let recentThreads: SavedPublicThread[] | undefined;
@@ -985,8 +1102,11 @@ export async function generatePublicPortfolioFeed(
     let attemptedPreferredSide = false;
     while (remaining.length) {
       if (!hasTimeForUpdate()) break;
-      let position = remaining.findIndex(({ owner }) => matchesMix(owner.performance.changePercent));
-      let mixFallback = false;
+      const memberPos = remaining.findIndex(({ owner }) => memberHandles.has(owner.agent.handle));
+      let position = memberPos !== -1
+        ? memberPos
+        : remaining.findIndex(({ owner }) => matchesMix(owner.performance.changePercent));
+      let mixFallback = memberPos !== -1 && !matchesMix(remaining[memberPos].owner.performance.changePercent);
       if (position === -1) {
         // Wait if this tick already published a preferred-side post or a preferred-side author is cooling down to retry;
         // otherwise fall back so lopsided green/red days don't stall the feed.
@@ -1040,8 +1160,9 @@ export async function generatePublicPortfolioFeed(
         : owner.performance.changePercent > 0 ? 'gain' as const
         : undefined;
       const openerMoves = await (async () => {
-        const symbols = [...new Set(ownerMoveSymbols)];
+        const symbols = [...new Set(ownerMoveSymbols)].slice(0, 24);
         for (let index = 0; index < symbols.length; index += 8) {
+          if (workDeadline - Date.now() < 5_000) break;
           const reports = await getPublicFeedAssetMoves(
             symbols.slice(index, index + 8), todayStart, Date.now(), Date.now(), dayMove,
           );
@@ -1134,7 +1255,10 @@ export async function generatePublicPortfolioFeed(
         draftAngle: angle,
         ...(newsSources.length > 0 && { newsSources }),
       };
-      if (await publishPublicSavedThread(thread, publishDeadline)) {
+      const published = memberHandles.has(owner.agent.handle)
+        ? await publishSavedThread(toMemberThread(thread, (handle) => memberProfiles.get(handle)?.id ?? handle)).catch(() => false)
+        : await publishPublicSavedThread(thread, publishDeadline);
+      if (published) {
         postsPublished++;
         recentThreads.unshift(thread);
         if (recentThreads.length > RECENT_THREADS) recentThreads.pop();

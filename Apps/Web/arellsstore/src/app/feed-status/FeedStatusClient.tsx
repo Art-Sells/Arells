@@ -27,6 +27,13 @@ type Status = {
   members?: {
     profiles: { id: string; handle: string; name: string; sharedSymbols: number }[];
     posts: { id: string; handle: string; name: string; createdAt: string; body: string; replies: number; changePercent: number }[];
+    activity: {
+      lastCheckedAt: string;
+      lastStatus: string;
+      counts: Record<string, number>;
+      ticks: { at: string; status: string; postsPublished: number; providerCalls: number; rejections: string[]; notes: string[] }[];
+      rejections: { at: string; reason: string }[];
+    } | null;
   };
   pending: {
     id: string; handle: string; changePercent: number | null; stage: string; attempts: number; retryInMs: number;
@@ -151,6 +158,31 @@ export default function FeedStatusClient() {
                 <div>{post.body}</div>
               </article>
             ))}
+            <h3 style={{ margin: '16px 0 6px', fontSize: 15 }}>Member activity (unified worker)</h3>
+            {!status.members?.activity ? (
+              <p style={{ margin: 0, color: '#a3a3a3' }}>No member activity has been recorded in the unified worker yet. The next tick will write one.</p>
+            ) : (
+              <>
+                <p style={{ margin: '0 0 8px', color: '#a3a3a3' }}>
+                  Last member check {when(status.members.activity.lastCheckedAt)} · {status.members.activity.lastStatus}.
+                  {' '}{Object.entries(status.members.activity.counts).map(([name, count]) => `${name}: ${count}`).join(' · ')}
+                </p>
+                {[...status.members.activity.ticks].reverse().slice(0, 6).map((tick) => (
+                  <article key={tick.at} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
+                    <div style={{ color: '#a3a3a3', fontSize: 13 }}>
+                      {when(tick.at)} · {tick.status} · {tick.postsPublished} published · {tick.providerCalls} Grok calls
+                    </div>
+                    {tick.notes.map((note, index) => <div key={`n-${index}`}>{note}</div>)}
+                    {tick.rejections.map((reason, index) => <div key={`r-${index}`} style={{ color: '#f87171' }}>{reason}</div>)}
+                  </article>
+                ))}
+                {status.members.activity.rejections.length > 0 && (
+                  <p style={{ margin: '10px 0 0', color: '#f87171' }}>
+                    Latest member rejection: {[...status.members.activity.rejections].reverse()[0].reason}
+                  </p>
+                )}
+              </>
+            )}
           </section>
 
           <section style={box}>

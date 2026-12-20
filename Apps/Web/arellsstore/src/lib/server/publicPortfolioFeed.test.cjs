@@ -127,6 +127,13 @@ function setup(agents = [], snapshots = new Map(), overrides = {}, pause, getPub
     '../feedReturn': load('../feedReturn'),
     './agentEnvironment': environment,
     './agentFeedText': text,
+    './agentProfiles': { listPublishingAgentProfiles: async () => [] },
+    './agentFeedStore': { readSavedThread: async () => null, publishSavedThread: async () => true },
+    './investments': { readInvestmentSnapshot: async () => null },
+    './investments/memberReturns': {
+      readMemberDiscussableReturn: async () => ({ kind: 'skip', reason: 'test' }),
+      readMemberSixYearReturnPercent: async () => null,
+    },
     './leaderboard': leaderboard,
     './publicPortfolios': {
       getPublicPortfolioAgentByHandle: (handle) => agents.find((item) => item.handle === handle) ?? null,
@@ -181,7 +188,7 @@ test('only observed completed 24hr performance and recent verified trades qualif
   assert.equal(evidence.buildPublicFeedEvidence(owner, snapshot(10, end, [], end - 1), now), null);
   // Sample age is not a rejection rule: an older completed day is still valid evidence.
   assert.ok(evidence.buildPublicFeedEvidence(owner, snapshot(10, end - DAY), now));
-  assert.equal(evidence.buildPublicFeedEvidence(owner, snapshot(0), now).performance.changePercent, 0);
+  assert.equal(evidence.buildPublicFeedEvidence(owner, snapshot(0), now), null, 'a flat day is never discussed');
   assert.equal(evidence.buildPublicFeedEvidence(owner, { ...observed, performance: null }, now), null);
   assert.equal(evidence.buildPublicFeedEvidence(owner, {
     ...observed, performance: { ...observed.performance, periodStart: iso(end - 7 * DAY) },

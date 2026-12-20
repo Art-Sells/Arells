@@ -157,6 +157,7 @@ export async function fetchVaultSnapshot(
     discussionPerformance: discussion?.performance ?? (
       discussionFallback && Number.isFinite(discussionFallback.changePercent) ? discussionFallback : null
     ),
+    discussionLookbackDays: parsed.discussionLookbackDays,
     pnlUsd: { ...parsed.pnlUsd, '24hr': dailyAmount != null && Number.isFinite(dailyAmount) ? dailyAmount : null },
     pnlPercent: {
       ...parsed.pnlPercent,

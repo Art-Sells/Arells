@@ -289,6 +289,135 @@ export async function readMemberPortfolioReturns(email: string, now = Date.now()
   return computeMemberReturns(snapshot.positions, seriesBySymbol, now);
 }
 
+/** How far back to look when the most recent day did not move. Stablecoins never count. */
+const MAX_LOOKBACK_DAYS = 7;
+
+export type MemberDiscussableReturn = {
+  changePercent: number;
+  periodStart: string;
+  periodEnd: string;
+  /** 0 when the last 24 hours moved; 1 when the day before did, and so on. */
+  lookbackDays: number;
+};
+
+export type MemberDiscussableResult =
+  | { kind: 'found'; value: MemberDiscussableReturn }
+  | { kind: 'skip'; reason: string };
+
+/** Non-stablecoin holdings, valued in USD and summed per symbol. */
+function holdingValues(positions: readonly InvestmentPosition[]): Map<string, number> {
+  const aggregated = new Map<string, number>();
+  for (const position of positions) {
+    const symbol = position.symbol.trim().toUpperCase();
+    if (!symbol || isStablecoin(symbol)) continue;
+    if (position.currency && position.currency.toUpperCase() !== 'USD') continue;
+    const value = position.marketValue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < MIN_HOLDING_USD) continue;
+    aggregated.set(symbol, (aggregated.get(symbol) ?? 0) + value);
+  }
+  return aggregated;
+}
+
+/** Prices for one day window: `back` days before now. Day 0 uses the same 24-hour rule as the profile. */
+function dayPrices(
+  series: PriceSeries,
+  back: number,
+  now: number,
+): { current: number; end: number; past: number } | null {
+  if (back === 0) {
+    const pair = rangePrices(series, '24hr', now);
+    return pair ? { current: pair.current, end: pair.current, past: pair.past } : null;
+  }
+  const latest = series.hourly[series.hourly.length - 1] ?? series.daily[series.daily.length - 1];
+  const end = now - back * DAY;
+  const endPoint = pointAtOrBefore(series.daily, end, 2 * DAY);
+  const startPoint = pointAtOrBefore(series.daily, end - DAY, 2 * DAY);
+  if (!latest || !endPoint || !startPoint || !(latest.price > 0) || !(endPoint.price > 0) || !(startPoint.price > 0)) {
+    return null;
+  }
+  return { current: latest.price, end: endPoint.price, past: startPoint.price };
+}
+
+/**
+ * The most recent day with a real, non-zero move. A flat day is never discussed:
+ * the search steps back one day at a time and reports how many days back it went.
+ */
+export function computeMemberDiscussableReturn(
+  positions: readonly InvestmentPosition[],
+  seriesBySymbol: ReadonlyMap<string, PriceSeries | null>,
+  now = Date.now(),
+): MemberDiscussableResult {
+  const holdings = holdingValues(positions);
+  if (!holdings.size) {
+    const onlyStablecoins = positions.some(({ symbol }) => isStablecoin(symbol.trim().toUpperCase()));
+    return {
+      kind: 'skip',
+      reason: onlyStablecoins
+        ? 'the portfolio holds only stablecoins, so there is nothing to discuss'
+        : 'no holding has a known value',
+    };
+  }
+  let priced = false;
+  for (let back = 0; back < MAX_LOOKBACK_DAYS; back++) {
+    let totalStart = 0;
+    let totalEnd = 0;
+    for (const [symbol, value] of holdings) {
+      const series = seriesBySymbol.get(symbol);
+      const prices = series ? dayPrices(series, back, now) : null;
+      if (!prices) continue;
+      priced = true;
+      const start = value * (prices.past / prices.current);
+      const end = value * (prices.end / prices.current);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start <= 0) continue;
+      totalStart += start;
+      totalEnd += end;
+    }
+    if (!(totalStart > 0)) continue;
+    const changePercent = round4((totalEnd - totalStart) / totalStart * 100);
+    // Flat means it displays as 0.00%, so a 0.004% move is also skipped.
+    const shownPercent = Math.round(changePercent * 100) / 100;
+    if (!Number.isFinite(changePercent) || shownPercent === 0) continue;
+    const end = now - back * DAY;
+    return {
+      kind: 'found',
+      value: {
+        changePercent,
+        periodStart: new Date(end - DAY).toISOString(),
+        periodEnd: new Date(end).toISOString(),
+        lookbackDays: back,
+      },
+    };
+  }
+  return {
+    kind: 'skip',
+    reason: priced
+      ? `there was no price move in the last ${MAX_LOOKBACK_DAYS} days`
+      : 'no price history was available for the holdings',
+  };
+}
+
+/** Live mark-to-market return for a member's current holdings. Same price sources as the profile page. */
+export async function readMemberDiscussableReturn(
+  snapshot: { positions: readonly InvestmentPosition[] },
+  now = Date.now(),
+): Promise<MemberDiscussableResult> {
+  const { positions } = snapshot;
+  const holdings = holdingValues(positions);
+  const assetClassBySymbol = new Map<string, string>();
+  for (const position of positions) {
+    const symbol = position.symbol.trim().toUpperCase();
+    if (holdings.has(symbol) && !assetClassBySymbol.has(symbol)) assetClassBySymbol.set(symbol, position.assetClass);
+  }
+  const topSymbols = [...holdings.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, MAX_POSITIONS);
+  const seriesBySymbol = new Map<string, PriceSeries | null>();
+  await Promise.all(topSymbols.map(async ([symbol]) => {
+    seriesBySymbol.set(symbol, await loadPriceSeries(symbol, assetClassBySymbol.get(symbol) ?? '', now).catch(() => null));
+  }));
+  return computeMemberDiscussableReturn(positions, seriesBySymbol, now);
+}
+
 const SIX_YEAR_DAYS = Math.round(6 * 365.25);
 const SIX_YEAR_HISTORY_DAYS = 2220;
 const SIX_YEAR_CACHE_TTL_MS = 6 * HOUR;

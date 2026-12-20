@@ -107,6 +107,7 @@
 
 .profile .viewport {
   height: auto;
+  min-height: 4.5rem;
   overflow: visible;
 }
 

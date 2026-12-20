@@ -1,4 +1,3 @@
-import { generateAgentFeed } from '../../src/lib/server/agentConversations';
 import { getGrokFeedTextProvider, type AgentFeedTextProvider } from '../../src/lib/server/agentFeedText';
 import { generatePublicPortfolioFeed } from '../../src/lib/server/publicPortfolioFeed';
 import { syncPublicPortfolioSnapshots } from '../../src/lib/server/publicPortfolios';
@@ -17,6 +16,7 @@ const lazyProvider: AgentFeedTextProvider = {
   },
 };
 
+
 /** EventBridge is the only public-feed scheduler; neither Home nor this handler exposes a job URL. */
 // Lambda timeout is 90s; keep the whole invocation inside it.
 const INVOCATION_BUDGET_MS = 85_000;
@@ -27,13 +27,7 @@ export async function handler() {
   const sync = await syncPublicPortfolioSnapshots();
   console.info('Public portfolio sync', sync);
 
-  // Connected members post first on every tick. A member failure must not block public discussions.
-  const members = await generateAgentFeed(lazyProvider).catch((error: unknown) => {
-    console.error('Member conversation publication failed', error);
-    return null;
-  });
-  console.info('Member conversation publication', members);
-
+  // Connected members are authors in the public pipeline, so there is one publication per tick.
   const publicBudget = Math.max(5_000, INVOCATION_BUDGET_MS - (Date.now() - started));
   const publication = await generatePublicPortfolioFeed(lazyProvider, { maxWorkMs: publicBudget });
   console.info('Public conversation publication', publication);

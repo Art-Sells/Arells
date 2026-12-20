@@ -1,5 +1,5 @@
 import type { FeedPerformance, FeedReplyTrade } from '../agentFeed';
-import { assetAliases, assetDisplayName, assetTicker, namesFuturesAsSpot, textMentionsAsset } from '../assetDisplayName';
+import { assetAliases, assetDisplayName, assetTicker, isStablecoin, namesFuturesAsSpot, textMentionsAsset } from '../assetDisplayName';
 import { FEED_RETURN_TOKEN } from '../feedReturn';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../publicPortfolio';
 import type { FeedTextContext } from './agentFeedText';
@@ -106,12 +106,60 @@ function periodFitsDiscussionDay(
     nominalStart + DAY <= now;
 }
 
+export type MemberSnapshotInput = {
+  positions: readonly { symbol: string; marketValue?: number }[];
+  activities: readonly { id: string; symbol: string | null; type: string; time: string }[];
+};
+
+/** Converts a connected member's consented holdings, trades, and live return into the public feed snapshot shape. */
+export function memberSnapshotToPublicSnapshot(
+  snapshot: MemberSnapshotInput,
+  sharedSymbols: readonly string[],
+  performance: FeedPerformance,
+  now = Date.now(),
+  lookbackDays = 0,
+): PublicPortfolioSnapshot {
+  const consented = new Set(sharedSymbols.map((s) => s.trim().toUpperCase()).filter(Boolean));
+  const seenHoldings = new Set<string>();
+  const holdings: PublicPortfolioSnapshot['holdings'] = [];
+  for (const position of snapshot.positions) {
+    const symbol = position.symbol.trim().toUpperCase();
+    if (!symbol || !consented.has(symbol) || isStablecoin(symbol) || seenHoldings.has(symbol)) continue;
+    seenHoldings.add(symbol);
+    holdings.push({ symbol, tone: 'neutral' });
+  }
+  const trades: PublicPortfolioTrade[] = [];
+  for (const activity of snapshot.activities) {
+    if (activity.type !== 'BUY' && activity.type !== 'SELL') continue;
+    const symbol = activity.symbol?.trim().toUpperCase() ?? '';
+    if (!symbol || !consented.has(symbol) || isStablecoin(symbol)) continue;
+    trades.push({
+      id: activity.id,
+      symbol,
+      action: activity.type === 'BUY' ? 'bought' : 'sold',
+      occurredAt: activity.time,
+      realizedPnlUsd: null,
+    });
+  }
+  return {
+    observedAt: new Date(now).toISOString(),
+    performance,
+    discussionLookbackDays: lookbackDays,
+    pnlUsd: { '24hr': null, '1wk': null, '1mnth': null, '3mnth': null, '1yr': null },
+    holdings,
+    trades,
+  };
+}
+
 export function buildPublicFeedEvidence(
   agent: PublicPortfolioAgent,
   snapshot: PublicPortfolioSnapshot | null | undefined,
   now: number,
 ): PublicFeedEvidence | null {
-  if (!snapshot) return null;
+  // Holdings already exclude stablecoins, so an empty list means a stablecoin-only or empty portfolio: nothing to discuss.
+  if (!snapshot || (snapshot.holdingsUnavailable !== true && Array.isArray(snapshot.holdings) && !snapshot.holdings.length)) {
+    return null;
+  }
   // Prefer a completed discussion day; if that window is still open or invalid, use the rolling 24h sample.
   const samples: { performance: NonNullable<PublicPortfolioSnapshot['performance']>; discussionDay?: string }[] = [];
   if (snapshot.discussionDay && snapshot.discussionPerformance) {
@@ -125,7 +173,8 @@ export function buildPublicFeedEvidence(
   let periodEnd = NaN;
   const observedAt = parseTime(snapshot.observedAt);
   for (const sample of samples) {
-    if (!Number.isFinite(sample.performance.changePercent)) continue;
+    // A flat sample is never discussed; fall through to the next sample (the rolling 24h window).
+    if (!Number.isFinite(sample.performance.changePercent) || sample.performance.changePercent === 0) continue;
     const start = parseTime(sample.performance.periodStart);
     const end = parseTime(sample.performance.periodEnd);
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;

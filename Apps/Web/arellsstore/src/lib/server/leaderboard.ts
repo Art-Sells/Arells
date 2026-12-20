@@ -90,9 +90,10 @@ export function isLeaderboardFreshForDay(
       const checked = new Set(board.memberIdsChecked ?? []);
       if (options.currentMemberIds.some((id) => !checked.has(id))) return false;
     }
-  } else if (!board.includesMembers && options.currentRosterIds?.length) {
-    // Refresh a preliminary roster-only board when newly synced roster snapshots arrive,
-    // without thrashing on roster handles already checked and disqualified by the age gate.
+  }
+  if (options.currentRosterIds?.length) {
+    // Refresh the board when newly synced roster snapshots arrive (e.g. after a member-first tick ran
+    // before roster snapshots existed), without thrashing on roster handles already checked today.
     const checked = new Set(board.rosterIdsChecked?.length ? board.rosterIdsChecked : board.entries.map(({ id }) => id));
     if (options.currentRosterIds.some((id) => !checked.has(id))) return false;
   }

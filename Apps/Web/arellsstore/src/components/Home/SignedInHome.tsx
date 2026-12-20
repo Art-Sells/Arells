@@ -160,29 +160,29 @@ export function NotificationCards({ notifications, seenThrough, onClose, answers
                     ? <>You helped {item.name}’s investments never die.</>
                     : preview
                       ? <>responded to your request for help and said {decisionGerund(item.action)} {asset}{tradeDate ? <> on {tradeDate}</> : null} helped their investments never die.</>
-                      : <>said {decisionGerund(item.action)} {asset} is how they helped their investments never die.</>}
+                      : <>responded to your request for help and said {decisionGerund(item.action)} {asset} is how they helped their investments never die.</>}
                 </p>
-                {help && (
-                  <div className={styles.notificationQuestion}>
-                    <p>Did this help you rethink your investment strategy?</p>
-                    <div className={styles.notificationActions}>
-                      {(['yes', 'no'] as const).map((choice) => (
-                        <button
-                          key={choice}
-                          type="button"
-                          className={`asset-range-button myinv-range-button ${styles.notificationActionButton}${answer === choice ? ` ${styles.notificationSelected}` : ''}`}
-                          disabled={locked}
-                          aria-pressed={answer === choice}
-                          onClick={() => onAnswer?.(item, choice)}
-                        >
-                          {choice === 'yes' ? 'Yes' : 'No'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
+            {help && (
+              <div className={styles.notificationQuestion}>
+                <p>Did this help you rethink your investment strategy?</p>
+                <div className={styles.notificationActions}>
+                  {(['yes', 'no'] as const).map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      className={`asset-range-button myinv-range-button ${styles.notificationActionButton}${answer === choice ? ` ${styles.notificationSelected}` : ''}`}
+                      disabled={locked}
+                      aria-pressed={answer === choice}
+                      onClick={() => onAnswer?.(item, choice)}
+                    >
+                      {choice === 'yes' ? 'Yes' : 'No'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </li>
         );
       })}
