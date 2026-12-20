@@ -7,6 +7,7 @@ import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from 
 import { displaySymbol } from '../../lib/publicPortfolio';
 import { decisionGerund } from '../../lib/tradeDecision';
 import AboutButton from '../AboutButton';
+import { NotificationsIcon, ProfileIcon } from '../common/NavIcons';
 import { Avatar, LiveAgentFeed, NameLink, postAge, type FeedAssetFilter } from './LiveAgentFeed';
 import styles from './SignedInHome.module.css';
 import { useAgentNotificationBadge } from './useAgentNotificationBadge';
@@ -594,7 +595,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
         aria-label="Account shortcuts"
       >
         <Link className={`${styles.iconButton} ${styles.accountButton}`} href={accountHref} aria-label="My account">
-          <span className={styles.profileIcon} aria-hidden="true" />
+          <span className={styles.profileIcon} aria-hidden="true"><ProfileIcon /></span>
         </Link>
         <button
           type="button"
@@ -603,7 +604,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
           aria-haspopup="dialog"
           onClick={() => setNotificationsOpen(true)}
         >
-          <span className={styles.notificationsIcon} aria-hidden="true" />
+          <span className={styles.notificationsIcon} aria-hidden="true"><NotificationsIcon /></span>
           {unreadCount > 0 && <span className={styles.unreadBadge} aria-hidden="true">{unreadCount}</span>}
         </button>
       </nav>

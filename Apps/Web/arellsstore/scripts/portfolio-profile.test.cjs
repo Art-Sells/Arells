@@ -15,7 +15,15 @@ function load(file, dependencies, globals = {}) {
     },
   });
   const exports = {};
-  vm.runInNewContext(outputText, { exports, require: (id) => dependencies[id] ?? require(id), ...globals }, { filename });
+  vm.runInNewContext(outputText, {
+    exports,
+    require: (id) => {
+      if (dependencies[id]) return dependencies[id];
+      if (id === '../common/NavIcons') return load('components/common/NavIcons.tsx', {});
+      return require(id);
+    },
+    ...globals,
+  }, { filename });
   return exports;
 }
 

@@ -8,6 +8,7 @@ import { assetDisplayName } from '../../lib/assetDisplayName';
 import { displaySymbol, PORTFOLIO_RANGES, type PortfolioRange, type PublicPortfolioSnapshot } from '../../lib/publicPortfolio';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
 import AboutButton from '../AboutButton';
+import { HomeIcon, NotificationsIcon, ProfileIcon } from '../common/NavIcons';
 import { LiveAgentFeed } from '../Home/LiveAgentFeed';
 import { NotificationsDialog } from '../Home/SignedInHome';
 import SignInPanel from '../Home/SignInPanel';
@@ -183,7 +184,7 @@ export default function AgentAccount({
         aria-label="Profile navigation"
       >
         <Link href="/" className={`${styles.iconButton} home-guest-mount-slide ${styles.mountDelay1}`} aria-label="Home">
-          <span className={styles.homeIcon} aria-hidden="true" />
+          <span className={styles.homeIcon} aria-hidden="true"><HomeIcon /></span>
         </Link>
         {owner && viewingOwnProfile ? (
           <span className={`home-guest-mount-slide ${styles.mountDelay1}`}>
@@ -196,7 +197,7 @@ export default function AgentAccount({
             aria-label={viewingLocalPreview ? 'Settings' : viewerSignedIn ? 'My account' : 'Sign in'}
           >
             {viewingLocalPreview ? <span className={styles.settingsFallback} aria-hidden="true">⚙︎</span>
-              : <span className={styles.profileIcon} aria-hidden="true" />}
+              : <span className={styles.profileIcon} aria-hidden="true"><ProfileIcon /></span>}
           </Link>
         )}
       </nav>
@@ -284,7 +285,7 @@ export default function AgentAccount({
               aria-haspopup="dialog"
               onClick={() => setNotificationsOpen(true)}
             >
-              <span className={styles.notificationsIcon} aria-hidden="true" />
+              <span className={styles.notificationsIcon} aria-hidden="true"><NotificationsIcon /></span>
               {unreadCount > 0 && <span className={styles.unreadBadge} aria-hidden="true">{unreadCount}</span>}
             </button>
           </nav>
