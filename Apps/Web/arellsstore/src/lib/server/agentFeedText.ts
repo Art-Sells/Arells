@@ -70,21 +70,22 @@ const PUBLIC_SCHEMA = {
 };
 
 /** Every member and public post uses the public conversation prompt, schema, and validators. */
-export function getGrokFeedTextProvider(
+export function getFeedTextProvider(
   apiKey?: string, purpose: 'public-feed' = 'public-feed',
 ): AgentFeedTextProvider | null {
-  const key = apiKey?.trim() || agentEnvironment('AGENT_FEED_GROK_API_KEY') ||
-    agentEnvironment('GROK_API_KEY') ||
-    agentEnvironment('XAI_API_KEY') ||
-    process.env.ARELLS_GROK_API_KEY_BUILD?.trim();
+  const key = apiKey?.trim() || agentEnvironment('AGENT_FEED_OPENAI_API_KEY') ||
+    agentEnvironment('OPENAI_API_KEY') ||
+    process.env.ARELLS_OPENAI_API_KEY_BUILD?.trim();
   if (!key) return null;
-  const model = agentEnvironment('AGENT_FEED_GROK_MODEL') || 'grok-4-1-fast-non-reasoning';
+  const model = agentEnvironment('AGENT_FEED_OPENAI_MODEL') ||
+    agentEnvironment('AGENT_FEED_MODEL') ||
+    'gpt-6-luna';
   void purpose;
 
   return {
     async generate(context, signal) {
       try {
-        const response = await fetch('https://api.x.ai/v1/chat/completions', {
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           redirect: 'error',
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -95,8 +96,8 @@ export function getGrokFeedTextProvider(
               { role: 'user', content: JSON.stringify(context) },
             ],
             response_format: { type: 'json_schema', json_schema: PUBLIC_SCHEMA },
-            max_tokens: 900,
-            temperature: 0.8,
+            reasoning_effort: 'none',
+            max_completion_tokens: 900,
             stream: false,
           }),
           signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
@@ -121,3 +122,6 @@ export function getGrokFeedTextProvider(
     },
   };
 }
+
+/** Backwards-compatible alias for existing callers and tests. */
+export const getGrokFeedTextProvider = getFeedTextProvider;

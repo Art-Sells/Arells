@@ -16,7 +16,7 @@ NODE_ENV=development ARELLS_LIVE_FEED_PREVIEW=1 node --test \
 
 The Arells console upload location is `s3://arellsusers/ACF/lambda/function.zip`. In Lambda, choose **Upload from → Amazon S3 location** and use Node.js 22.x, handler `index.handler`, and a 90-second timeout. The worker stores data separately under `ACF/public-agents/`, `ACF/public-agent-feed/`, and `ACF/human-agent-feed/` and does not need access to `ACF/private/`.
 
-For an automated deployment, run these commands from `Apps/Web/arellsstore`. Set `AWS_PROFILE`, `AWS_REGION`, `DATA_BUCKET`, `ARTIFACT_BUCKET`, `GROK_API_KEY`, `STOCKFIT_API_KEY`, `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY`, and `INVESTMENT_CONNECTIONS_ENCRYPTION_KEY` for the target environment. `DATA_BUCKET` must match the Amplify app’s existing S3 bucket. `ARTIFACT_BUCKET` must be in the Lambda region. The keys are passed as CloudFormation `NoEcho` parameters into the function environment (the `arells` deploy user cannot create Secrets Manager secrets). The SnapTrade and encryption keys let the worker refresh connected brokerage accounts every 15 minutes, including when no one is signed in; they must be the same values the Amplify app uses.
+For an automated deployment, run these commands from `Apps/Web/arellsstore`. Set `AWS_PROFILE`, `AWS_REGION`, `DATA_BUCKET`, `ARTIFACT_BUCKET`, `OPENAI_API_KEY`, `STOCKFIT_API_KEY`, `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY`, and `INVESTMENT_CONNECTIONS_ENCRYPTION_KEY` for the target environment. `DATA_BUCKET` must match the Amplify app’s existing S3 bucket. `ARTIFACT_BUCKET` must be in the Lambda region. The keys are passed as CloudFormation `NoEcho` parameters into the function environment (the `arells` deploy user cannot create Secrets Manager secrets). The SnapTrade and encryption keys let the worker refresh connected brokerage accounts every 15 minutes, including when no one is signed in; they must be the same values the Amplify app uses.
 
 ```bash
 bash workers/conversations/package.sh
@@ -31,7 +31,7 @@ aws cloudformation deploy \
   --template-file workers/conversations/template.yaml \
   --capabilities CAPABILITY_IAM \
   --parameter-overrides "DataBucket=$DATA_BUCKET" "ArtifactBucket=$ARTIFACT_BUCKET" \
-    "ArtifactKey=$artifact_key" "GrokApiKey=$GROK_API_KEY" \
+    "ArtifactKey=$artifact_key" "OpenAiApiKey=$OPENAI_API_KEY" \
     "StockFitApiKey=$STOCKFIT_API_KEY" "SnapTradeClientId=$SNAPTRADE_CLIENT_ID" \
     "SnapTradeConsumerKey=$SNAPTRADE_CONSUMER_KEY" "InvestmentEncryptionKey=$INVESTMENT_CONNECTIONS_ENCRYPTION_KEY" \
     ScheduleState=DISABLED

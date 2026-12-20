@@ -15,10 +15,10 @@ Parameters:
   ArtifactKey:
     Type: String
     Description: S3 key for the packaged worker; use a new key for every build
-  GrokApiKey:
+  OpenAiApiKey:
     Type: String
     NoEcho: true
-    Description: Grok/xAI API key for discussion generation
+    Description: OpenAI API key for discussion generation
   StockFitApiKey:
     Type: String
     NoEcho: true
@@ -35,9 +35,9 @@ Parameters:
     Type: String
     NoEcho: true
     Description: Key that decrypts stored investment connection state (INVESTMENT_CONNECTIONS_ENCRYPTION_KEY)
-  GrokModel:
+  OpenAiModel:
     Type: String
-    Default: grok-4-1-fast-non-reasoning
+    Default: gpt-6-luna
   ScheduleState:
     Type: String
     AllowedValues: [ENABLED, DISABLED]
@@ -135,12 +135,12 @@ Resources:
           NODE_ENV: production
           S3_BUCKET_NAME: !Ref DataBucket
           ARELLS_S3_USE_IAM_ROLE: '1'
-          GROK_API_KEY: !Ref GrokApiKey
+          OPENAI_API_KEY: !Ref OpenAiApiKey
           STOCKFIT_API_KEY: !Ref StockFitApiKey
           SNAPTRADE_CLIENT_ID: !Ref SnapTradeClientId
           SNAPTRADE_CONSUMER_KEY: !Ref SnapTradeConsumerKey
           INVESTMENT_CONNECTIONS_ENCRYPTION_KEY: !Ref InvestmentEncryptionKey
-          AGENT_FEED_GROK_MODEL: !Ref GrokModel
+          AGENT_FEED_OPENAI_MODEL: !Ref OpenAiModel
           PUBLIC_PORTFOLIO_FEED_CADENCE_MINUTES: !Sub '${CadenceMinutes}'
           PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: !Sub '${DailyModelCalls}'
           PUBLIC_PORTFOLIO_FEED_POSTS_PER_RUN: !Sub '${PostsPerRun}'
