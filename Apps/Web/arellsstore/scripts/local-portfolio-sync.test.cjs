@@ -53,6 +53,9 @@ function run({
         return { status: 'synced' };
       },
     },
+    '../src/lib/server/agentConversations': {
+      async generateAgentFeed() { return { status: 'no-new-posts', postsPublished: 0, providerCalls: 0 }; },
+    },
     '../src/lib/server/publicPortfolioFeed': {
       async generatePublicPortfolioFeed(actualProvider, options) {
         assert.equal(actualProvider, provider);

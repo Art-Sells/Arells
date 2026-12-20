@@ -14,7 +14,7 @@ function snapshotAddsFundDollars(current: PublicPortfolioSnapshot, next: PublicP
   });
 }
 
-const PREFIX = publicPortfolioStoragePrefix('public-portfolios');
+const PREFIX = publicPortfolioStoragePrefix('public-agents');
 const CONTROL = `${PREFIX}control.json`;
 // Hyperliquid's shared weight budget fits 4 accounts per tick; StockFit ETFs batch 24 per tick (safe under WAF).
 const VAULT_CHUNK = 4;

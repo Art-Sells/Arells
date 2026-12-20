@@ -28,7 +28,7 @@ export function postAge(createdAt: string) {
 }
 
 export function Avatar({
-  author, size, onClick, missing = 'initial',
+  author, size, onClick, missing = 'profile',
 }: {
   author: FeedAuthor;
   size: 28 | 48;

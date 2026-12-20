@@ -49,7 +49,7 @@ function fakeS3() {
   const keysTouched = [];
   let version = 0;
   const checkKey = (key) => {
-    assert.match(key, /^ACF\/public-portfolio-feed\/v1\//);
+    assert.match(key, /^ACF\/public-agent-feed\/v1\//);
     keysTouched.push(key);
   };
   const operation = (work) => ({ abort() {}, promise: async () => work() });
@@ -147,13 +147,13 @@ test('local development storage is isolated from deployed publication and ingest
   const previous = process.env.NODE_ENV;
   try {
     process.env.NODE_ENV = 'development';
-    const feed = publicPortfolioStoragePrefix('public-portfolio-feed');
-    const snapshots = publicPortfolioStoragePrefix('public-portfolios');
-    assert.match(feed, /^ACF\/public-portfolio-feed\/v1\/development\/[a-f0-9]{20}\/$/);
-    assert.equal(snapshots, feed.replace('public-portfolio-feed/', 'public-portfolios/'));
+    const feed = publicPortfolioStoragePrefix('public-agent-feed');
+    const snapshots = publicPortfolioStoragePrefix('public-agents');
+    assert.match(feed, /^ACF\/public-agent-feed\/v1\/development\/[a-f0-9]{20}\/$/);
+    assert.equal(snapshots, feed.replace('public-agent-feed/', 'public-agents/'));
     process.env.NODE_ENV = 'production';
-    assert.equal(publicPortfolioStoragePrefix('public-portfolio-feed'), 'ACF/public-portfolio-feed/v1/');
-    assert.equal(publicPortfolioStoragePrefix('public-portfolios'), 'ACF/public-portfolios/v1/');
+    assert.equal(publicPortfolioStoragePrefix('public-agent-feed'), 'ACF/public-agent-feed/v1/');
+    assert.equal(publicPortfolioStoragePrefix('public-agents'), 'ACF/public-agents/v1/');
   } finally {
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;
@@ -1529,7 +1529,7 @@ test('control.json scales past 16 KB for 700+ daily roster posts', async () => {
   const { s3, store } = setup([], new Map());
   const today = iso(now).slice(0, 10);
   const authors = Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`market-agent-${i}`, `a`.repeat(32)]));
-  const controlKey = 'ACF/public-portfolio-feed/v1/control.json';
+  const controlKey = 'ACF/public-agent-feed/v1/control.json';
   const payload = JSON.stringify({ completedThrough: -1, slot: -1, postClaims: [], day: today, calls: 700, authors });
   assert.ok(Buffer.byteLength(payload) > 32_000, 'control payload exceeds legacy 16 KB limit');
   s3.data.set(controlKey, { Body: Buffer.from(payload), ETag: '"large-etag"', ContentLength: Buffer.byteLength(payload) });

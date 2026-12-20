@@ -7,7 +7,7 @@ import { s3BucketNameOrThrow } from './s3Bucket';
 
 export const TOP_PERFORMER_LIMIT = 100;
 
-const LEADERBOARD_KEY = `${publicPortfolioStoragePrefix('public-portfolio-feed')}leaderboard.json`;
+const LEADERBOARD_KEY = `${publicPortfolioStoragePrefix('public-agent-feed')}leaderboard.json`;
 const MAX_S3_MS = 4_000;
 
 export type LeaderboardEntry = {

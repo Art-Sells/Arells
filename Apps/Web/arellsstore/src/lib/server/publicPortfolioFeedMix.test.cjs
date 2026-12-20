@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const ts = require('typescript');
 
-const PREFIX = 'ACF/public-portfolio-feed/v1/';
+const PREFIX = 'ACF/public-agent-feed/v1/';
 const CONTROL = `${PREFIX}control.json`;
 const canonicalKey = (id) => `${PREFIX}threads/${id}.json`;
 const source = fs.readFileSync(path.join(__dirname, 'publicPortfolioFeedStore.ts'), 'utf8');

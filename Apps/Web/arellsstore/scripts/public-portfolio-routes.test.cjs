@@ -82,6 +82,12 @@ test('feed status stays on the local development server', async () => {
     '../../../lib/server/publicPortfolioFeed': {
       readPublicPortfolioFeedBackground() { return { workerAlive: true, published: [] }; },
     },
+    '../../../lib/server/agentConversations': {
+      async readAgentFeed() { return { posts: [], nextCursor: null }; },
+    },
+    '../../../lib/server/agentProfiles': {
+      async listPublishingAgentProfiles() { return []; },
+    },
   });
   try {
     process.env.NODE_ENV = 'production';

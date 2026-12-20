@@ -91,7 +91,7 @@ function setup(env = { NODE_ENV: 'production' }, clock = Date) {
   };
   const accountStore = load('lib/server/agentFeedStore', aws, env);
   const notificationStore = load('lib/server/agentNotificationStore', {
-    ...aws, './publicPortfolioStorage': { publicPortfolioStoragePrefix: () => 'ACF/public-portfolio-feed/v1/development/unit/' },
+    ...aws, './publicPortfolioStorage': { publicPortfolioStoragePrefix: () => 'ACF/public-agent-feed/v1/development/unit/' },
   }, env, clock);
   const publicStore = {
     async readPublicSavedThread(id) { return publicThreads.get(id) ?? null; },
@@ -259,7 +259,7 @@ test('development mapping uses public advice without changing ownership or leaki
   await markAgentNotificationsSeen('tester@example.invalid', inbox.viewedThrough);
   assert.equal(await countUnreadAgentNotifications('tester@example.invalid'), 0);
   assert.equal(await countUnreadAgentNotifications('other@example.invalid'), 0);
-  assert.ok([...s3.objects.keys()].every((key) => key.startsWith('ACF/public-portfolio-feed/v1/development/unit/notifications/local/')));
+  assert.ok([...s3.objects.keys()].every((key) => key.startsWith('ACF/public-agent-feed/v1/development/unit/notifications/local/')));
   env.AGENT_NOTIFICATIONS_DEV_HANDLE = sender;
   assert.deepEqual((await readAgentNotifications('tester@example.invalid', {})).notifications, []);
 

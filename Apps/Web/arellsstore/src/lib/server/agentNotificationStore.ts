@@ -11,8 +11,8 @@ const TIME_CEILING = 9_999_999_999_999;
 
 function inbox(scope: NotificationScope) {
   const root = process.env.NODE_ENV === 'development'
-    ? `${publicPortfolioStoragePrefix('public-portfolio-feed')}notifications/`
-    : 'ACF/agent-feed/v1/notifications/';
+    ? `${publicPortfolioStoragePrefix('public-agent-feed')}notifications/`
+    : 'ACF/human-agent-feed/v1/notifications/';
   const owner = createHash('sha256').update(scope.id).digest('hex');
   return `${root}${scope.source}/${owner}/`;
 }

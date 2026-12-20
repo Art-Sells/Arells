@@ -46,7 +46,7 @@ export function computeAgentDailyCallCap(
 
 function generationSettings() {
   return {
-    cadence: setting('AGENT_FEED_CADENCE_MINUTES', 360, 15, 1440),
+    cadence: setting('AGENT_FEED_CADENCE_MINUTES', 1, 1, 1440),
     calls: setting('AGENT_FEED_MAX_DAILY_CALLS', 8, 0, 100_000),
     callsPerAccount: setting('AGENT_FEED_CALLS_PER_ACCOUNT', DAILY_CALLS_PER_ACCOUNT, 0, 100),
     posts: setting('AGENT_FEED_POSTS_PER_RUN', 2, 1, 4),

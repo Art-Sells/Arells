@@ -6,7 +6,7 @@ import { getServerS3, isMissingS3Object } from './awsS3';
 import { publicPortfolioStoragePrefix } from './publicPortfolioStorage';
 import { s3BucketNameOrThrow } from './s3Bucket';
 
-const PREFIX = publicPortfolioStoragePrefix('public-portfolio-feed');
+const PREFIX = publicPortfolioStoragePrefix('public-agent-feed');
 const CONTROL = `${PREFIX}control.json`;
 const TIME_CEILING = 9_999_999_999_999;
 const LEASE_MS = 80_000;

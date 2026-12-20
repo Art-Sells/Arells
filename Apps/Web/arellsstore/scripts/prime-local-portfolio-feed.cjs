@@ -32,9 +32,11 @@ function loadServices() {
   const { getGrokFeedTextProvider } = require('../src/lib/server/agentFeedText');
   const { syncPublicPortfolioSnapshots } = require('../src/lib/server/publicPortfolios');
   const { generatePublicPortfolioFeed, readPublicPortfolioFeed } = require('../src/lib/server/publicPortfolioFeed');
+  const { generateAgentFeed } = require('../src/lib/server/agentConversations');
   return {
     provider: getGrokFeedTextProvider(undefined, 'public-feed'),
     syncPublicPortfolioSnapshots,
+    generateAgentFeed,
     generatePublicPortfolioFeed,
     readPublicPortfolioFeed,
   };
@@ -55,8 +57,14 @@ async function main() {
     console.log('[local conversations] Portfolio sync:', JSON.stringify(sync));
   }
   async function updateFeed(options) {
-    const { provider, generatePublicPortfolioFeed } = loadServices();
+    const { provider, generateAgentFeed, generatePublicPortfolioFeed } = loadServices();
     if (!provider) throw new Error('Configure a server-side Grok API key to publish discussions.');
+    // Connected members post first on every tick; a member failure must not block public discussions.
+    const members = await generateAgentFeed(provider).catch((error) => {
+      console.error('[local conversations] Member publication failed:', error?.message ?? error);
+      return null;
+    });
+    console.log('[local conversations] Member publication:', JSON.stringify(members));
     const result = await generatePublicPortfolioFeed(provider, {
       ...options,
       postSpacingMs: FEED_INTERVAL_MS,

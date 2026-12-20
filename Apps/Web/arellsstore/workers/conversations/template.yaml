@@ -95,8 +95,9 @@ Resources:
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
                 Resource:
-                  - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-portfolios/v1/*'
-                  - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-portfolio-feed/v1/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-agents/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-agent-feed/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/human-agent-feed/*'
               - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt FailedTicks.Arn

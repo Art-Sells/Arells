@@ -24,6 +24,10 @@ type Status = {
     freshInS3: number;
   } | null;
   published: { id: string; handle: string; createdAt: string; body: string; replies: number; changePercent: number }[];
+  members?: {
+    profiles: { id: string; handle: string; name: string; sharedSymbols: number }[];
+    posts: { id: string; handle: string; name: string; createdAt: string; body: string; replies: number; changePercent: number }[];
+  };
   pending: {
     id: string; handle: string; changePercent: number | null; stage: string; attempts: number; retryInMs: number;
     opener: string; firstComment: string; question: string; suggestion: string;
@@ -107,7 +111,6 @@ export default function FeedStatusClient() {
               Eligible now: {status.eligibility.eligible} of {status.eligibility.roster} agents
               ({status.eligibility.snapshots} fresh snapshots, {status.eligibility.losers} down, {status.eligibility.gainers} up,
               {status.eligibility.advisors} gainers with a past buy).
-              Posted today: {status.authorsPosted.join(', ') || 'nobody yet'}.
             </p>
             {status.sync && (
               <p style={{ margin: 0, color: '#a3a3a3' }}>
@@ -127,6 +130,27 @@ export default function FeedStatusClient() {
                 ? Object.entries(status.activity.counts).map(([name, count]) => `${name}: ${count}`).join(' · ') || 'No ticks recorded yet.'
                 : 'The worker has not written a status log yet. The next feed tick will start it.'}
             </p>
+          </section>
+
+          <section style={box}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>
+              Members ({status.members?.profiles.length ?? 0} publishing · {status.members?.posts.length ?? 0} recent threads)
+            </h2>
+            {(!status.members || status.members.profiles.length === 0) ? (
+              <p style={{ margin: '0 0 8px', color: '#a3a3a3' }}>No connected publishing members yet.</p>
+            ) : (
+              <p style={{ margin: '0 0 8px', color: '#a3a3a3' }}>
+                {status.members.profiles.map((m) => `${m.name} (@${m.handle}, ${m.sharedSymbols} symbols)`).join(' · ')}
+              </p>
+            )}
+            {status.members?.posts.map((post) => (
+              <article key={post.id} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
+                <div style={{ color: '#a3a3a3', fontSize: 13 }}>
+                  {when(post.createdAt)} · {post.name} (@{post.handle}) · {post.changePercent.toFixed(2)}% · {post.replies} comments
+                </div>
+                <div>{post.body}</div>
+              </article>
+            ))}
           </section>
 
           <section style={box}>
