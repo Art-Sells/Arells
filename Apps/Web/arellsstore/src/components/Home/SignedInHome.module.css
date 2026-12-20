@@ -63,9 +63,11 @@
   justify-content: space-between;
   align-items: center;
   box-sizing: border-box;
-  width: 100%;
-  margin: 10px 0 0;
-  padding: 0 16px;
+  /* Match .home-section-width so the left/right buttons stay aligned with the main bordered feed. */
+  width: min(920px, 90%);
+  min-width: min(350px, 100%);
+  margin: 10px auto 0;
+  padding: 0;
   background: transparent;
   pointer-events: none;
 }
@@ -236,12 +238,18 @@
   display: grid;
   justify-items: center;
   gap: 12px;
-  width: min(350px, calc(100vw - 32px));
+  width: min(700px, calc(100vw - 32px));
   padding: 14px;
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
   border-radius: 10px;
   background: #fff;
+}
+
+@media (max-width: 750px) {
+  .dialogContent {
+    width: min(350px, calc(100vw - 32px));
+  }
 }
 
 .dialogContent h2,
