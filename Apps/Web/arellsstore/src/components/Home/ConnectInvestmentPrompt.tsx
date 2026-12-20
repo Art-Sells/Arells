@@ -245,6 +245,7 @@ export default function ConnectInvestmentPrompt() {
   const [connectingAnother, setConnectingAnother] = useState(false);
   /** Settings / off-Home portal success — show Account Connected even when not on `/`. */
   const [forceConnected, setForceConnected] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [dialogKey, setDialogKey] = useState(0);
   const pathHandled = useRef<string | null>(null);
   const returnResult = useRef(readConnectionReturn());
@@ -255,6 +256,16 @@ export default function ConnectInvestmentPrompt() {
     } catch {
       // Storage may be unavailable.
     }
+  }, []);
+
+  // Suppress while the account Settings modal is open.
+  useEffect(() => {
+    const onSettingsModal = (event: Event) => {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail;
+      setSettingsOpen(Boolean(detail?.open));
+    };
+    window.addEventListener('arells:settings-modal', onSettingsModal);
+    return () => window.removeEventListener('arells:settings-modal', onSettingsModal);
   }, []);
 
   // Wait for signed-in Home to open before showing — never during / after sign-in itself.
@@ -421,6 +432,7 @@ export default function ConnectInvestmentPrompt() {
     || !email
     || authSessionLoading
     || guestPreview
+    || settingsOpen
     || !connection
     || dismissed
     || (!showForcedConnected && !readyToShow)
