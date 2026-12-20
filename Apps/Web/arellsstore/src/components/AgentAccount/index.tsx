@@ -162,6 +162,16 @@ export default function AgentAccount({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  // Announce own-profile mounts so ConnectInvestmentPrompt can show on every My Account page load.
+  useEffect(() => {
+    if (!owner || !viewingOwnProfile) return;
+    document.body.dataset.ownProfile = '1';
+    window.dispatchEvent(new Event('arells:own-profile-opened'));
+    return () => {
+      delete document.body.dataset.ownProfile;
+    };
+  }, [owner, viewingOwnProfile]);
+
   const accountHref = viewerSignedIn
     ? (myAccountHandle ? `/${myAccountHandle}` : '/')
     : '/signin';

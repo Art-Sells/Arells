@@ -13,8 +13,32 @@ import styles from './ConnectInvestmentPrompt.module.css';
 
 // Older builds deferred the prompt for the whole tab; clear that so it shows again.
 const LEGACY_DISMISSED_KEY = 'arells:investment-connection-deferred';
+/** Per-account flag so the signed-in Home prompt only shows once per user. */
+const HOME_SHOWN_KEY_PREFIX = 'arells:investment-connection-home-shown:';
 /** Signed-in Home fires this once the page has opened, so the prompt never covers sign-in. */
 const HOME_OPENED_EVENT = 'arells:home-opened';
+/** Own profile page fires this on mount so the prompt shows every time My Account loads. */
+const OWN_PROFILE_OPENED_EVENT = 'arells:own-profile-opened';
+
+function homeShownKey(email: string) {
+  return `${HOME_SHOWN_KEY_PREFIX}${email.trim().toLowerCase()}`;
+}
+
+function hasSeenHomePrompt(email: string): boolean {
+  try {
+    return localStorage.getItem(homeShownKey(email)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markHomePromptSeen(email: string) {
+  try {
+    localStorage.setItem(homeShownKey(email), '1');
+  } catch {
+    // Storage may be unavailable.
+  }
+}
 
 type ConnectionStatus = 'disconnected' | 'pending' | 'connected' | 'error';
 type PromptView = 'connect' | 'connected';
@@ -238,6 +262,8 @@ export default function ConnectInvestmentPrompt() {
   } | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [homeOpened, setHomeOpened] = useState(false);
+  const [homePromptAllowed, setHomePromptAllowed] = useState(false);
+  const [onOwnProfile, setOnOwnProfile] = useState(false);
   const [view, setView] = useState<PromptView>(() => (
     readConnectionReturn() === 'connected' ? 'connected' : 'connect'
   ));
@@ -278,6 +304,27 @@ export default function ConnectInvestmentPrompt() {
     window.addEventListener(HOME_OPENED_EVENT, markOpened);
     return () => window.removeEventListener(HOME_OPENED_EVENT, markOpened);
   }, [onHome]);
+
+  // Only allow the Home prompt once per account (first signed-in Home visit).
+  useEffect(() => {
+    if (!onHome || !homeOpened || !email) {
+      setHomePromptAllowed(false);
+      return;
+    }
+    setHomePromptAllowed(!hasSeenHomePrompt(email));
+  }, [onHome, homeOpened, email]);
+
+  // Track own profile page mounts so the prompt shows on every My Account page load.
+  useEffect(() => {
+    if (onHome) {
+      setOnOwnProfile(false);
+      return;
+    }
+    setOnOwnProfile(typeof document !== 'undefined' && document.body.dataset.ownProfile === '1');
+    const markOwnProfile = () => setOnOwnProfile(true);
+    window.addEventListener(OWN_PROFILE_OPENED_EVENT, markOwnProfile);
+    return () => window.removeEventListener(OWN_PROFILE_OPENED_EVENT, markOwnProfile);
+  }, [onHome, pathname]);
 
   // Settings (and other off-Home) connects announce success so this modal can open anywhere.
   useEffect(() => {
@@ -425,7 +472,28 @@ export default function ConnectInvestmentPrompt() {
   }
 
   const showForcedConnected = forceConnected && view === 'connected';
-  const readyToShow = !onHome || homeOpened;
+  const readyToShow = (onHome && homeOpened && homePromptAllowed) || onOwnProfile;
+  const showingHomeConnect = Boolean(
+    CONNECT_PROMPT_ENABLED
+    && email
+    && !authSessionLoading
+    && !guestPreview
+    && !settingsOpen
+    && connection
+    && !dismissed
+    && onHome
+    && homeOpened
+    && homePromptAllowed
+    && view === 'connect'
+    && connection.status !== 'connected',
+  );
+
+  // Record the one-time Home view as soon as the prompt opens on Home.
+  useEffect(() => {
+    if (showingHomeConnect && email) {
+      markHomePromptSeen(email);
+    }
+  }, [showingHomeConnect, email]);
 
   if (
     !CONNECT_PROMPT_ENABLED
@@ -452,6 +520,7 @@ export default function ConnectInvestmentPrompt() {
       institution={connection.institution}
       configured={connection.configured}
       onDismiss={() => {
+        if (onHome && email) markHomePromptSeen(email);
         setDismissed(true);
         setView('connect');
         setConnectingAnother(false);
