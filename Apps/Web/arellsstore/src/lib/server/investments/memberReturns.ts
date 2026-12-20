@@ -8,8 +8,11 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const MIN_HOLDING_USD = 0.01;
 const CACHE_TTL_MS = 5 * 60_000;
-const FETCH_TIMEOUT_MS = 3_500;
+const FETCH_TIMEOUT_MS = 5_000;
 const MAX_POSITIONS = 25;
+/** Keep Coinbase candle bursts under their 10 req/sec public limit (each coin makes 3 requests). */
+const SERIES_BATCH_SIZE = 2;
+const SERIES_BATCH_PAUSE_MS = 150;
 
 const RANGE_DAYS: Record<PortfolioRange, number> = {
   '24hr': 1,
@@ -43,18 +46,33 @@ function isCryptoAsset(assetClass: string): boolean {
   return /crypto|digital.asset/i.test(assetClass);
 }
 
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 async function fetchJson(url: string, init: RequestInit = {}): Promise<unknown> {
-  const response = await fetch(url, {
-    ...init,
-    cache: 'no-store',
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    headers: { Accept: 'application/json', 'User-Agent': 'Arells', ...(init.headers ?? {}) },
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {
+        ...init,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: { Accept: 'application/json', 'User-Agent': 'Arells', ...(init.headers ?? {}) },
+      });
+      if (response.ok) return response.json().catch(() => null);
+      await response.body?.cancel();
+      if (attempt === 0 && (response.status === 429 || response.status === 503)) {
+        await pause(400);
+        continue;
+      }
+      return null;
+    } catch {
+      if (attempt === 0) {
+        await pause(250);
+        continue;
+      }
+      return null;
+    }
   }
-  return response.json().catch(() => null);
+  return null;
 }
 
 function parseCoinbaseCandles(raw: unknown): PricePoint[] {
@@ -164,13 +182,43 @@ async function loadPriceSeries(symbol: string, assetClass: string, now: number):
 
   let series: PriceSeries | null = null;
   if (isCryptoAsset(assetClass)) {
-    series = await fetchCoinbaseSeries(symbol, now).catch(() => null)
-      ?? await fetchHyperliquidSeries(symbol, now).catch(() => null);
+    const coinbase = await fetchCoinbaseSeries(symbol, now).catch(() => null);
+    if (coinbase && coinbase.daily.length >= 2) {
+      series = coinbase;
+    } else {
+      const hl = await fetchHyperliquidSeries(symbol, now).catch(() => null);
+      if (hl && hl.daily.length >= 2) {
+        series = coinbase?.hourly.length && !hl.hourly.length
+          ? { hourly: coinbase.hourly, daily: hl.daily }
+          : hl;
+      } else {
+        series = coinbase ?? hl;
+      }
+    }
   } else {
     series = await fetchStockFitSeries(symbol, now).catch(() => null);
   }
-  seriesCache.set(cacheKey, { expiresAt: now + CACHE_TTL_MS, series });
+  // Never cache transient failures or half-loaded series (e.g. Coinbase 429 on daily candles).
+  if (series && series.daily.length >= 2) {
+    seriesCache.set(cacheKey, { expiresAt: now + CACHE_TTL_MS, series });
+  }
   return series;
+}
+
+/** Load price series in small batches so cold loads don’t trigger Coinbase’s 10 req/s rate limit. */
+async function loadPriceSeriesBatch(
+  entries: readonly (readonly [string, string])[],
+  now: number,
+): Promise<Map<string, PriceSeries | null>> {
+  const seriesBySymbol = new Map<string, PriceSeries | null>();
+  for (let i = 0; i < entries.length; i += SERIES_BATCH_SIZE) {
+    const batch = entries.slice(i, i + SERIES_BATCH_SIZE);
+    await Promise.all(batch.map(async ([symbol, assetClass]) => {
+      seriesBySymbol.set(symbol, await loadPriceSeries(symbol, assetClass, now).catch(() => null));
+    }));
+    if (i + SERIES_BATCH_SIZE < entries.length) await pause(SERIES_BATCH_PAUSE_MS);
+  }
+  return seriesBySymbol;
 }
 
 function pointAtOrBefore(points: PricePoint[], target: number, maxGapMs: number): PricePoint | null {
@@ -281,10 +329,10 @@ export async function readMemberPortfolioReturns(email: string, now = Date.now()
     .sort((a, b) => b[1].value - a[1].value)
     .slice(0, MAX_POSITIONS);
 
-  const seriesBySymbol = new Map<string, PriceSeries | null>();
-  await Promise.all(topSymbols.map(async ([symbol, { assetClass }]) => {
-    seriesBySymbol.set(symbol, await loadPriceSeries(symbol, assetClass, now).catch(() => null));
-  }));
+  const seriesBySymbol = await loadPriceSeriesBatch(
+    topSymbols.map(([symbol, { assetClass }]) => [symbol, assetClass] as const),
+    now,
+  );
 
   return computeMemberReturns(snapshot.positions, seriesBySymbol, now);
 }
@@ -411,10 +459,10 @@ export async function readMemberDiscussableReturn(
   const topSymbols = [...holdings.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, MAX_POSITIONS);
-  const seriesBySymbol = new Map<string, PriceSeries | null>();
-  await Promise.all(topSymbols.map(async ([symbol]) => {
-    seriesBySymbol.set(symbol, await loadPriceSeries(symbol, assetClassBySymbol.get(symbol) ?? '', now).catch(() => null));
-  }));
+  const seriesBySymbol = await loadPriceSeriesBatch(
+    topSymbols.map(([symbol]) => [symbol, assetClassBySymbol.get(symbol) ?? ''] as const),
+    now,
+  );
   return computeMemberDiscussableReturn(positions, seriesBySymbol, now);
 }
 

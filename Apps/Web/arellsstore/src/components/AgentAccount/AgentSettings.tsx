@@ -367,10 +367,15 @@ export default function AgentSettings({ owner, ownProfile }: {
               .catch(() => undefined);
           }
           if (result === 'connected' || result === 'pending') {
-            await request(CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'sync' })
-              .catch(() => undefined);
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const synced = await request<Connections>(
+                CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'sync' },
+              ).catch(() => null);
+              if (synced?.status === 'connected') break;
+              if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1_500));
+            }
           }
-          if (result === 'connected' && ownProfile) {
+          if ((result === 'connected' || result === 'pending') && ownProfile) {
             window.location.reload();
             return;
           }

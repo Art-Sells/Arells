@@ -560,17 +560,23 @@ test('public Home keeps saved cards on refresh failure but clears them on a succ
   assert.equal(visibilityChange, undefined);
 });
 
-test('connection onboarding shows Connect Investment Accounts on Home after it has opened', () => {
+test('connection onboarding shows Connect Investment Accounts on Home (once) and own profile', () => {
   function renderPrompt({
     email = 'account@example.invalid', authSessionLoading = false, guestPreview = false, status, dismissed,
-    configured = true, pathname = '/', homeOpened = true, view = 'connect', institution = 'Robinhood',
+    configured = true, pathname = '/', homeOpened = true, homePromptAllowed = true, onOwnProfile = false,
+    view = 'connect', connectingAnother = false, forceConnected = false, settingsOpen = false,
+    institution = 'Robinhood',
   }) {
     const states = [
       status ? { status, configured, institution } : null,
       dismissed,
       homeOpened,
+      homePromptAllowed,
+      onOwnProfile,
       view,
-      false,
+      connectingAnother,
+      forceConnected,
+      settingsOpen,
       0,
     ];
     const { default: ConnectInvestmentPrompt } = loadComponent('Home/ConnectInvestmentPrompt.tsx', {
@@ -604,7 +610,10 @@ test('connection onboarding shows Connect Investment Accounts on Home after it h
   assert.match(connected, />Connect Investment Accounts</);
   assert.match(connected, />Close</);
   assert.equal(renderPrompt({ status: 'disconnected', dismissed: false, homeOpened: false }), '');
-  assert.match(renderPrompt({ status: 'disconnected', dismissed: false, pathname: '/member' }), />Connect Investment Accounts</);
+  assert.equal(renderPrompt({ status: 'disconnected', dismissed: false, homePromptAllowed: false }), '');
+  assert.equal(renderPrompt({ status: 'disconnected', dismissed: false, pathname: '/member', onOwnProfile: false }), '');
+  assert.match(renderPrompt({ status: 'disconnected', dismissed: false, pathname: '/me', onOwnProfile: true }), />Connect Investment Accounts</);
+  assert.equal(renderPrompt({ status: 'disconnected', dismissed: false, pathname: '/me', onOwnProfile: true, settingsOpen: true }), '');
   assert.equal(renderPrompt({ status: 'connected', dismissed: false, view: 'connect' }), '');
   assert.equal(renderPrompt({ status: 'disconnected', dismissed: true }), '');
   assert.equal(renderPrompt({ email: '', status: 'disconnected', dismissed: false }), '');

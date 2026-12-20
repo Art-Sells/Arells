@@ -204,7 +204,7 @@
   min-height: 0;
   margin: 0;
   padding: 6px 10px;
-  border: none;
+  border: 1px solid var(--myinv-accent-color, #ff5aa0);
   border-radius: 6px;
   background: transparent;
   color: var(--myinv-accent-color, #ff5aa0);
@@ -215,21 +215,6 @@
   line-height: 1.1;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-
-.dismiss::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: var(--myinv-accent-color, #ff5aa0);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  z-index: 2;
-  pointer-events: none;
 }
 
 .dismissLabel {

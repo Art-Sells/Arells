@@ -270,17 +270,28 @@ body {
 }
 
 .about-page .about-icon {
+	position: relative;
 	width: 27px;
 	height: 27px;
+	background: #fff;
+	isolation: isolate;
+}
+
+.about-page .about-icon::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: url("/images/Arells-Icon.png") center / contain no-repeat;
+	filter: brightness(0);
+}
+
+.about-page .about-icon::after {
+	content: "";
+	position: absolute;
+	inset: 0;
 	background: var(--myinv-accent-color);
-	-webkit-mask-image: url("/images/Arells-Icon.png");
-	mask-image: url("/images/Arells-Icon.png");
-	-webkit-mask-size: contain;
-	mask-size: contain;
-	-webkit-mask-repeat: no-repeat;
-	mask-repeat: no-repeat;
-	-webkit-mask-position: center;
-	mask-position: center;
+	mix-blend-mode: screen;
+	pointer-events: none;
 }
 
 .about-content {
@@ -8128,20 +8139,31 @@ a.phase-one-bitcoin-alien-race-button:focus-visible {
 }
 
 .blood-overlay-creating-profile {
+	position: relative;
 	width: 34px;
 	height: 34px;
 	display: block;
 	flex-shrink: 0;
 	opacity: 0.9;
+	background: #fff;
+	isolation: isolate;
+}
+
+.blood-overlay-creating-profile::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: url('/images/icons/profile.png') center / contain no-repeat;
+	filter: brightness(0);
+}
+
+.blood-overlay-creating-profile::after {
+	content: "";
+	position: absolute;
+	inset: 0;
 	background: var(--asset-hover-dot-color, var(--myinv-accent-color, rgba(248, 141, 0, 1)));
-	-webkit-mask-image: url('/images/icons/profile.png');
-	mask-image: url('/images/icons/profile.png');
-	-webkit-mask-size: contain;
-	mask-size: contain;
-	-webkit-mask-repeat: no-repeat;
-	mask-repeat: no-repeat;
-	-webkit-mask-position: center;
-	mask-position: center;
+	mix-blend-mode: screen;
+	pointer-events: none;
 }
 
 .blood-overlay-creating-percent {
@@ -14177,6 +14199,8 @@ a.asset-action-button--save-signin {
 	align-items: center;
 	justify-content: center;
 	margin-top: 50px;
+	background: #fff;
+	isolation: isolate;
 }
 
 @media screen and (min-height: 501px) {
@@ -14188,21 +14212,16 @@ a.asset-action-button--save-signin {
 .home-guest-icon-tint {
 	position: absolute;
 	inset: 0;
+	z-index: 1;
 	background: var(--myinv-accent-color);
 	opacity: 1;
-	-webkit-mask-image: url('/images/Arells-Icon.png');
-	mask-image: url('/images/Arells-Icon.png');
-	-webkit-mask-size: contain;
-	mask-size: contain;
-	-webkit-mask-repeat: no-repeat;
-	mask-repeat: no-repeat;
-	-webkit-mask-position: center;
-	mask-position: center;
+	mix-blend-mode: screen;
 	pointer-events: none;
 }
 
 .home-guest-icon-img {
-	opacity: 0;
+	opacity: 1;
+	filter: brightness(0);
 	width: 60px !important;
 	height: 60px !important;
 }
@@ -15491,18 +15510,29 @@ a.is-nav-loading .home-asset-name.asset-action-button.is-nav-loading-chip::after
 }
 
 .myportfolio-payouts-arells-icon {
+	position: relative;
 	width: 28px;
 	height: 28px;
 	flex-shrink: 0;
+	background: #fff;
+	isolation: isolate;
+}
+
+.myportfolio-payouts-arells-icon::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: url('/images/Arells-Icon.png') center / contain no-repeat;
+	filter: brightness(0);
+}
+
+.myportfolio-payouts-arells-icon::after {
+	content: "";
+	position: absolute;
+	inset: 0;
 	background: var(--myinv-accent-color);
-	-webkit-mask-image: url('/images/Arells-Icon.png');
-	mask-image: url('/images/Arells-Icon.png');
-	-webkit-mask-size: contain;
-	mask-size: contain;
-	-webkit-mask-repeat: no-repeat;
-	mask-repeat: no-repeat;
-	-webkit-mask-position: center;
-	mask-position: center;
+	mix-blend-mode: screen;
+	pointer-events: none;
 }
 
 /* Same size as “Build your portfolio”; color/opacity match “My Weekly Projected Earnings”. */
@@ -17572,20 +17602,27 @@ a.is-nav-loading .home-asset-name.asset-action-button.is-nav-loading-chip::after
 	width: 25px;
 	height: 25px;
 	vertical-align: middle;
-	background-color: var(--myinv-accent-color);
-	-webkit-mask-repeat: no-repeat;
-	mask-repeat: no-repeat;
-	-webkit-mask-position: center;
-	mask-position: center;
-	-webkit-mask-size: contain;
-	mask-size: contain;
+	background: #fff;
+	isolation: isolate;
 	position: relative;
 	z-index: 2;
 }
 
-.myportfolio-email-support-panel .site-social-footer-link--accent .site-social-footer-icon--email {
-	-webkit-mask-image: url('/images/icons/email.png');
-	mask-image: url('/images/icons/email.png');
+.myportfolio-email-support-panel .site-social-footer-link--accent .site-social-footer-icon--email::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: url('/images/icons/email.png') center / contain no-repeat;
+	filter: brightness(0);
+}
+
+.myportfolio-email-support-panel .site-social-footer-link--accent .site-social-footer-icon::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background-color: var(--myinv-accent-color);
+	mix-blend-mode: screen;
+	pointer-events: none;
 }
 
 .myportfolio-referral-pyramid {
