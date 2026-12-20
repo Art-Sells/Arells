@@ -141,15 +141,33 @@
   background-clip: padding-box;
 }
 
-/* Same silhouette as account `.avatarDefault` — accent profile.png mask inside the bordered frame. */
+/* Same silhouette as account `.avatarDefault` — accent profile.png without -webkit-mask. */
 .profileDefault {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   border-radius: 50%;
+  background: #fff;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.profileDefault::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/images/icons/profile.png') center / contain no-repeat;
+  filter: brightness(0);
+}
+
+.profileDefault::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background-color: var(--myinv-accent-color, #ff5aa0);
-  -webkit-mask: url('/images/icons/profile.png') center / contain no-repeat;
-  mask: url('/images/icons/profile.png') center / contain no-repeat;
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
 
 .nameLink,
@@ -207,7 +225,7 @@
   width: fit-content;
   margin: 0.75rem auto 0;
   padding: 6px 10px;
-  border: none;
+  border: 1px solid var(--myinv-accent-color);
   border-radius: 6px;
   background: #fff;
   color: var(--myinv-accent-color);
@@ -225,21 +243,6 @@
 .original:focus-visible {
   color: var(--myinv-accent-color) !important;
   -webkit-text-fill-color: var(--myinv-accent-color) !important;
-}
-
-.original::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: var(--myinv-accent-color);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  z-index: 2;
-  pointer-events: none;
 }
 
 .originalText {

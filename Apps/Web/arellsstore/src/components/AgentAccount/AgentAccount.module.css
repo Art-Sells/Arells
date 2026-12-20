@@ -256,11 +256,29 @@
   object-fit: cover;
 }
 
-/* Default silhouette uses the same profile.png mask as the bottom icon, in the accent color. */
+/* Default silhouette uses profile.png in the accent color without -webkit-mask. */
 .avatarDefault {
+  position: relative;
+  background: #fff;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.avatarDefault::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/images/icons/profile.png') center / contain no-repeat;
+  filter: brightness(0);
+}
+
+.avatarDefault::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background-color: var(--account-accent);
-  -webkit-mask: url('/images/icons/profile.png') center / contain no-repeat;
-  mask: url('/images/icons/profile.png') center / contain no-repeat;
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
 
 /* New photo sits on top of the current one and fades in after it finishes loading. */
@@ -622,36 +640,17 @@
   padding: 7px 12px;
 }
 
-/* Same accent tracking as .myinv-about-button: var() text + masked ::after ring. */
 .button.more {
   position: relative;
-  isolation: isolate;
-  z-index: 0;
   min-height: 0;
   margin-top: 10px;
   padding: 6px 10px;
-  border: none;
+  border: 1px solid var(--myinv-accent-color);
   border-radius: 6px;
   color: var(--myinv-accent-color);
   -webkit-text-fill-color: var(--myinv-accent-color);
   font-size: 12px;
   line-height: 1.1;
-}
-
-.button.more::after,
-.close::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: var(--myinv-accent-color);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  z-index: 2;
-  pointer-events: none;
 }
 
 .button.more,
@@ -676,27 +675,10 @@
 /* Same accent ring + label as Disconnect / close — beats UA link colors. */
 .accentOutline {
   position: relative;
-  isolation: isolate;
-  z-index: 0;
-  border: none !important;
+  border: 1px solid var(--myinv-accent-color) !important;
   /* No var() fallback — a fallback freezes the cycling :root accent on pink. */
   color: var(--myinv-accent-color) !important;
   -webkit-text-fill-color: var(--myinv-accent-color) !important;
-}
-
-.accentOutline::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: var(--myinv-accent-color);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  z-index: 2;
-  pointer-events: none;
 }
 
 .accentLabel {
@@ -978,14 +960,12 @@
 .dialogHeader h2 { font-size: 18px; }
 .section h3 { font-size: 15px; }
 
-/* Same accent tracking as .button.more: var() text + masked ::after ring. */
 .close {
   position: relative;
-  isolation: isolate;
   width: 36px;
   height: 36px;
   padding: 0;
-  border: none;
+  border: 1px solid var(--myinv-accent-color);
   color: var(--myinv-accent-color);
   -webkit-text-fill-color: var(--myinv-accent-color);
   font-size: 20px;

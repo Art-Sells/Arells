@@ -421,18 +421,31 @@ export default function ConnectInvestmentPrompt() {
       // Stay on the current prompt if status can't refresh.
     }
     if (result === 'connected' || result === 'pending') {
-      try {
-        const syncResponse = await fetch('/api/investment-connections', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'sync' }),
-        });
-        const synced = syncResponse.ok ? parseConnectionPayload(await syncResponse.json()) : null;
-        if (synced) setConnection(synced);
-      } catch {
-        // Keep the connection state read above if immediate sync is still waiting on the brokerage.
+      let latestStatus: ConnectionStatus | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const syncResponse = await fetch('/api/investment-connections', {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'sync' }),
+          });
+          const synced = syncResponse.ok ? parseConnectionPayload(await syncResponse.json()) : null;
+          if (synced) {
+            setConnection(synced);
+            latestStatus = synced.status;
+          }
+        } catch {
+          // Keep the connection state read above if immediate sync is still waiting on the brokerage.
+        }
+        // SnapTrade often needs a moment after OAuth to finish importing all initial positions.
+        if (latestStatus === 'connected') break;
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1_500));
+      }
+      if (onOwnProfile) {
+        window.location.reload();
+        return;
       }
       setView('connected');
       setConnectingAnother(false);
