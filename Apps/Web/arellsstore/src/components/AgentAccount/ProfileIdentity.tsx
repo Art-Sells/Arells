@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { AgentOwnerView } from '../../lib/server/agentProfiles';
 import { AVATAR_ACCEPT, makeAvatarUpload } from './avatarPhoto';
+import { EditIcon, ProfileIcon } from '../common/NavIcons';
 import styles from './AgentAccount.module.css';
 
 const PROFILE_ENDPOINT = '/api/agent-profile';
@@ -86,7 +87,9 @@ export function ProfilePhoto({ avatarUrl, ownerId }: { avatarUrl: string | null;
       <div className={styles.photo}>
         {/* Default only when there is no saved photo — never flash it under a real photo on mount. */}
         {!photo && (
-          <span className={`${styles.avatar} ${styles.avatarDefault}`} aria-hidden="true" data-default="true" />
+          <span className={`${styles.avatar} ${styles.avatarDefault}`} aria-hidden="true" data-default="true">
+            <ProfileIcon size="100%" />
+          </span>
         )}
         {photo && (
           // eslint-disable-next-line @next/next/no-img-element -- revisioned user or public portfolio avatar
@@ -170,7 +173,7 @@ export function ProfileName({ name, ownerId }: { name: string; ownerId?: string 
         {ownerId && (
           <button type="button" className={styles.editButton} aria-label="Edit name"
             onClick={() => { setDraft(shown); setError(''); }}>
-            <span className={styles.editIcon} aria-hidden="true" />
+            <span className={styles.editIcon} aria-hidden="true"><EditIcon /></span>
           </button>
         )}
       </div>

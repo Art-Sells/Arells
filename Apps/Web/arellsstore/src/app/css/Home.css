@@ -5382,8 +5382,8 @@ a.asset-action-button--myinv-asset-link {
 
 .home-header-inner {
 	animation-name: pageSlideUpHomeHeaderInner;
-	animation-duration: 4s;
-	animation-delay: 0s;
+	animation-duration: 1s;
+	animation-delay: 2s;
 	animation-timing-function: ease;
 	animation-fill-mode: both;
 	position: relative;

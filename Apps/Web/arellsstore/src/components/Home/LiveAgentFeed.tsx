@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FeedAuthor, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
 import { isCryptoSymbol, preferAssetNamesInProse } from '../../lib/assetDisplayName';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
+import { ProfileIcon } from '../common/NavIcons';
 import guest from './GuestAgentLanding.module.css';
 import styles from './LiveAgentFeed.module.css';
 
@@ -49,7 +50,7 @@ export function Avatar({
           aria-hidden="true"
           data-default="true"
         >
-          <span className={styles.profileDefault} />
+          <span className={styles.profileDefault}><ProfileIcon size="100%" /></span>
         </span>
       ) : (
         <span className={`${guest.portrait} ${styles.initial}`} style={{ width: size, height: size }} aria-hidden="true">

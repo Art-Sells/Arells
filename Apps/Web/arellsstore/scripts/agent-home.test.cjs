@@ -18,6 +18,7 @@ function loadComponent(relativePath, dependencies, globals = {}) {
     ...globals, exports,
     require: (id) => {
       if (dependencies[id]) return dependencies[id];
+      if (id === '../common/NavIcons') return loadComponent('common/NavIcons.tsx', {});
       if (id === '../../lib/feedReturn') return loadComponent('../lib/feedReturn.ts', {});
       if (id === '../../lib/assetDisplayName') {
         return loadComponent('../lib/assetDisplayName.ts', {

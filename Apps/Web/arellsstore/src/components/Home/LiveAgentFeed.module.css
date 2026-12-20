@@ -141,33 +141,16 @@
   background-clip: padding-box;
 }
 
-/* Same silhouette as account `.avatarDefault` — accent profile.png without -webkit-mask. */
+/* Same silhouette as account `.avatarDefault` — inline ProfileIcon SVG colored by accent. */
 .profileDefault {
-  position: relative;
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
   border-radius: 50%;
   background: #fff;
-  isolation: isolate;
-  overflow: hidden;
-}
-
-.profileDefault::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: url('/images/icons/profile.png') center / contain no-repeat;
-  filter: brightness(0);
-}
-
-.profileDefault::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-color: var(--myinv-accent-color, #ff5aa0);
-  mix-blend-mode: screen;
-  pointer-events: none;
+  color: var(--myinv-accent-color, #ff5aa0);
 }
 
 .nameLink,

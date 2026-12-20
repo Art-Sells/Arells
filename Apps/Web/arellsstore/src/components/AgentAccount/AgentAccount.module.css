@@ -97,43 +97,15 @@
 .profileIcon,
 .notificationsIcon,
 .editIcon {
-  position: relative;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 22px;
   height: 22px;
-  background: #fff;
-  isolation: isolate;
+  color: inherit;
 }
-
-.homeIcon::before,
-.profileIcon::before,
-.notificationsIcon::before,
-.editIcon::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--account-icon) center / contain no-repeat;
-  filter: brightness(0);
-}
-
-.homeIcon::after,
-.profileIcon::after,
-.notificationsIcon::after,
-.editIcon::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-color: var(--account-accent);
-  mix-blend-mode: screen;
-  pointer-events: none;
-}
-
-.homeIcon { --account-icon: url('/images/icons/home.png'); }
-.profileIcon { --account-icon: url('/images/icons/profile.png'); }
-.notificationsIcon { --account-icon: url('/images/icons/notifications.png'); }
 
 .editIcon {
-  --account-icon: url('/images/icons/edit.png');
   width: 17px;
   height: 17px;
 }
@@ -256,29 +228,13 @@
   object-fit: cover;
 }
 
-/* Default silhouette uses profile.png in the accent color without -webkit-mask. */
+/* Default silhouette uses inline ProfileIcon SVG colored by --account-accent. */
 .avatarDefault {
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: #fff;
-  isolation: isolate;
-  overflow: hidden;
-}
-
-.avatarDefault::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: url('/images/icons/profile.png') center / contain no-repeat;
-  filter: brightness(0);
-}
-
-.avatarDefault::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-color: var(--account-accent);
-  mix-blend-mode: screen;
-  pointer-events: none;
+  color: var(--account-accent);
 }
 
 /* New photo sits on top of the current one and fades in after it finishes loading. */

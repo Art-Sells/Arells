@@ -175,38 +175,14 @@
   border-top-color: #fff;
 }
 
-.profileIcon {
-  display: inline-block;
-  width: 22px;
-  height: 22px;
-  background: url('/images/icons/profile.png') center / contain no-repeat;
-  filter: brightness(0) invert(1);
-}
-
+.profileIcon,
 .notificationsIcon {
-  position: relative;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 22px;
   height: 22px;
-  background: #fff;
-  isolation: isolate;
-}
-
-.notificationsIcon::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: url('/images/icons/notifications.png') center / contain no-repeat;
-  filter: brightness(0);
-}
-
-.notificationsIcon::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-color: var(--shortcut-accent);
-  mix-blend-mode: screen;
-  pointer-events: none;
+  color: inherit;
 }
 
 .notificationsButton {
