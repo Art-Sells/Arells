@@ -5,13 +5,9 @@ import AgentAccount from '../../components/AgentAccount';
 import { isStablecoin } from '../../lib/assetDisplayName';
 import { getSessionFromAppCookies } from '../../lib/auth/session';
 import {
-  agentOwnerView, getAgentProfileByEmail, getPublicAgentBadges, shareSyncedHoldingsByDefault, type AgentProfile,
+  agentOwnerView, getAgentProfileByEmail, getPublicAgentBadges, type AgentProfile,
 } from '../../lib/server/agentProfiles';
-import {
-  readInvestmentConnectionStatus, readInvestmentSnapshot, syncInvestmentSnapshot,
-} from '../../lib/server/investments';
 import { readMemberPortfolioReturns } from '../../lib/server/investments/memberReturns';
-import { refreshIsDue } from '../../lib/server/investments/refreshInterval';
 import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import {
   findAgentProfile, memberReturns, readMemberDayChange, readProfileSnapshot, shareCard, shareCardImage,
@@ -76,27 +72,7 @@ export default async function AgentProfilePage({ params }: Props) {
     );
   }
 
-  if (session?.email === result.profile.email) {
-    const [status, currentSnapshot] = await Promise.all([
-      readInvestmentConnectionStatus(session.email).catch(() => null),
-      readInvestmentSnapshot(session.email).catch(() => null),
-    ]);
-    const hasActiveConnection = Boolean(status?.connections.some((connection) => connection.status !== 'disabled'));
-    const snapshotStale = refreshIsDue(currentSnapshot?.updatedAt);
-    const hasPending = Boolean(status?.connections.some((connection) => connection.status === 'pending'));
-    if (hasActiveConnection && (hasPending || snapshotStale)) {
-      await Promise.race([
-        syncInvestmentSnapshot(session.email, { refresh: snapshotStale }).catch(() => null),
-        new Promise((resolve) => setTimeout(resolve, 5_000)),
-      ]);
-    }
-    if (status?.connections.length) await shareSyncedHoldingsByDefault(session.email).catch(() => null);
-  }
-
-  const profileAfterSync = session?.email === result.profile.email
-    ? await getAgentProfileByEmail(session.email).catch(() => null)
-    : null;
-  const viewedProfile = profileAfterSync ?? result.profile;
+  const viewedProfile = result.profile;
   const [badges, owner, dayChange, portfolioReturns] = await Promise.all([
     getPublicAgentBadges(viewedProfile),
     getViewerOwnerView(session, viewedProfile),
