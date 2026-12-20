@@ -110,7 +110,7 @@ export default function FeedStatusClient() {
               {status.activity?.lastCheckedAt ? ` at ${when(status.activity.lastCheckedAt)}` : ''}.
             </p>
             <p style={{ margin: '0 0 8px' }}>
-              Grok calls today: {status.calls.used} / {status.calls.cap}.
+              OpenAI calls today: {status.calls.used} / {status.calls.cap}.
               Mix: {status.mix ? `${status.mix.kind}, ${status.mix.remaining} left (${status.mix.lossTarget} loss / ${status.mix.gainTarget} gain)` : 'not started'}.
               Lease: {status.lease?.active ? `busy until ${new Date(status.lease.expiresAt).toLocaleTimeString()}` : 'idle'}.
             </p>
@@ -170,7 +170,7 @@ export default function FeedStatusClient() {
                 {[...status.members.activity.ticks].reverse().slice(0, 6).map((tick) => (
                   <article key={tick.at} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
                     <div style={{ color: '#a3a3a3', fontSize: 13 }}>
-                      {when(tick.at)} · {tick.status} · {tick.postsPublished} published · {tick.providerCalls} Grok calls
+                      {when(tick.at)} · {tick.status} · {tick.postsPublished} published · {tick.providerCalls} OpenAI calls
                     </div>
                     {tick.notes.map((note, index) => <div key={`n-${index}`}>{note}</div>)}
                     {tick.rejections.map((reason, index) => <div key={`r-${index}`} style={{ color: '#f87171' }}>{reason}</div>)}
@@ -232,7 +232,7 @@ export default function FeedStatusClient() {
             {[...(status.activity?.ticks ?? [])].reverse().map((tick) => (
               <article key={tick.at} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
                 <div style={{ color: '#a3a3a3', fontSize: 13 }}>
-                  {when(tick.at)} · {tick.status} · {tick.postsPublished} published · {tick.providerCalls} Grok calls
+                  {when(tick.at)} · {tick.status} · {tick.postsPublished} published · {tick.providerCalls} OpenAI calls
                 </div>
                 {tick.notes.map((note) => <div key={note}>{note}</div>)}
                 {tick.rejections.map((reason) => <div key={reason} style={{ color: '#f87171' }}>{reason}</div>)}

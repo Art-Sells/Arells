@@ -1170,7 +1170,7 @@ export async function generatePublicPortfolioFeed(
           rememberRejection(feedback || `${field}: draft did not match the guidelines.`);
           invalidOutput = true;
         } catch (error) {
-          rememberRejection(error instanceof PublicFeedTimeout ? 'Grok draft timed out.' : 'Grok did not return a usable draft.');
+          rememberRejection(error instanceof PublicFeedTimeout ? 'OpenAI draft timed out.' : 'OpenAI did not return a usable draft.');
           if (!(error instanceof PublicFeedTimeout) && (!(error instanceof FeedTextProviderError) || !error.retryable)) throw error;
           invalidOutput = true;
         }
@@ -1182,7 +1182,7 @@ export async function generatePublicPortfolioFeed(
     const pending = claim.canGenerate ? observed.filter(({ owner, id, saved }) => !saved &&
       (!authors[owner.agent.handle] || authors[owner.agent.handle] === id) &&
       (postRetryAt[id] ?? 0) <= now) : [];
-    if (!claim.canGenerate) notes.push('Daily Grok call cap is used up, so this tick published nothing new.');
+    if (!claim.canGenerate) notes.push('Daily OpenAI call cap is used up, so this tick published nothing new.');
     else if (!pending.length) notes.push('No author was free to start: already posted today, still cooling down, or already saved.');
 
     // Connected members go first so they don't wait behind 700 roster accounts; then agents with fewest attempts.
