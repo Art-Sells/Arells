@@ -199,6 +199,8 @@ type FeedProps = {
   autoScroll?: boolean;
   /** Home wrappers listen so they can expand after a successful mount load. */
   onLoadStateChange?: (state: FeedLoadState) => void;
+  /** Called when a loaded feed has zero visible posts (used by profile tabs to fall back to Helped). */
+  onEmpty?: () => void;
 };
 
 async function loadFeed(
@@ -226,7 +228,7 @@ async function loadFeed(
 
 function Feed({
   profileId, publicHandle, profileHandle = publicHandle, viewingOwnProfile, publicHome, activity,
-  hideTitle, embedded, autoScroll = false, onLoadStateChange,
+  hideTitle, embedded, autoScroll = false, onLoadStateChange, onEmpty,
 }: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
@@ -242,6 +244,8 @@ function Feed({
   const scrollEnd = useRef<HTMLDivElement>(null);
   const loadStateNotify = useRef(onLoadStateChange);
   loadStateNotify.current = onLoadStateChange;
+  const emptyNotify = useRef(onEmpty);
+  emptyNotify.current = onEmpty;
   const helped = profile && activity === 'replies';
   const visiblePosts = page.posts.flatMap((post) => {
     if (!helped) return [<Post key={post.id} post={post} />];
@@ -261,6 +265,12 @@ function Feed({
   useEffect(() => {
     loadStateNotify.current?.(state);
   }, [state]);
+
+  useEffect(() => {
+    if (state === 'ready' && visiblePosts.length === 0) {
+      emptyNotify.current?.();
+    }
+  }, [state, visiblePosts.length]);
 
   useEffect(() => {
     if (!profile) return;

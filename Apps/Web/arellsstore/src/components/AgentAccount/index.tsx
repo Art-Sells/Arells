@@ -102,7 +102,13 @@ export default function AgentAccount({
   const myAccountHandle = accountHandle ?? owner?.handle;
   const [range, setRange] = useState<PortfolioRange>('24hr');
   const [badgeLimit, setBadgeLimit] = useState(PAGE_SIZE);
-  const [activity, setActivity] = useState<'posts' | 'replies'>(viewingOwnProfile ? 'posts' : 'replies');
+  const [activity, setActivity] = useState<'posts' | 'replies'>('posts');
+  const userPickedActivity = useRef(false);
+  const autoFallbackDone = useRef(false);
+  const chooseActivity = (next: 'posts' | 'replies') => {
+    userPickedActivity.current = true;
+    setActivity(next);
+  };
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [topNavVisible, setTopNavVisible] = useState(true);
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen, viewerSignedIn);
@@ -241,12 +247,18 @@ export default function AgentAccount({
       <section className={`${styles.feed} home-guest-mount-slide ${styles.mountDelay5}`} aria-label="Profile activity">
         <div className={styles.activity} role="group" aria-label="Activity type">
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'posts'}
-            onClick={() => setActivity('posts')}>Help</button>
+            onClick={() => chooseActivity('posts')}>Help</button>
           <button type="button" className={styles.activityButton} aria-pressed={activity === 'replies'}
-            onClick={() => setActivity('replies')}>Helped</button>
+            onClick={() => chooseActivity('replies')}>Helped</button>
         </div>
         <LiveAgentFeed key={activity} {...feed} profileHandle={profile.handle} viewingOwnProfile={viewingOwnProfile}
-          activity={activity} hideTitle />
+          activity={activity} hideTitle
+          onEmpty={activity === 'posts' ? () => {
+            if (userPickedActivity.current || autoFallbackDone.current) return;
+            if (typeof window !== 'undefined' && window.location.hash.startsWith('#post-')) return;
+            autoFallbackDone.current = true;
+            setActivity('replies');
+          } : undefined} />
       </section>
       <footer className={`${styles.footer} home-guest-mount-slide ${styles.mountDelay6}`}>
         <AboutButton />
