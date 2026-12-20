@@ -70,29 +70,13 @@
   padding: 0;
   -webkit-appearance: none;
   appearance: none;
-  border: 0;
+  border: 1px solid var(--account-accent);
   border-radius: 12px;
   background: #fff;
   color: var(--account-accent);
   cursor: pointer;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
-}
-
-.iconButton::before,
-.photoButton::before,
-.editButton::before {
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background-color: var(--account-accent);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  content: '';
-  pointer-events: none;
 }
 
 .iconButton:focus:not(:focus-visible),
@@ -113,11 +97,35 @@
 .profileIcon,
 .notificationsIcon,
 .editIcon {
+  position: relative;
+  display: inline-block;
   width: 22px;
   height: 22px;
+  background: #fff;
+  isolation: isolate;
+}
+
+.homeIcon::before,
+.profileIcon::before,
+.notificationsIcon::before,
+.editIcon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--account-icon) center / contain no-repeat;
+  filter: brightness(0);
+}
+
+.homeIcon::after,
+.profileIcon::after,
+.notificationsIcon::after,
+.editIcon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background-color: var(--account-accent);
-  -webkit-mask: var(--account-icon) center / contain no-repeat;
-  mask: var(--account-icon) center / contain no-repeat;
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
 
 .homeIcon { --account-icon: url('/images/icons/home.png'); }
@@ -304,7 +312,7 @@
   padding: 0;
   -webkit-appearance: none;
   appearance: none;
-  border: 0;
+  border: 1px solid var(--account-accent);
   border-radius: 50%;
   background: #fff;
   color: var(--account-accent);
@@ -344,7 +352,7 @@
   padding: 0;
   -webkit-appearance: none;
   appearance: none;
-  border: 0;
+  border: 1px solid var(--account-accent);
   border-radius: 50%;
   background: #fff;
   cursor: pointer;
