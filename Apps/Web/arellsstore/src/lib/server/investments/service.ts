@@ -194,7 +194,13 @@ export function createInvestmentService(store: InvestmentStore, provider?: Inves
         await adapter.refresh(state.credentials!, connection.id, signal).catch(() => undefined);
       }
       const result = await adapter.snapshot(state.credentials!, connection.id, signal);
-      if (result.snapshot && (!result.pending || !connection.snapshot)) connection.snapshot = result.snapshot;
+      if (result.snapshot && (
+        !result.pending
+        || !connection.snapshot
+        || (result.snapshot.positions.length > 0 && !connection.snapshot.positions.length)
+      )) {
+        connection.snapshot = result.snapshot;
+      }
       connection.status = result.pending ? connection.snapshot ? 'stale' : 'pending' : 'connected';
     } catch (error) {
       connection.status = connection.snapshot ? 'stale' : 'error';
@@ -311,7 +317,7 @@ export function createInvestmentService(store: InvestmentStore, provider?: Inves
         const connection = state.connections.find(({ id }) => id === returnedId);
         if (outcome === 'connected' && connection && !connection.snapshot) {
           // Verification is durable before the optional fast initial import.
-          const error = await syncOne(state, connection, AbortSignal.timeout(3_000));
+          const error = await syncOne(state, connection, AbortSignal.timeout(6_000));
           if (error) {
             connection.status = 'pending';
             state.lastError = error.message;

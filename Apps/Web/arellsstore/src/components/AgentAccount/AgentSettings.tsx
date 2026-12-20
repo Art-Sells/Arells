@@ -6,6 +6,7 @@ import { useUser } from '../../context/UserContext';
 import {
   openInvestmentConnectionPopupShell,
   openInvestmentConnectionPortal,
+  syncConnectedInvestments,
 } from '../../lib/investmentConnectionPortal';
 import type { AgentOwnerView, HandleAvailability } from '../../lib/server/agentProfiles';
 import styles from './AgentAccount.module.css';
@@ -361,21 +362,22 @@ export default function AgentSettings({ owner, ownProfile }: {
           // Shell was opened on click so Settings isn’t replaced by a full-page OAuth redirect.
           const result = await openInvestmentConnectionPortal(url.href, portalShell);
           if (result === 'signin') throw new Error('Sign in again to connect an investment account.');
-          if (result === 'abandoned' || result === 'closed' || result === 'expired') {
+          let serverCompleted = false;
+          if (result === 'closed') {
+            const current = await request<Connections>(
+              CONNECTION_ENDPOINT, 'GET', 'Couldn’t load investment connections.',
+            ).catch(() => null);
+            serverCompleted = Boolean(current?.connections.some((row) => row.status === 'pending'));
+          }
+          if (!serverCompleted && (result === 'abandoned' || result === 'closed' || result === 'expired')) {
             // Closing OAuth left a portal nonce; clear it so Settings doesn’t say “waiting”.
             await request(CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'cancel' })
               .catch(() => undefined);
           }
-          if (result === 'connected' || result === 'pending') {
-            for (let attempt = 0; attempt < 2; attempt++) {
-              const synced = await request<Connections>(
-                CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'sync' },
-              ).catch(() => null);
-              if (synced?.status === 'connected') break;
-              if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1_500));
-            }
+          if (result === 'connected' || result === 'pending' || serverCompleted) {
+            await syncConnectedInvestments();
           }
-          if ((result === 'connected' || result === 'pending') && ownProfile) {
+          if ((result === 'connected' || result === 'pending' || serverCompleted) && ownProfile) {
             window.location.reload();
             return;
           }

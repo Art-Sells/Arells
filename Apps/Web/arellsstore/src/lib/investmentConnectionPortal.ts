@@ -60,11 +60,13 @@ export function openInvestmentConnectionPortal(
 
   return new Promise((resolve) => {
     let settled = false;
+    let channel: BroadcastChannel | null = null;
     const finish = (result: InvestmentPortalResult) => {
       if (settled) return;
       settled = true;
       window.removeEventListener('message', onMessage);
       window.clearInterval(timer);
+      try { channel?.close(); } catch { /* ignore */ }
       resolve(result);
       try {
         if (!popup.closed) popup.close();
@@ -73,12 +75,26 @@ export function openInvestmentConnectionPortal(
       }
     };
 
+    const handlePayload = (data: unknown) => {
+      if (!data || typeof data !== 'object') return;
+      const payload = data as { source?: unknown; result?: unknown };
+      if (payload.source !== INVESTMENT_CONNECTION_MESSAGE) return;
+      finish(isPortalResult(payload.result) ? payload.result : 'closed');
+    };
+
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
-      const data = event.data;
-      if (!data || typeof data !== 'object' || data.source !== INVESTMENT_CONNECTION_MESSAGE) return;
-      finish(isPortalResult(data.result) ? data.result : 'closed');
+      handlePayload(event.data);
     };
+
+    try {
+      if (typeof BroadcastChannel === 'function') {
+        channel = new BroadcastChannel(INVESTMENT_CONNECTION_MESSAGE);
+        channel.onmessage = (event) => handlePayload(event.data);
+      }
+    } catch {
+      channel = null;
+    }
 
     // Wait briefly after close so a same-tick postMessage from the return page can win.
     const timer = window.setInterval(() => {
@@ -89,4 +105,48 @@ export function openInvestmentConnectionPortal(
 
     window.addEventListener('message', onMessage);
   });
+}
+
+export type SyncedConnectionsPayload = {
+  status?: string;
+  configured?: boolean;
+  connections?: Array<{ id?: string; name?: string; status?: string }>;
+};
+
+function hasPendingConnection(payload: SyncedConnectionsPayload | null): boolean {
+  const rows = Array.isArray(payload?.connections) ? payload.connections : [];
+  if (!rows.length) return true;
+  return rows.some((row) => row?.status === 'pending');
+}
+
+const POST_CONNECT_SYNC_DELAYS_MS = [1_500, 2_500, 3_500, 4_500, 5_000];
+
+/**
+ * Right after a brokerage OAuth connection completes, SnapTrade imports accounts and holdings
+ * asynchronously (typically 3–15s). Poll POST /api/investment-connections { action: 'sync' }
+ * until no connection is still `pending` so positions and profile returns are immediately ready.
+ */
+export async function syncConnectedInvestments(): Promise<SyncedConnectionsPayload | null> {
+  let latest: SyncedConnectionsPayload | null = null;
+  for (let attempt = 0; attempt <= POST_CONNECT_SYNC_DELAYS_MS.length; attempt++) {
+    try {
+      const response = await fetch('/api/investment-connections', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync' }),
+      });
+      if (response.ok) {
+        latest = await response.json() as SyncedConnectionsPayload;
+        if (!hasPendingConnection(latest)) return latest;
+      }
+    } catch {
+      // Retry while SnapTrade finishes its initial brokerage import.
+    }
+    const delay = POST_CONNECT_SYNC_DELAYS_MS[attempt];
+    if (delay === undefined) break;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+  return latest;
 }
