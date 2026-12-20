@@ -49,9 +49,9 @@ Parameters:
     MaxValue: 1440
   DailyModelCalls:
     Type: Number
-    Default: 40
+    Default: 50000
     MinValue: 0
-    MaxValue: 10000
+    MaxValue: 100000
   PostsPerRun:
     Type: Number
     Default: 4
