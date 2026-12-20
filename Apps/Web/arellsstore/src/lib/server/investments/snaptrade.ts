@@ -252,6 +252,16 @@ export function createSnapTradeProvider(
         if (!(error instanceof SnapTradeError && error.providerStatus === 404)) throw error;
       }
     },
+    async refresh(user, connectionId, signal) {
+      try {
+        await request('POST', `/authorizations/${encodeURIComponent(connectionId)}/refresh`, { user, signal });
+        console.info('[snaptrade] refresh scheduled (200)');
+      } catch (error) {
+        const status = error instanceof SnapTradeError ? error.providerStatus : 'error';
+        console.info('[snaptrade] refresh skipped:', status);
+        // Real-time plans return 403 and recent refreshes return 429; fall through to read positions.
+      }
+    },
     async snapshot(user, connectionId, signal) {
       const result = record(await request('GET', `/connections/${encodeURIComponent(connectionId)}/accounts`, { user, signal }));
       const ids = new Set<string>();
@@ -287,6 +297,7 @@ export function createSnapTradeProvider(
             const position = normalizeSnapTradePosition(value);
             if (position) positions.push(position);
           }
+          console.info('[snaptrade] positions synced:', positions.map((p) => p.symbol));
           haveData = true;
         }
         if (!transactionsPending) {

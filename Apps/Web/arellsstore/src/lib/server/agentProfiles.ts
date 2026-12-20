@@ -277,6 +277,15 @@ export async function readAgentAvatar(profile: Pick<AgentProfile, 'id' | 'avatar
 }
 
 export async function listPublishingAgentProfiles(limit = 100): Promise<AgentProfile[]> {
+  return listAgentProfiles(limit, (profile) => profile.publishingEnabled);
+}
+
+/** Every member profile, published or not. Used by background jobs that keep holdings current. */
+export async function listAllAgentProfiles(limit = 1000): Promise<AgentProfile[]> {
+  return listAgentProfiles(limit, () => true);
+}
+
+async function listAgentProfiles(limit: number, include: (profile: AgentProfile) => boolean): Promise<AgentProfile[]> {
   const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
   const result: AgentProfile[] = [];
   let token: string | undefined;
@@ -289,7 +298,8 @@ export async function listPublishingAgentProfiles(limit = 100): Promise<AgentPro
     for (let cursor = 0; cursor < keys.length && result.length < max; cursor += 8) {
       const batch = await Promise.all(keys.slice(cursor, cursor + 8).map((key) => readJson<StoredProfile>(key)));
       for (const record of batch) {
-        if (record?.value.handle && record.value.publishingEnabled) result.push(materialize(record.value));
+        const profile = record?.value.handle ? materialize(record.value) : null;
+        if (profile && include(profile)) result.push(profile);
         if (result.length >= max) break;
       }
     }
@@ -298,6 +308,7 @@ export async function listPublishingAgentProfiles(limit = 100): Promise<AgentPro
   }
   return result;
 }
+
 
 const MIN_HOLDING_USD = 0.01;
 
@@ -420,17 +431,24 @@ export async function updateAgentProfile(email: string, patch: AgentProfilePatch
 }
 
 /**
- * A member with connected holdings and no shared list yet gets every synced symbol on their
- * profile and publishing turned on. Once they have a shared list, their choices are left alone.
+ * Keeps the member's shared holdings synced with their current non-stablecoin positions
+ * (adding newly bought assets and removing sold ones), and turns publishing on for a first link.
  */
 export async function shareSyncedHoldingsByDefault(email: string): Promise<AgentProfile | null> {
   const profile = await getAgentProfileByEmail(email);
-  if (!profile || profile.sharedSymbols.length) return profile;
-  const symbols = (await getAvailableAgentSymbols(email, false))
+  if (!profile) return null;
+  const available = (await getAvailableAgentSymbols(email, false))
     .map(({ symbol }) => symbol)
     .slice(0, MAX_SHARED_SYMBOLS);
-  if (!symbols.length) return profile;
-  return updateAgentProfile(email, { sharedSymbols: symbols, publishingEnabled: true });
+  if (!available.length) return profile;
+  const next = [...new Set(available)].sort();
+  const current = [...profile.sharedSymbols].sort();
+  const unchanged = next.length === current.length && next.every((symbol, i) => symbol === current[i]);
+  if (unchanged) return profile;
+  const patch: AgentProfilePatch = profile.sharedSymbols.length
+    ? { sharedSymbols: next }
+    : { sharedSymbols: next, publishingEnabled: true };
+  return updateAgentProfile(email, patch);
 }
 
 export async function updateAgentAvatar(email: string, version: string | null) {

@@ -23,6 +23,18 @@ Parameters:
     Type: String
     NoEcho: true
     Description: StockFit API key for fund prices and holdings
+  SnapTradeClientId:
+    Type: String
+    NoEcho: true
+    Description: SnapTrade client id, used to refresh connected brokerage accounts
+  SnapTradeConsumerKey:
+    Type: String
+    NoEcho: true
+    Description: SnapTrade consumer key, used to sign SnapTrade requests
+  InvestmentEncryptionKey:
+    Type: String
+    NoEcho: true
+    Description: Key that decrypts stored investment connection state (INVESTMENT_CONNECTIONS_ENCRYPTION_KEY)
   GrokModel:
     Type: String
     Default: grok-4-1-fast-non-reasoning
@@ -98,6 +110,9 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-agents/*'
                   - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/public-agent-feed/*'
                   - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/human-agent-feed/*'
+                  # Member sync: profile records and encrypted brokerage state for connected members.
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/private/agent-profiles/v1/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DataBucket}/ACF/private/investments/v1/*'
               - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt FailedTicks.Arn
@@ -122,6 +137,9 @@ Resources:
           ARELLS_S3_USE_IAM_ROLE: '1'
           GROK_API_KEY: !Ref GrokApiKey
           STOCKFIT_API_KEY: !Ref StockFitApiKey
+          SNAPTRADE_CLIENT_ID: !Ref SnapTradeClientId
+          SNAPTRADE_CONSUMER_KEY: !Ref SnapTradeConsumerKey
+          INVESTMENT_CONNECTIONS_ENCRYPTION_KEY: !Ref InvestmentEncryptionKey
           AGENT_FEED_GROK_MODEL: !Ref GrokModel
           PUBLIC_PORTFOLIO_FEED_CADENCE_MINUTES: !Sub '${CadenceMinutes}'
           PUBLIC_PORTFOLIO_FEED_MAX_DAILY_CALLS: !Sub '${DailyModelCalls}'

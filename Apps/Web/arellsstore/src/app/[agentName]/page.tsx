@@ -7,8 +7,11 @@ import { getSessionFromAppCookies } from '../../lib/auth/session';
 import {
   agentOwnerView, getAgentProfileByEmail, getPublicAgentBadges, shareSyncedHoldingsByDefault, type AgentProfile,
 } from '../../lib/server/agentProfiles';
-import { readInvestmentConnectionStatus, syncInvestmentSnapshot } from '../../lib/server/investments';
+import {
+  readInvestmentConnectionStatus, readInvestmentSnapshot, syncInvestmentSnapshot,
+} from '../../lib/server/investments';
 import { readMemberPortfolioReturns } from '../../lib/server/investments/memberReturns';
+import { refreshIsDue } from '../../lib/server/investments/refreshInterval';
 import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import {
   findAgentProfile, memberReturns, readMemberDayChange, readProfileSnapshot, shareCard, shareCardImage,
@@ -74,10 +77,16 @@ export default async function AgentProfilePage({ params }: Props) {
   }
 
   if (session?.email === result.profile.email) {
-    const status = await readInvestmentConnectionStatus(session.email).catch(() => null);
-    if (status?.connections.some((connection) => connection.status === 'pending')) {
+    const [status, currentSnapshot] = await Promise.all([
+      readInvestmentConnectionStatus(session.email).catch(() => null),
+      readInvestmentSnapshot(session.email).catch(() => null),
+    ]);
+    const hasActiveConnection = Boolean(status?.connections.some((connection) => connection.status !== 'disabled'));
+    const snapshotStale = refreshIsDue(currentSnapshot?.updatedAt);
+    const hasPending = Boolean(status?.connections.some((connection) => connection.status === 'pending'));
+    if (hasActiveConnection && (hasPending || snapshotStale)) {
       await Promise.race([
-        syncInvestmentSnapshot(session.email).catch(() => null),
+        syncInvestmentSnapshot(session.email, { refresh: snapshotStale }).catch(() => null),
         new Promise((resolve) => setTimeout(resolve, 5_000)),
       ]);
     }

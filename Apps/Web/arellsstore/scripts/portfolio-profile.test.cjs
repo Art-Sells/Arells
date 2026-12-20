@@ -891,6 +891,7 @@ test('managed portfolio route uses public-only data, canonical metadata, and fai
       syncInvestmentSnapshot: async () => null,
     },
     '../../lib/server/investments/memberReturns': { readMemberPortfolioReturns: async () => null },
+    '../../lib/server/investments/refreshInterval': load('lib/server/investments/refreshInterval.ts', {}),
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => preview },
     '../../lib/server/profilePage': profilePageLib({
       profiles: { getAgentProfileByHandle: async (handle) => { calls.push(['user', handle]); return null; } },
@@ -987,6 +988,7 @@ test('a member’s day percent shows on their profile only while their agent pub
       syncInvestmentSnapshot: async () => null,
     },
     '../../lib/server/investments/memberReturns': { readMemberPortfolioReturns: async () => null },
+    '../../lib/server/investments/refreshInterval': load('lib/server/investments/refreshInterval.ts', {}),
     '../../lib/server/localAgentPreview': { getLocalAgentPreview: () => null },
     '../../lib/server/profilePage': profilePageLib({
       portfolios: { getPublicPortfolioAgentByHandle: () => null },
@@ -1101,7 +1103,7 @@ test('share card route draws the PNG, caches only the current version, and falls
   assert.equal(vault.response.headers.get('content-type'), 'image/png');
   assert.equal(vault.response.headers.get('cache-control'), 'public, max-age=86400, immutable');
   assert.deepEqual([vault.metadata.format, vault.metadata.width, vault.metadata.height], ['png', 1200, 630]);
-  assert.deepEqual(await textSide(vault.png), { lines: 2, colored: 0 }, 'the name, then the tagline, in grays with no Gained/Lost');
+  assert.deepEqual(await textSide(vault.png), { lines: 3, colored: 0 }, 'the name, then the two tagline lines, in grays with no Gained/Lost');
 
   const outdated = await draw(GET, member.handle, 'not-the-current-card');
   assert.equal(outdated.response.headers.get('cache-control'), 'no-store', 'an old link gets the current card, uncached');
