@@ -13662,7 +13662,7 @@ a.auth-secondary-link.auth-submit--accent:focus-visible {
 }
 
 .auth-verify-sent.auth-verify-sent--verified-success .auth-verified-welcome-paragraph {
-	margin: 0 auto 12px;
+	margin: 0 auto 27px;
 	font-weight: 800;
 	font-size: 15px;
 	line-height: 1;
@@ -13672,6 +13672,7 @@ a.auth-secondary-link.auth-submit--accent:focus-visible {
 	max-width: 100%;
 	box-sizing: border-box;
 	overflow-wrap: anywhere;
+	white-space: pre-line;
 }
 
 /* Outer bordered stack full width; copy column 170px like `.auth-verified-welcome-paragraph`; padding matches about mid-body (16px 14px) */

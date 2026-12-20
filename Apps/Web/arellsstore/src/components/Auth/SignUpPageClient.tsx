@@ -246,7 +246,9 @@ const SignUpPageClient: React.FC = () => {
             <div className="auth-success-reveal-inner">
               <div className="auth-verify-sent auth-verify-sent--verified-success">
                 <div className="auth-verified-welcome" aria-live="polite">
-                  <p className="auth-verified-welcome-headline">{emailVerifiedWelcomeCopy.headline}</p>
+                  {emailVerifiedWelcomeCopy.headline ? (
+                    <p className="auth-verified-welcome-headline">{emailVerifiedWelcomeCopy.headline}</p>
+                  ) : null}
                   <p className="auth-verified-welcome-paragraph">{emailVerifiedWelcomeCopy.message}</p>
                   <div className="auth-verified-welcome-phases auth-verified-welcome-phases--stacked myinv-accent-border">
                     <div className="auth-verified-phase-section myinv-accent-border">
