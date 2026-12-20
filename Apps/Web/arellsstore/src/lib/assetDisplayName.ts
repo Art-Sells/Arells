@@ -135,6 +135,7 @@ const CRYPTO_NAMES: Record<string, string> = {
 const EQUITY_NAMES: Record<string, string> = {
   // Equities / funds (StockFit + HIP-3 style)
   NVDA: 'Nvidia',
+  SPCX: 'SpaceX',
   AAPL: 'Apple',
   MSFT: 'Microsoft',
   AMZN: 'Amazon',
@@ -250,7 +251,9 @@ const CRYPTO_ETFS = new Set([
 export function isCryptoSymbol(symbol: string): boolean {
   const trimmed = symbol.trim();
   if (!trimmed) return false;
-  if (/\((?:spot|perp)\)$/i.test(trimmed)) return true;
+  // Main Hyperliquid perps/spot are crypto; HIP-3 builder markets (“xyz:NVDA (perp)”) follow their underlying ticker.
+  const hip3 = /^[a-z0-9]+:(?=[A-Za-z])/i.test(trimmed);
+  if (!hip3 && /\((?:spot|perp)\)$/i.test(trimmed)) return true;
   const ticker = assetTicker(trimmed).toUpperCase();
   return ticker in CRYPTO_NAMES || CRYPTO_ETFS.has(ticker);
 }
@@ -309,10 +312,14 @@ function withFutures(label: string, futures: boolean) {
 export function assetDisplayName(symbol: string, knownName?: string | null): string {
   const ticker = assetTicker(symbol);
   const mapped = NAMES[ticker];
-  const cleaned = knownName?.trim() ? cleanIssuerName(knownName) ?? knownName.trim() : null;
+  const rawKnown = knownName?.trim().replace(/^[a-z0-9]+:(?=[A-Za-z])/i, '') ?? '';
+  const cleaned = rawKnown ? cleanIssuerName(rawKnown) ?? rawKnown : null;
   const futures = futuresLabel(symbol);
   if (cleaned && cleaned.length >= 2) {
-    if (mapped && cleaned.replace(/\s+futures$/i, '').toLowerCase() === mapped.toLowerCase()) return withFutures(mapped, futures);
+    const bareCleaned = cleaned.replace(/\s+futures$/i, '').trim();
+    if (mapped && (bareCleaned.toLowerCase() === mapped.toLowerCase() || bareCleaned.toUpperCase() === ticker)) {
+      return withFutures(mapped, futures);
+    }
     return withFutures(cleaned, futures);
   }
   const shown = displaySymbol(symbol);

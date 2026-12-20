@@ -21,6 +21,12 @@ export type LeaderboardEntry = {
    * - ETFs & connected members: 6-year total % (only if >= 6 years old)
    */
   qualifyingReturnPercent: number;
+  /** Majority asset class for Best Investors filtering. */
+  assetClass?: 'crypto' | 'stocks';
+  /** Trailing 3-year total % return (used for Best Investors ALL & CRYPTO). */
+  return3yrPercent?: number | null;
+  /** Trailing 6-year total % return (used for Best Investors STOCKS). */
+  return6yrPercent?: number | null;
 };
 
 export type DailyLeaderboard = {

@@ -351,7 +351,7 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
   assert.deepEqual(['vault', 'fund'].map((kind) => sources.filter((source) => source.kind === kind).length), [100, 600]);
   assert.equal(new Set(everyone.map((p) => p.sourceUrl)).size, 700);
   assert.equal(new Set(everyone.map((p) => p.handle)).size, 700);
-  assert.ok(everyone.every((p) => p.handle.startsWith('market-') && (!p.avatarUrl || /^\/api\/public-portfolio-avatar\?id=[a-z0-9-]+$/.test(p.avatarUrl))));
+  assert.ok(everyone.every((p) => p.handle.startsWith('market-') && (!p.avatarUrl || /^\/api\/public-portfolio-avatar\?id=[a-z0-9-]+(?:&v=[a-z0-9]+)?$/.test(p.avatarUrl))));
   assert.equal(api.getPublicPortfolioAgentByHandle(stable.toUpperCase()), roster[0]);
   assert.ok(roster.some((agent) => agent.handle === 'market-kite-9'));
   assert.equal(api.getPublicPortfolioAgentByHandle('missing'), null);

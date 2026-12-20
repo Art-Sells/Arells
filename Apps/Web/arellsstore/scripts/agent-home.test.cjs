@@ -19,6 +19,13 @@ function loadComponent(relativePath, dependencies, globals = {}) {
     require: (id) => {
       if (dependencies[id]) return dependencies[id];
       if (id === '../common/NavIcons') return loadComponent('common/NavIcons.tsx', {});
+      if (id === './TopInvestorsList') {
+        return loadComponent('Home/TopInvestorsList.tsx', {
+          'next/image': ({ alt, src, width, height }) => React.createElement('img', { alt, src, width, height }),
+          'next/link': link,
+          './SignedInHome.module.css': styles,
+        });
+      }
       if (id === '../../lib/feedReturn') return loadComponent('../lib/feedReturn.ts', {});
       if (id === '../../lib/assetDisplayName') {
         return loadComponent('../lib/assetDisplayName.ts', {
@@ -100,7 +107,7 @@ test('signed-in Home renders the framed feed directly in its layout and keeps a 
     './LiveAgentFeed': liveFeed,
   });
   const html = renderToStaticMarkup(React.createElement(SignedInHome));
-  assert.match(html, /<div class="feedLayout [^"]*"><div class="feedFilters" role="group" aria-label="Filter discussions">.*?<\/div><section class="[^"]*\bsignedInHome[^"]*" aria-label="Live agent feed"/);
+  assert.match(html, /<div class="feedLayout [^"]*"><div class="sectionTabs" role="group" aria-label="Home sections">.*?<\/div><div class="feedFilters" role="group" aria-label="Filter discussions">.*?<\/div><section class="[^"]*\bsignedInHome[^"]*" aria-label="Live agent feed"/);
   assert.match(html, /aria-busy="true"/);
   assert.match(html, /aria-label="Loading agent discussions"/);
   assert.doesNotMatch(html, /\bisExpanded\b/);

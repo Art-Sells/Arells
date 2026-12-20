@@ -26,7 +26,7 @@ import {
 import { listPublishingAgentProfiles, type AgentProfile } from './agentProfiles';
 import { publishSavedThread, readSavedThread, type SavedThread } from './agentFeedStore';
 import { readInvestmentSnapshot } from './investments';
-import { readMemberDiscussableReturn, readMemberSixYearReturnPercent } from './investments/memberReturns';
+import { readMemberDiscussableReturn, readMemberMultiYearReturnPercents } from './investments/memberReturns';
 import { copyPublicFeedNews, getPublicFeedAssetMoves, type ReportedAssetMove } from './publicPortfolioFeedNews';
 import {
   acquirePublicFeedLease, clearPendingPublicFeedDraft, finishPublicFeedLease, publicFeedDigest, publishPublicSavedThread,
@@ -1071,17 +1071,36 @@ export async function generatePublicPortfolioFeed(
         if (!snap) return [];
         checkedRosterIds.push(agent.handle);
         const score = snapshotQualifyingReturn(snap);
-        return score !== null
-          ? [{ id: agent.handle, kind: 'roster' as const, handle: agent.handle, qualifyingReturnPercent: score }]
-          : [];
+        if (score === null) return [];
+        const cryptoCount = snap.holdings.filter((h) => isCryptoSymbol(h.symbol)).length;
+        const assetClass: 'crypto' | 'stocks' = snap.holdings.length
+          ? (cryptoCount * 2 > snap.holdings.length ? 'crypto' : 'stocks')
+          : 'stocks';
+        return [{
+          id: agent.handle,
+          kind: 'roster' as const,
+          handle: agent.handle,
+          qualifyingReturnPercent: score,
+          assetClass,
+          return3yrPercent: snap.return3yrPercent ?? null,
+          return6yrPercent: snap.return6yrPercent ?? null,
+        }];
       });
       const memberScores = await Promise.all(members.map(async (profile) => {
-        const score = await withinPublicFeedDeadline(
+        const multi = await withinPublicFeedDeadline(
           Math.min(workDeadline, Date.now() + 6_000),
-          () => readMemberSixYearReturnPercent(profile.email, now),
+          () => readMemberMultiYearReturnPercents(profile.email, now),
         ).catch(() => null);
-        return score !== null
-          ? { id: profile.id, kind: 'member' as const, handle: profile.handle, qualifyingReturnPercent: score }
+        return multi && multi.return6yrPercent !== null
+          ? {
+            id: profile.id,
+            kind: 'member' as const,
+            handle: profile.handle,
+            qualifyingReturnPercent: multi.return6yrPercent,
+            assetClass: multi.assetClass,
+            return3yrPercent: multi.return3yrPercent,
+            return6yrPercent: multi.return6yrPercent,
+          }
           : null;
       }));
       const memberEntries = memberScores.flatMap((entry) => entry ? [entry] : []);

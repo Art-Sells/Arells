@@ -1,4 +1,4 @@
-import { isStablecoin } from '../../assetDisplayName';
+import { isCryptoSymbol, isStablecoin } from '../../assetDisplayName';
 import { PORTFOLIO_RANGES, type PortfolioRange } from '../../publicPortfolio';
 import { agentEnvironment } from '../agentEnvironment';
 import { readInvestmentSnapshot } from '../investments';
@@ -538,12 +538,13 @@ async function loadSixYearDaily(symbol: string, assetClass: string, now: number)
 }
 
 /**
- * Pure strict 6-year mark-to-market total % return across held assets.
- * Only assets with >= 6 years of observed price history qualify (NO inception fallback).
+ * Pure strict N-year mark-to-market total % return across held assets.
+ * Only assets with >= N years of observed price history qualify (NO inception fallback).
  */
-export function computeMemberSixYearReturnPercent(
+export function computeMemberHorizonReturnPercent(
   positions: readonly InvestmentPosition[],
   dailyBySymbol: ReadonlyMap<string, PricePoint[] | null>,
+  years: number,
   now = Date.now(),
 ): number | null {
   const aggregated = new Map<string, number>();
@@ -557,7 +558,7 @@ export function computeMemberSixYearReturnPercent(
   }
   if (!aggregated.size) return null;
 
-  const target = now - SIX_YEAR_DAYS * DAY;
+  const target = now - Math.round(years * 365.25) * DAY;
   let totalPast = 0;
   let totalCurrent = 0;
   for (const [symbol, currentValue] of aggregated) {
@@ -565,7 +566,7 @@ export function computeMemberSixYearReturnPercent(
     if (!daily || daily.length < 2) continue;
     const latest = daily[daily.length - 1];
     if (!latest || !(latest.price > 0)) continue;
-    // Strict >= 6-year boundary check: no inception fallback for younger assets.
+    // Strict >= N-year boundary check: no inception fallback for younger assets.
     const past = pointAtOrBefore(daily, target, 14 * DAY);
     if (!past || !(past.price > 0) || past === latest) continue;
     const pastValue = currentValue * (past.price / latest.price);
@@ -577,8 +578,40 @@ export function computeMemberSixYearReturnPercent(
   return round4(((totalCurrent - totalPast) / totalPast) * 100);
 }
 
-/** Trailing strict 6-year total % return for a connected member (used for daily UTC Top-100 ranking). */
-export async function readMemberSixYearReturnPercent(email: string, now = Date.now()): Promise<number | null> {
+/** Classify a member's holdings by majority USD value (>50% crypto => 'crypto', else 'stocks'). */
+export function classifyMemberAssetClass(positions: readonly InvestmentPosition[]): 'crypto' | 'stocks' {
+  let cryptoValue = 0;
+  let stockValue = 0;
+  for (const position of positions) {
+    const symbol = position.symbol.trim().toUpperCase();
+    if (!symbol || isStablecoin(symbol)) continue;
+    const weight = typeof position.marketValue === 'number' && Number.isFinite(position.marketValue) && position.marketValue > 0
+      ? position.marketValue
+      : 1;
+    if (isCryptoSymbol(symbol)) cryptoValue += weight;
+    else stockValue += weight;
+  }
+  return cryptoValue > stockValue ? 'crypto' : 'stocks';
+}
+
+/**
+ * Pure strict 6-year mark-to-market total % return across held assets.
+ * Only assets with >= 6 years of observed price history qualify (NO inception fallback).
+ */
+export function computeMemberSixYearReturnPercent(
+  positions: readonly InvestmentPosition[],
+  dailyBySymbol: ReadonlyMap<string, PricePoint[] | null>,
+  now = Date.now(),
+): number | null {
+  return computeMemberHorizonReturnPercent(positions, dailyBySymbol, 6, now);
+}
+
+/** Trailing strict 3yr / 6yr total % returns + asset class for a connected member (reuses one 6yr series fetch). */
+export async function readMemberMultiYearReturnPercents(email: string, now = Date.now()): Promise<{
+  return3yrPercent: number | null;
+  return6yrPercent: number | null;
+  assetClass: 'crypto' | 'stocks';
+} | null> {
   const snapshot = await readInvestmentSnapshot(email).catch(() => null);
   if (!snapshot?.positions.length) return null;
   const assets = new Map<string, { assetClass: string; value: number }>();
@@ -599,5 +632,15 @@ export async function readMemberSixYearReturnPercent(email: string, now = Date.n
   await Promise.all(topSymbols.map(async ([symbol, { assetClass }]) => {
     dailyBySymbol.set(symbol, await loadSixYearDaily(symbol, assetClass, now).catch(() => null));
   }));
-  return computeMemberSixYearReturnPercent(snapshot.positions, dailyBySymbol, now);
+  return {
+    return3yrPercent: computeMemberHorizonReturnPercent(snapshot.positions, dailyBySymbol, 3, now),
+    return6yrPercent: computeMemberHorizonReturnPercent(snapshot.positions, dailyBySymbol, 6, now),
+    assetClass: classifyMemberAssetClass(snapshot.positions),
+  };
+}
+
+/** Trailing strict 6-year total % return for a connected member (used for daily UTC Top-100 ranking). */
+export async function readMemberSixYearReturnPercent(email: string, now = Date.now()): Promise<number | null> {
+  const multi = await readMemberMultiYearReturnPercents(email, now);
+  return multi?.return6yrPercent ?? null;
 }
