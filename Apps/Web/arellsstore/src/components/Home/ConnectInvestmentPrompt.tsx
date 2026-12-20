@@ -6,7 +6,9 @@ import { useUser } from '../../context/UserContext';
 import { useGuestPreview } from '../../hooks/useGuestPreview';
 import {
   INVESTMENT_CONNECTED_EVENT,
+  openInvestmentConnectionPopupShell,
   openInvestmentConnectionPortal,
+  syncConnectedInvestments,
   type InvestmentPortalResult,
 } from '../../lib/investmentConnectionPortal';
 import styles from './ConnectInvestmentPrompt.module.css';
@@ -52,6 +54,19 @@ function readConnectionReturn(): string | null {
   }
 }
 
+function clearConnectionReturnQuery() {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('investmentConnection')) return;
+    url.searchParams.delete('investmentConnection');
+    const clean = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(null, '', clean);
+  } catch {
+    // History API may be unavailable in restricted contexts.
+  }
+}
+
 function connectionError() {
   return 'Connection error';
 }
@@ -94,7 +109,7 @@ function ConnectInvestmentDialog({
   onPortalResult: (result: InvestmentPortalResult) => void | Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState<false | 'opening' | 'syncing'>(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [messageOpen, setMessageOpen] = useState(false);
@@ -143,13 +158,15 @@ function ConnectInvestmentDialog({
       onConnectAnother();
       return;
     }
-    setConnecting(true);
+    setConnecting('opening');
     setError('');
     if (!configured) {
       setError('Connection error');
       setConnecting(false);
       return;
     }
+    // Open popup shell synchronously on click so browsers don't block it after the await.
+    const shell = openInvestmentConnectionPopupShell();
     try {
       const response = await fetch('/api/investment-connections', {
         method: 'POST',
@@ -163,12 +180,13 @@ function ConnectInvestmentDialog({
       }
       const url = new URL(data.url);
       if (url.protocol !== 'https:') throw new Error(connectionError());
-      // Popup keeps Home put; full-page fallback only if the popup is blocked.
-      const result = await openInvestmentConnectionPortal(url.href);
-      setConnecting(false);
+      const result = await openInvestmentConnectionPortal(url.href, shell);
+      if (result === 'connected' || result === 'pending') setConnecting('syncing');
       await onPortalResult(result);
     } catch {
+      try { shell?.close(); } catch { /* already gone */ }
       setError(connectionError());
+    } finally {
       setConnecting(false);
     }
   }
@@ -220,26 +238,26 @@ function ConnectInvestmentDialog({
             <p className={styles.subcopy}>Connect another?</p>
             <button
               type="button"
-              disabled={connecting}
-              aria-busy={connecting}
+              disabled={Boolean(connecting)}
+              aria-busy={Boolean(connecting)}
               onClick={() => void connect()}
               className={styles.connect}
             >
-              {connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
+              {connecting === 'syncing' ? 'Syncing account…' : connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
             </button>
           </div>
         ) : (
           <button
             type="button"
-            disabled={connecting}
-            aria-busy={connecting}
+            disabled={Boolean(connecting)}
+            aria-busy={Boolean(connecting)}
             onClick={() => void connect()}
             className={styles.connect}
           >
-            {connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
+            {connecting === 'syncing' ? 'Syncing account…' : connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
           </button>
         )}
-        <button type="button" className={styles.dismiss} onClick={dismiss} disabled={connecting}>
+        <button type="button" className={styles.dismiss} onClick={dismiss} disabled={Boolean(connecting)}>
           <span className={styles.dismissLabel}>{view === 'connected' ? 'Close' : 'Not Now'}</span>
         </button>
       </div>
@@ -374,16 +392,22 @@ export default function ConnectInvestmentPrompt() {
       return;
     }
 
-    // Portal-return query: success opens the connected modal; other outcomes suppress the connect prompt.
+    // Portal-return query (full-page redirect fallback): sync once right after connect, then clear the query param.
+    let shouldSyncAfterRedirect = false;
     if (pathHandled.current !== pathname) {
       pathHandled.current = pathname;
       const result = returnResult.current ?? readConnectionReturn();
       returnResult.current = result;
+      if (result) clearConnectionReturnQuery();
       if (result === 'connected') {
+        shouldSyncAfterRedirect = true;
         setView('connected');
         setConnectingAnother(false);
         setDismissed(false);
-      } else if (result === 'pending' || result === 'abandoned' || result === 'busy') {
+      } else if (result === 'pending') {
+        shouldSyncAfterRedirect = true;
+        setDismissed(true);
+      } else if (result === 'abandoned' || result === 'busy') {
         setDismissed(true);
       } else {
         setDismissed(false);
@@ -391,58 +415,54 @@ export default function ConnectInvestmentPrompt() {
     }
 
     const controller = new AbortController();
-    void fetch('/api/investment-connections', {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-      .then(async (response) => {
+    void (async () => {
+      if (shouldSyncAfterRedirect) {
+        returnResult.current = null;
+        const synced = await syncConnectedInvestments();
+        if (!controller.signal.aborted && synced) {
+          const parsed = parseConnectionPayload(synced);
+          if (parsed) setConnection(parsed);
+          return;
+        }
+      }
+      try {
+        const response = await fetch('/api/investment-connections', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         if (!response.ok || controller.signal.aborted) return;
         const parsed = parseConnectionPayload(await response.json());
         if (!controller.signal.aborted && parsed) setConnection(parsed);
-      })
-      .catch(() => {
+      } catch {
         // The signed-in pages stay usable if connection status can't be fetched.
-      });
+      }
+    })();
     return () => controller.abort();
   }, [authSessionLoading, email, guestPreview, pathname, onHome]);
 
   async function refreshAfterPortal(result: InvestmentPortalResult) {
+    let rawStatus: { connections?: Array<{ status?: string }> } | null = null;
     try {
       const response = await fetch('/api/investment-connections', {
         credentials: 'same-origin',
         cache: 'no-store',
       });
       if (response.ok) {
-        const parsed = parseConnectionPayload(await response.json());
+        rawStatus = await response.json();
+        const parsed = parseConnectionPayload(rawStatus ?? {});
         if (parsed) setConnection(parsed);
       }
     } catch {
       // Stay on the current prompt if status can't refresh.
     }
-    if (result === 'connected' || result === 'pending') {
-      let latestStatus: ConnectionStatus | null = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const syncResponse = await fetch('/api/investment-connections', {
-            method: 'POST',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'sync' }),
-          });
-          const synced = syncResponse.ok ? parseConnectionPayload(await syncResponse.json()) : null;
-          if (synced) {
-            setConnection(synced);
-            latestStatus = synced.status;
-          }
-        } catch {
-          // Keep the connection state read above if immediate sync is still waiting on the brokerage.
-        }
-        // SnapTrade often needs a moment after OAuth to finish importing all initial positions.
-        if (latestStatus === 'connected') break;
-        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1_500));
-      }
+    const serverCompleted = result === 'closed'
+      && Array.isArray(rawStatus?.connections)
+      && rawStatus.connections.some((row) => row?.status === 'pending');
+    if (result === 'connected' || result === 'pending' || serverCompleted) {
+      const synced = await syncConnectedInvestments();
+      const parsed = synced ? parseConnectionPayload(synced) : null;
+      if (parsed) setConnection(parsed);
       if (onOwnProfile) {
         window.location.reload();
         return;

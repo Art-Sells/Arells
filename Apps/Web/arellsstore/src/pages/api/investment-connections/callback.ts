@@ -1,12 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { AUTH_COOKIE_NAME, getSessionFromRequest } from '../../../lib/auth/session';
 import { INVESTMENT_CONNECTION_MESSAGE } from '../../../lib/investmentConnectionPortal';
+import { shareSyncedHoldingsByDefault } from '../../../lib/server/agentProfiles';
 import { completeInvestmentConnection, investmentConnectionOrigin, InvestmentError } from '../../../lib/server/investments';
 
 const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : undefined;
 
 function returnPage(result: string, targetOrigin: string) {
-  // Popup return: notify the opener and close. Full-page fallback keeps the old Home query.
+  // Popup return: notify the opener (and BroadcastChannel if COOP severed opener) and close.
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Connection</title></head>
@@ -16,9 +17,19 @@ function returnPage(result: string, targetOrigin: string) {
   var result = ${JSON.stringify(result)};
   var target = ${JSON.stringify(targetOrigin)} || window.location.origin;
   var source = ${JSON.stringify(INVESTMENT_CONNECTION_MESSAGE)};
+  var notified = false;
+  try {
+    if (typeof BroadcastChannel === 'function') {
+      var ch = new BroadcastChannel(source);
+      ch.postMessage({ source: source, result: result });
+      ch.close();
+      notified = true;
+    }
+  } catch (e) {}
   try {
     if (window.opener && !window.opener.closed) {
       window.opener.postMessage({ source: source, result: result }, target);
+      notified = true;
     }
   } catch (e) {}
   if (window.opener) {
@@ -55,6 +66,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const result = await completeInvestmentConnection(
       session.email, sessionToken, one(req.query.state) ?? '', one(req.query.status), one(req.query.connection_id),
     );
+    if (result === 'connected') {
+      await shareSyncedHoldingsByDefault(session.email).catch(() => null);
+    }
     return send(result);
   } catch (error) {
     const result = error instanceof InvestmentError && error.status === 409 ? 'busy' : 'error';
