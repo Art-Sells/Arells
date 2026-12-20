@@ -51,6 +51,7 @@ export interface InvestmentProvider {
   start(credentials: ProviderCredentials, callback: string, reconnect?: string): Promise<string>;
   list(credentials: ProviderCredentials): Promise<ProviderConnection[]>;
   disconnect(credentials: ProviderCredentials, connectionId: string): Promise<void>;
+  refresh?(credentials: ProviderCredentials, connectionId: string, signal: AbortSignal): Promise<void>;
   snapshot(credentials: ProviderCredentials, connectionId: string, signal: AbortSignal): Promise<{
     snapshot: InvestmentSnapshot | null;
     pending: boolean;

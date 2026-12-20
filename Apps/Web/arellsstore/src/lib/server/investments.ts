@@ -56,9 +56,12 @@ export async function readInvestmentSnapshot(email: string): Promise<InvestmentS
 }
 
 /** Reconciles provider status and imports available read-only data for a scheduled job. */
-export async function syncInvestmentSnapshot(email: string): Promise<InvestmentSnapshot | null> {
+export async function syncInvestmentSnapshot(
+  email: string,
+  options?: { refresh?: boolean },
+): Promise<InvestmentSnapshot | null> {
   const { service, provider } = config();
-  return service && provider ? service.sync(email) : null;
+  return service && provider ? service.sync(email, options) : null;
 }
 
 export async function readInvestmentConnectionStatus(email: string) {

@@ -11,6 +11,8 @@ const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
 });
 
 function worker({
+  members = { checked: 0, withConnection: 0, due: 0, synced: 0, failed: 0, stoppedForTime: false },
+  membersError = null,
   sync = { status: 'synced', succeeded: ['market-kite-9'], failed: [] },
   publication = { status: 'published', postsPublished: 1, providerCalls: 1 },
   needsModel = false,
@@ -25,6 +27,13 @@ function worker({
         calls.push(['provider', key ?? null, purpose, env.GROK_API_KEY]);
         if (!env.GROK_API_KEY?.trim()) return null;
         return { async generate() { calls.push('model'); return {}; } };
+      },
+    },
+    '../../src/lib/server/memberInvestmentSync': {
+      async syncMemberInvestmentSnapshots() {
+        calls.push('members');
+        if (membersError) throw membersError;
+        return members;
       },
     },
     '../../src/lib/server/publicPortfolios': {
@@ -48,24 +57,30 @@ function worker({
   return { calls, handler: exports.handler };
 }
 
-test('scheduled ticks sync first and do not call Grok when publishing is not due', async () => {
+test('scheduled ticks sync members first, then public snapshots, and do not call Grok when publishing is not due', async () => {
   const { calls, handler } = worker({ publication: { status: 'already-ran', postsPublished: 0, providerCalls: 0 } });
   const result = await handler();
-  assert.deepEqual(calls, ['sync', 'publish']);
+  assert.deepEqual(calls, ['members', 'sync', 'publish']);
   assert.equal(result.publication.status, 'already-ran');
+});
+
+test('a failing member sync does not block the public publication', async () => {
+  const { calls, handler } = worker({ membersError: new Error('SnapTrade unavailable') });
+  await handler();
+  assert.deepEqual(calls, ['members', 'sync', 'publish']);
 });
 
 test('connected members are authors in the one public publication per tick', async () => {
   const { calls, handler } = worker({ publication: { status: 'no-new-posts', postsPublished: 0, providerCalls: 0 } });
   await handler();
-  assert.deepEqual(calls, ['sync', 'publish']);
+  assert.deepEqual(calls, ['members', 'sync', 'publish']);
 });
 
 test('a due publication reads Grok from the environment when the model is needed', async () => {
   const { calls, handler } = worker({ needsModel: true });
   await handler();
   assert.deepEqual(calls, [
-    'sync', 'publish', ['provider', null, 'public-feed', 'test-token'], 'model',
+    'members', 'sync', 'publish', ['provider', null, 'public-feed', 'test-token'], 'model',
   ]);
 });
 
@@ -74,10 +89,10 @@ test('a failed publication or a fully failed sync fails the invocation for Lambd
   await assert.rejects(failedPublication.handler(), /No valid Grok discussion/);
   const failedSync = worker({ sync: { status: 'partial', succeeded: [], failed: ['market-kite-9'] } });
   await assert.rejects(failedSync.handler(), /No public portfolio snapshots/);
-  assert.deepEqual(failedSync.calls, ['sync', 'publish']);
+  assert.deepEqual(failedSync.calls, ['members', 'sync', 'publish']);
 });
 
-test('missing StockFit key fails before sync', async () => {
+test('missing StockFit key fails before any sync', async () => {
   const { calls, handler } = worker({ stockFitKey: '' });
   await assert.rejects(handler(), /STOCKFIT_API_KEY/);
   assert.deepEqual(calls, []);
@@ -86,5 +101,5 @@ test('missing StockFit key fails before sync', async () => {
 test('missing Grok key fails only when generation is attempted', async () => {
   const { calls, handler } = worker({ needsModel: true, grokKey: '' });
   await assert.rejects(handler(), /GROK_API_KEY/);
-  assert.deepEqual(calls, ['sync', 'publish', ['provider', null, 'public-feed', '']]);
+  assert.deepEqual(calls, ['members', 'sync', 'publish', ['provider', null, 'public-feed', '']]);
 });

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getVerifiedPortfolioPerformance, type PortfolioObservation } from './portfolioPerformance';
+import { refreshIsDue } from './refreshInterval';
 import { InvestmentError } from './types';
 import type { InvestmentProvider, InvestmentSnapshot, ProviderConnection, ProviderCredentials } from './types';
 
@@ -10,6 +11,8 @@ type StoredConnection = {
   status: ConnectionStatus;
   snapshot?: InvestmentSnapshot;
   lastAttemptAt?: number;
+  /** When the brokerage refresh was last requested. Enforces the cooldown across every caller. */
+  lastRefreshAt?: number;
 };
 type PendingReturn = {
   nonceHash: string;
@@ -179,11 +182,18 @@ export function createInvestmentService(store: InvestmentStore, provider?: Inves
   }
 
   async function syncOne(
-    state: InvestmentState, connection: StoredConnection, signal: AbortSignal,
+    state: InvestmentState, connection: StoredConnection, signal: AbortSignal, refresh = false,
   ): Promise<InvestmentError | undefined> {
     connection.lastAttemptAt = Date.now();
     try {
-      const result = await requireProvider().snapshot(state.credentials!, connection.id, signal);
+      const adapter = requireProvider();
+      const refreshDue = !connection.lastRefreshAt || refreshIsDue(connection.lastRefreshAt);
+      if (refresh && refreshDue && adapter.refresh) {
+        // Record the attempt first so a failing or rate-limited refresh still waits out the cooldown.
+        connection.lastRefreshAt = Date.now();
+        await adapter.refresh(state.credentials!, connection.id, signal).catch(() => undefined);
+      }
+      const result = await adapter.snapshot(state.credentials!, connection.id, signal);
       if (result.snapshot && (!result.pending || !connection.snapshot)) connection.snapshot = result.snapshot;
       connection.status = result.pending ? connection.snapshot ? 'stale' : 'pending' : 'connected';
     } catch (error) {
@@ -355,7 +365,7 @@ export function createInvestmentService(store: InvestmentStore, provider?: Inves
       });
     },
 
-    async sync(email: string, options: { reportErrors?: boolean; connectionId?: string } = {}) {
+    async sync(email: string, options: { reportErrors?: boolean; connectionId?: string; refresh?: boolean } = {}) {
       const adapter = requireProvider();
       const owner = investmentOwner(email);
       const current = await store.read(owner);
@@ -414,7 +424,7 @@ export function createInvestmentService(store: InvestmentStore, provider?: Inves
           .sort((a, b) => (a.lastAttemptAt ?? 0) - (b.lastAttemptAt ?? 0));
         for (const connection of candidates) {
           if (budget.aborted) break;
-          const error = await syncOne(state, connection, budget);
+          const error = await syncOne(state, connection, budget, Boolean(options.refresh));
           if (error) failure ??= error;
         }
         if (failure) state.lastError = failure.message;

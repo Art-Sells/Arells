@@ -11,6 +11,7 @@ import {
   readInvestmentConnectionStatus, readInvestmentSnapshot, syncInvestmentSnapshot,
 } from '../../lib/server/investments';
 import { readMemberPortfolioReturns } from '../../lib/server/investments/memberReturns';
+import { refreshIsDue } from '../../lib/server/investments/refreshInterval';
 import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import {
   findAgentProfile, memberReturns, readMemberDayChange, readProfileSnapshot, shareCard, shareCardImage,
@@ -81,13 +82,11 @@ export default async function AgentProfilePage({ params }: Props) {
       readInvestmentSnapshot(session.email).catch(() => null),
     ]);
     const hasActiveConnection = Boolean(status?.connections.some((connection) => connection.status !== 'disabled'));
-    const updatedAtMs = currentSnapshot?.updatedAt ? Date.parse(currentSnapshot.updatedAt) : NaN;
-    const snapshotStale = !Number.isFinite(updatedAtMs) || Date.now() - updatedAtMs > 60_000;
-    if (hasActiveConnection && (
-      status?.connections.some((connection) => connection.status === 'pending') || snapshotStale
-    )) {
+    const snapshotStale = refreshIsDue(currentSnapshot?.updatedAt);
+    const hasPending = Boolean(status?.connections.some((connection) => connection.status === 'pending'));
+    if (hasActiveConnection && (hasPending || snapshotStale)) {
       await Promise.race([
-        syncInvestmentSnapshot(session.email).catch(() => null),
+        syncInvestmentSnapshot(session.email, { refresh: snapshotStale }).catch(() => null),
         new Promise((resolve) => setTimeout(resolve, 5_000)),
       ]);
     }

@@ -1,4 +1,5 @@
 import { getGrokFeedTextProvider, type AgentFeedTextProvider } from '../../src/lib/server/agentFeedText';
+import { syncMemberInvestmentSnapshots } from '../../src/lib/server/memberInvestmentSync';
 import { generatePublicPortfolioFeed } from '../../src/lib/server/publicPortfolioFeed';
 import { syncPublicPortfolioSnapshots } from '../../src/lib/server/publicPortfolios';
 
@@ -24,6 +25,15 @@ const INVOCATION_BUDGET_MS = 85_000;
 export async function handler() {
   const started = Date.now();
   requireStockFitKey();
+
+  // Runs for every connected member, signed in or not. The 15-minute cooldown lives in the job.
+  try {
+    const members = await syncMemberInvestmentSnapshots({ maxWorkMs: 30_000 });
+    console.info('Member investment sync', members);
+  } catch (error) {
+    console.error('Member investment sync failed', error);
+  }
+
   const sync = await syncPublicPortfolioSnapshots();
   console.info('Public portfolio sync', sync);
 
