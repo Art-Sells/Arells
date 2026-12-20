@@ -41,6 +41,9 @@ function formatReturn(value: number) {
 export default function TopInvestorsList({ assetFilter }: { assetFilter: FeedAssetFilter }) {
   const [data, setData] = useState<TopInvestorsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mountLoader, setMountLoader] = useState(true);
+  const [mountLoaderFading, setMountLoaderFading] = useState(false);
+  const [listFadedIn, setListFadedIn] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,51 +63,110 @@ export default function TopInvestorsList({ assetFilter }: { assetFilter: FeedAss
   }, []);
 
   useEffect(() => {
+    if (loading) {
+      setMountLoader(true);
+      setMountLoaderFading(false);
+      return;
+    }
+    if (!mountLoader || mountLoaderFading) return;
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setMountLoader(false);
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setMountLoaderFading(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [loading, mountLoader, mountLoaderFading]);
+
+  useEffect(() => {
+    if (loading) {
+      setListFadedIn(false);
+      return;
+    }
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      setListFadedIn(true);
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setListFadedIn(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [loading]);
+
+  useEffect(() => {
     viewportRef.current?.scrollTo({ top: 0 });
   }, [assetFilter]);
 
   const items = data ? data[assetFilter] : [];
 
   return (
-    <section className={styles.investorsSection} aria-label="Top investors">
+    <section
+      className={styles.investorsSection}
+      aria-label="Top investors"
+      aria-busy={loading || (mountLoader && !mountLoaderFading)}
+    >
       <div className={styles.investorsViewport} ref={viewportRef} tabIndex={0}>
-        {loading ? (
-          <div className={styles.investorsLoader} role="status" aria-label="Loading best investors">
+        {mountLoader && (
+          <div
+            className={`${styles.investorsLoader}${mountLoaderFading ? ` ${styles.investorsLoaderFadeOut}` : ''}`}
+            role="status"
+            aria-label="Loading best investors"
+            aria-hidden={mountLoaderFading || undefined}
+            onTransitionEnd={(event) => {
+              if (event.propertyName !== 'opacity' || !mountLoaderFading) return;
+              setMountLoader(false);
+              setMountLoaderFading(false);
+            }}
+          >
             <span className={styles.investorsLoaderRing} aria-hidden="true" />
           </div>
-        ) : !items.length ? (
-          <div className={styles.investorsState}>
-            {assetFilter === 'stocks'
-              ? 'No ranked stock investors yet.'
-              : assetFilter === 'crypto'
-                ? 'No ranked crypto investors yet.'
-                : 'No ranked investors yet.'}
+        )}
+        {!loading && (
+          <div className={`${styles.investorsFade}${listFadedIn ? ` ${styles.investorsFadeVisible}` : ''}`}>
+            {!items.length ? (
+              <div className={styles.investorsState}>
+                {assetFilter === 'stocks'
+                  ? 'No ranked stock investors yet.'
+                  : assetFilter === 'crypto'
+                    ? 'No ranked crypto investors yet.'
+                    : 'No ranked investors yet.'}
+              </div>
+            ) : (
+              <ol className={styles.investorsList}>
+                {items.map((item) => {
+                  const positive = item.returnPercent > 0;
+                  const negative = item.returnPercent < 0;
+                  return (
+                    <li key={`${item.returnPeriod}-${item.handle}`} className={styles.investorRow}>
+                      <Link href={`/${encodeURIComponent(item.handle)}`} className={styles.investorLink}>
+                        <span className={styles.investorRank}>#{item.rank}</span>
+                        <InvestorAvatar item={item} />
+                        <span className={styles.investorIdentity}>
+                          <span className={styles.investorName}>{item.name}</span>
+                          <span className={styles.investorHandle}>@{item.handle}</span>
+                        </span>
+                        <span
+                          className={`${styles.investorReturn}${positive ? ` ${styles.investorReturnGain}` : negative ? ` ${styles.investorReturnLoss}` : ''}`}
+                        >
+                          <span className={styles.investorReturnValue}>{formatReturn(item.returnPercent)}</span>
+                          <span className={styles.investorReturnPeriod}>{item.returnPeriod}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </div>
-        ) : (
-          <ol className={styles.investorsList}>
-            {items.map((item) => {
-              const positive = item.returnPercent > 0;
-              const negative = item.returnPercent < 0;
-              return (
-                <li key={`${item.returnPeriod}-${item.handle}`} className={styles.investorRow}>
-                  <Link href={`/${encodeURIComponent(item.handle)}`} className={styles.investorLink}>
-                    <span className={styles.investorRank}>#{item.rank}</span>
-                    <InvestorAvatar item={item} />
-                    <span className={styles.investorIdentity}>
-                      <span className={styles.investorName}>{item.name}</span>
-                      <span className={styles.investorHandle}>@{item.handle}</span>
-                    </span>
-                    <span
-                      className={`${styles.investorReturn}${positive ? ` ${styles.investorReturnGain}` : negative ? ` ${styles.investorReturnLoss}` : ''}`}
-                    >
-                      <span className={styles.investorReturnValue}>{formatReturn(item.returnPercent)}</span>
-                      <span className={styles.investorReturnPeriod}>{item.returnPeriod}</span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ol>
         )}
       </div>
     </section>
