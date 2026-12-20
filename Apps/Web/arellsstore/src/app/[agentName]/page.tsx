@@ -7,7 +7,9 @@ import { getSessionFromAppCookies } from '../../lib/auth/session';
 import {
   agentOwnerView, getAgentProfileByEmail, getPublicAgentBadges, shareSyncedHoldingsByDefault, type AgentProfile,
 } from '../../lib/server/agentProfiles';
-import { readInvestmentConnectionStatus, syncInvestmentSnapshot } from '../../lib/server/investments';
+import {
+  readInvestmentConnectionStatus, readInvestmentSnapshot, syncInvestmentSnapshot,
+} from '../../lib/server/investments';
 import { readMemberPortfolioReturns } from '../../lib/server/investments/memberReturns';
 import { getLocalAgentPreview } from '../../lib/server/localAgentPreview';
 import {
@@ -74,8 +76,16 @@ export default async function AgentProfilePage({ params }: Props) {
   }
 
   if (session?.email === result.profile.email) {
-    const status = await readInvestmentConnectionStatus(session.email).catch(() => null);
-    if (status?.connections.some((connection) => connection.status === 'pending')) {
+    const [status, currentSnapshot] = await Promise.all([
+      readInvestmentConnectionStatus(session.email).catch(() => null),
+      readInvestmentSnapshot(session.email).catch(() => null),
+    ]);
+    const hasActiveConnection = Boolean(status?.connections.some((connection) => connection.status !== 'disabled'));
+    const updatedAtMs = currentSnapshot?.updatedAt ? Date.parse(currentSnapshot.updatedAt) : NaN;
+    const snapshotStale = !Number.isFinite(updatedAtMs) || Date.now() - updatedAtMs > 60_000;
+    if (hasActiveConnection && (
+      status?.connections.some((connection) => connection.status === 'pending') || snapshotStale
+    )) {
       await Promise.race([
         syncInvestmentSnapshot(session.email).catch(() => null),
         new Promise((resolve) => setTimeout(resolve, 5_000)),

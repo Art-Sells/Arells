@@ -420,17 +420,23 @@ export async function updateAgentProfile(email: string, patch: AgentProfilePatch
 }
 
 /**
- * A member with connected holdings and no shared list yet gets every synced symbol on their
- * profile and publishing turned on. Once they have a shared list, their choices are left alone.
+ * Shares every synced non-stablecoin holding on the member's profile and turns publishing on
+ * for a first-time link. Subsequent syncs merge in newly acquired symbols so new buys appear.
  */
 export async function shareSyncedHoldingsByDefault(email: string): Promise<AgentProfile | null> {
   const profile = await getAgentProfileByEmail(email);
-  if (!profile || profile.sharedSymbols.length) return profile;
-  const symbols = (await getAvailableAgentSymbols(email, false))
-    .map(({ symbol }) => symbol)
-    .slice(0, MAX_SHARED_SYMBOLS);
-  if (!symbols.length) return profile;
-  return updateAgentProfile(email, { sharedSymbols: symbols, publishingEnabled: true });
+  if (!profile) return null;
+  const available = (await getAvailableAgentSymbols(email, false))
+    .map(({ symbol }) => symbol);
+  if (!available.length) return profile;
+  const existing = new Set(profile.sharedSymbols);
+  const merged = [...new Set([...profile.sharedSymbols, ...available])].slice(0, MAX_SHARED_SYMBOLS);
+  const added = merged.some((symbol) => !existing.has(symbol));
+  if (!added) return profile;
+  const patch: AgentProfilePatch = profile.sharedSymbols.length
+    ? { sharedSymbols: merged }
+    : { sharedSymbols: merged, publishingEnabled: true };
+  return updateAgentProfile(email, patch);
 }
 
 export async function updateAgentAvatar(email: string, version: string | null) {

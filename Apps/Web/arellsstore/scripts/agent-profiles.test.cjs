@@ -367,6 +367,7 @@ test('public profile view only passes settings for the signed-in viewer; aliases
     '../../lib/server/agentProfiles': profiles,
     '../../lib/server/investments': {
       readInvestmentConnectionStatus: async () => ({ status: 'disconnected', configured: true, connections: [] }),
+      readInvestmentSnapshot: async () => null,
       syncInvestmentSnapshot: async () => null,
     },
     '../../lib/server/investments/memberReturns': { readMemberPortfolioReturns: async () => null },
@@ -491,6 +492,12 @@ test('holdings exclude stablecoins and sub-penny dust, and sort by highest marke
   const shared = await profiles.shareSyncedHoldingsByDefault(alice);
   const badges = await profiles.getPublicAgentBadges(shared);
   assert.equal(JSON.stringify(badges.map(({ symbol }) => symbol)), JSON.stringify(['ETH', 'BTC', 'POL']));
+
+  // Newly bought asset after initial sync is merged into sharedSymbols automatically.
+  stub.snapshot.positions.push({ symbol: 'ZEC', assetClass: 'crypto', marketValue: 45 });
+  const updated = await profiles.shareSyncedHoldingsByDefault(alice);
+  const updatedBadges = await profiles.getPublicAgentBadges(updated);
+  assert.equal(JSON.stringify(updatedBadges.map(({ symbol }) => symbol)), JSON.stringify(['ETH', 'ZEC', 'BTC', 'POL']));
 });
 
 test('computeMemberReturns calculates public dollar and percent returns across all 5 ranges while excluding stablecoins and dust', () => {
