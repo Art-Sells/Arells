@@ -50,7 +50,6 @@ const Index = () => {
             className={pullStyles.pullIconWrap}
             style={{
               opacity: refreshing ? 1 : Math.max(0.25, pullProgress),
-              transform: `scale(${refreshing ? 1 : 0.72 + pullProgress * 0.28})`,
             }}
           >
             <span

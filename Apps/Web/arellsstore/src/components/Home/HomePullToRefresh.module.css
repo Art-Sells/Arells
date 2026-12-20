@@ -17,13 +17,15 @@
   width: 30px;
   height: 31px;
   flex: none;
-  transition: opacity 140ms ease, transform 160ms ease;
+  /* Shifts the icon 5px down inside its centered slot: +5px above, -5px below. */
+  margin: 5px 0 -5px;
+  transition: opacity 140ms ease;
 }
 
 .pullIconTint {
   position: absolute;
   inset: 0;
-  background: #ff5aa0;
+  background: var(--myinv-accent-color, #ff5aa0);
   -webkit-mask-image: url('/images/Arells-Icon.png');
   mask-image: url('/images/Arells-Icon.png');
   -webkit-mask-size: contain;
@@ -32,27 +34,8 @@
   mask-repeat: no-repeat;
   -webkit-mask-position: center;
   mask-position: center;
-  animation: homePullHue 2s linear infinite;
 }
 
 .pullIconRefreshing {
-  animation: homePullHue 1.2s linear infinite, homePullPulse 0.9s ease-in-out infinite;
-}
-
-@keyframes homePullHue {
-  from {
-    filter: hue-rotate(0deg);
-  }
-  to {
-    filter: hue-rotate(360deg);
-  }
-}
-
-@keyframes homePullPulse {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.08);
-  }
+  opacity: 1;
 }
