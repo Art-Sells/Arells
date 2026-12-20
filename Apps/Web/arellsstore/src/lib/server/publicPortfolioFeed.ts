@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedReplyTrade } from '../agentFeed';
 import { FEED_RETURN_TOKEN, feedReturnPhrase, normalizeSavedFeedReturn } from '../feedReturn';
-import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, namesFuturesAsSpot, preferAssetNamesInProse } from '../assetDisplayName';
+import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, isCryptoSymbol, namesFuturesAsSpot, preferAssetNamesInProse } from '../assetDisplayName';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { agentEnvironment } from './agentEnvironment';
@@ -296,13 +296,30 @@ function decisionAsset(peer: PublicFeedEvidence): string {
 }
 
 /** Only a Top-100 performer who is up more than the author, with a verified past trade, may comment. */
-function findTradingPeer(
+function agentSourceClass(sourceUrl: string): 'crypto' | 'stock' | null {
+  if (!sourceUrl) return null;
+  if (sourceUrl.includes('hyperliquid.xyz')) return 'crypto';
+  const etf = /\/etf\/([a-z0-9.-]+)$/i.exec(sourceUrl)?.[1];
+  if (etf) return isCryptoSymbol(etf) ? 'crypto' : 'stock';
+  return null;
+}
+
+/** Classify a poster or advisor as crypto vs stock from source URL, verified trade, and holdings. */
+export function evidenceAssetClass(evidence: PublicFeedEvidence): 'crypto' | 'stock' {
+  const fromSource = agentSourceClass(evidence.agent.sourceUrl);
+  if (fromSource) return fromSource;
+  if (evidence.trade && isCryptoSymbol(evidence.trade.symbol)) return 'crypto';
+  if (evidence.holdings.some(isCryptoSymbol)) return 'crypto';
+  return 'stock';
+}
+
+export function findTradingPeer(
   owner: PublicFeedEvidence,
   candidates: PublicFeedEvidence[],
   excluded: ReadonlySet<string>,
   top100Ids?: ReadonlySet<string>,
 ) {
-  return candidates.find((candidate) =>
+  const eligible = candidates.filter((candidate) =>
     candidate.agent.handle !== owner.agent.handle &&
     !excluded.has(candidate.agent.handle) &&
     (!top100Ids || top100Ids.has(candidate.agent.handle)) &&
@@ -310,6 +327,10 @@ function findTradingPeer(
     candidate.performance.changePercent > owner.performance.changePercent &&
     candidate.trade && (candidate.trade.action === 'bought' || candidate.trade.action === 'opened-long' || candidate.trade.action === 'opened-short'),
   );
+  // Match crypto posts to top crypto traders/ETFs and stock posts to top stock ETFs/traders,
+  // falling back to the other class when none of the same class are eligible.
+  const ownerClass = evidenceAssetClass(owner);
+  return eligible.find((candidate) => evidenceAssetClass(candidate) === ownerClass) ?? eligible[0];
 }
 
 function threadId(handle: string, period: string) {
@@ -1072,9 +1093,21 @@ export async function generatePublicPortfolioFeed(
       });
       await writeDailyLeaderboard(freshBoard, workDeadline);
       top100Ids = new Set(freshBoard.top100Ids.map((id) => memberHandleById.get(id) ?? id));
-      const freshAdvisors = freshBoard.top100Ids
-        .filter((handle) => rosterByHandle.has(handle) && !evidenceByHandle.has(handle))
-        .slice(0, TOP_ADVISORS_PER_RUN);
+      const missingAdvisors = freshBoard.top100Ids
+        .filter((handle) => rosterByHandle.has(handle) && !evidenceByHandle.has(handle));
+      const half = Math.ceil(TOP_ADVISORS_PER_RUN / 2);
+      const cryptoAdvisors = missingAdvisors
+        .filter((handle) => agentSourceClass(rosterByHandle.get(handle)!.sourceUrl) === 'crypto')
+        .slice(0, half);
+      const stockAdvisors = missingAdvisors
+        .filter((handle) => agentSourceClass(rosterByHandle.get(handle)!.sourceUrl) !== 'crypto')
+        .slice(0, half);
+      const picked = new Set([...cryptoAdvisors, ...stockAdvisors]);
+      const freshAdvisors = [
+        ...cryptoAdvisors,
+        ...stockAdvisors,
+        ...missingAdvisors.filter((handle) => !picked.has(handle)),
+      ].slice(0, TOP_ADVISORS_PER_RUN);
       for (const handle of freshAdvisors) {
         const agent = rosterByHandle.get(handle)!;
         const snap = snapshotByHandle.get(handle);

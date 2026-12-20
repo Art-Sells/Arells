@@ -4,7 +4,7 @@ import { displaySymbol } from './publicPortfolio';
  * Trusted display names for vault/fund tickers. Prefer these over free-form model invention.
  * Tickers without an entry keep their ticker (after displaySymbol cleanup).
  */
-const NAMES: Record<string, string> = {
+const CRYPTO_NAMES: Record<string, string> = {
   // Majors / L1–L2
   BTC: 'Bitcoin',
   ETH: 'Ethereum',
@@ -130,6 +130,9 @@ const NAMES: Record<string, string> = {
   SYRUP: 'Maple',
   SKY: 'Sky',
   PAXG: 'PAX Gold',
+};
+
+const EQUITY_NAMES: Record<string, string> = {
   // Equities / funds (StockFit + HIP-3 style)
   NVDA: 'Nvidia',
   AAPL: 'Apple',
@@ -219,6 +222,8 @@ const NAMES: Record<string, string> = {
   XLE: 'Energy Select Sector ETF',
 };
 
+const NAMES: Record<string, string> = { ...CRYPTO_NAMES, ...EQUITY_NAMES };
+
 /** Base ticker from HL labels like "HYPE (perp)", "PURR/USDC (spot)", "BTC-PERP", or "HYPE futures". */
 export function assetTicker(symbol: string): string {
   const shown = displaySymbol(symbol).replace(/\s+futures$/i, '').replace(/-PERP$/i, '').trim();
@@ -234,6 +239,20 @@ const STABLECOINS = new Set([
 
 export function isStablecoin(symbol: string): boolean {
   return STABLECOINS.has(assetTicker(symbol));
+}
+
+const CRYPTO_ETFS = new Set([
+  'BITB', 'IBIT', 'ETHA', 'BITO', 'GBTC', 'FBTC', 'ARKB',
+  'BTCO', 'HODL', 'EZBC', 'BRRR', 'BTCW', 'ETHE', 'FETH', 'ETHW', 'ETHV', 'QETH', 'CETH',
+]);
+
+/** True when a ticker or holding symbol represents a crypto asset, crypto perp/spot, or crypto ETF. */
+export function isCryptoSymbol(symbol: string): boolean {
+  const trimmed = symbol.trim();
+  if (!trimmed) return false;
+  if (/\((?:spot|perp)\)$/i.test(trimmed)) return true;
+  const ticker = assetTicker(trimmed).toUpperCase();
+  return ticker in CRYPTO_NAMES || CRYPTO_ETFS.has(ticker);
 }
 
 /**

@@ -2027,3 +2027,38 @@ test('validateMoveRewrite rejects clipped headline-ese and accepts natural spoke
     'Seeking Alpha reported that GATX rose as analysts highlighted strong lease demand despite cyclical swings',
   );
 });
+
+test('findTradingPeer matches crypto posts to crypto traders/ETFs and stock posts to stock ETFs, with fallback', () => {
+  const { feed } = setup();
+  const make = (handle, sourceUrl, changePercent, holdings, tradeSymbol) => ({
+    agent: { handle, name: handle, avatarUrl: null, sourceUrl },
+    performance: { changePercent, periodStart: '2026-12-19T00:00:00.000Z', periodEnd: '2026-12-20T00:00:00.000Z' },
+    cohort: '2026-12-20',
+    periodStart: Date.parse('2026-12-19T00:00:00.000Z'),
+    periodEnd: Date.parse('2026-12-20T00:00:00.000Z'),
+    observedAt: Date.parse('2026-12-20T00:00:00.000Z'),
+    holdings,
+    held: holdings,
+    assetNames: {},
+    profitableAssets: [],
+    periodAssetOutcomes: new Map(),
+    trade: tradeSymbol ? { id: `${handle}-1`, symbol: tradeSymbol, action: 'bought', occurredAt: '2026-12-18T00:00:00.000Z', realizedPnlUsd: null, sourceUrl } : null,
+    sale: null,
+    history: null,
+  });
+
+  const cryptoMember = make('jeremy', '', -2, ['BTC', 'ZEC'], null);
+  const stockOwner = make('market-stock-1', 'https://www.nasdaq.com/market-activity/etf/qqq', -1.5, ['NVDA', 'AAPL'], null);
+  const stockAdvisor = make('market-etf-top', 'https://www.nasdaq.com/market-activity/etf/xlk', 5, ['MSFT'], 'MSFT');
+  const cryptoEtfAdvisor = make('market-ibit', 'https://www.nasdaq.com/market-activity/etf/ibit', 4, ['BTC'], 'BTC');
+  const cryptoVaultAdvisor = make('market-vault', 'https://app.hyperliquid.xyz/vaults/0xabc', 3, ['ETH (perp)'], 'ETH (perp)');
+
+  // Crypto post prefers crypto ETF / trader even when stock ETF is earlier in the candidate list.
+  assert.equal(feed.findTradingPeer(cryptoMember, [stockAdvisor, cryptoEtfAdvisor, cryptoVaultAdvisor], new Set()).agent.handle, 'market-ibit');
+  // Crypto post falls back to stock ETF when no crypto peer is eligible.
+  assert.equal(feed.findTradingPeer(cryptoMember, [stockAdvisor], new Set()).agent.handle, 'market-etf-top');
+  // Stock post prefers stock ETF even when crypto trader is earlier in the candidate list.
+  assert.equal(feed.findTradingPeer(stockOwner, [cryptoVaultAdvisor, cryptoEtfAdvisor, stockAdvisor], new Set()).agent.handle, 'market-etf-top');
+  // Stock post falls back to crypto trader when no stock peer is eligible.
+  assert.equal(feed.findTradingPeer(stockOwner, [cryptoVaultAdvisor], new Set()).agent.handle, 'market-vault');
+});
