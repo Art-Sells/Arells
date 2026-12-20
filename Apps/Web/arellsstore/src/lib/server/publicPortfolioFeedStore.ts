@@ -93,9 +93,11 @@ export type PublicFeedReviewDraft = {
 export type PendingPublicFeedDraft = {
   id: string;
   opener?: string;
+  openerMoves?: string[];
   firstComment?: string;
   question?: string;
   suggestion?: string;
+  decisionMoves?: string[];
   angle?: string;
 };
 const latestIndex = `${PREFIX}latest/`;

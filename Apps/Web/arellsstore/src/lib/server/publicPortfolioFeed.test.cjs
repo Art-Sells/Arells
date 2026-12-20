@@ -1994,3 +1994,36 @@ test('trade-date news is optional while final closings stay required and realize
   assert.equal(mixedEvidence.history?.symbol, 'SOL (perp)');
   assert.equal(mixedEvidence.history?.realizedPnlUsd, 42_000);
 });
+
+test('validateMoveRewrite rejects clipped headline-ese and accepts natural spoken rewrites', () => {
+  const { feed } = setup();
+  const btcMove = { symbol: 'BTC', result: 'gain', publisher: 'Reuters' };
+  const gatxMove = { symbol: 'GATX', result: 'gain', publisher: 'Seeking Alpha' };
+
+  assert.ok(feed.validateMoveRewrite(
+    'Reuters reported that Bitcoin rose, but heads for tenth weekly decline in 11',
+    btcMove,
+    'Bitcoin',
+  ).error);
+  assert.ok(feed.validateMoveRewrite(
+    'Seeking Alpha reported that GATX rose as GATX Corporation: the Leases Are Strong, the gains Are Cyclical',
+    gatxMove,
+    'GATX',
+  ).error);
+  assert.equal(
+    feed.validateMoveRewrite(
+      'Reuters reported that Bitcoin rose slightly, though it was still on track for its tenth weekly decline in eleven weeks.',
+      btcMove,
+      'Bitcoin',
+    ).value,
+    'Reuters reported that Bitcoin rose slightly, though it was still on track for its tenth weekly decline in eleven weeks',
+  );
+  assert.equal(
+    feed.validateMoveRewrite(
+      'Seeking Alpha reported that GATX rose as analysts highlighted strong lease demand despite cyclical swings.',
+      gatxMove,
+      'GATX',
+    ).value,
+    'Seeking Alpha reported that GATX rose as analysts highlighted strong lease demand despite cyclical swings',
+  );
+});

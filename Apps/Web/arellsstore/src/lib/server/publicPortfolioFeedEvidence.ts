@@ -772,6 +772,7 @@ export function validatePublicFeedText(
   requireOpener = true,
   recentAdvice: readonly DraftWording[] = [],
   onReject?: (reason: string) => void,
+  sameThread: readonly string[] = [],
 ): { opener: string; replies: string[] } | null {
   const reject = (reason: string) => { onReject?.(reason); return null; };
   if (!output || typeof output !== 'object' || Array.isArray(output)) return reject('Return the requested JSON fields.');
@@ -867,7 +868,7 @@ export function validatePublicFeedText(
       problems.push(`${slot.field}: ${correction}`);
     } else if (repeatsSameThread(
       normalizeWording(reply, symbols),
-      [opener, ...replies].filter(Boolean).map((line) => normalizeWording(line, symbols)),
+      [opener, ...replies, ...sameThread].filter(Boolean).map((line) => normalizeWording(line, symbols)),
     )) {
       problems.push(`${slot.field}: reply directly to the prior turn in your own words without repeating the opener or an earlier comment.`);
     } else if (repeatsPublicText(reply, [opener, ...replies, ...recent].filter(Boolean))) {

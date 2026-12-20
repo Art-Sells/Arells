@@ -4,8 +4,6 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
-- change mission slogan in LinkedIn/crunchbase/search/emails
-
 
 After launch, fix:
 We have the top 100 performing ETFs of the last 5 years listed as Agents ready to help your investments never die.

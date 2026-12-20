@@ -385,11 +385,18 @@ function draftLead(role: TurnField, text: string) {
   return rest.slice(0, 6).join(' ');
 }
 
-function focusForTurn(focus: string, field: TurnField, acceptedSoFar: readonly string[]) {
+function focusForTurn(
+  focus: string,
+  field: TurnField,
+  acceptedSoFar: readonly string[],
+  moveInstructions: readonly string[] = [],
+) {
   const prefix = `${field === 'opener' ? 'opener' : field}:`;
   const scoped = focus.split('\n').filter((line) => line.startsWith(prefix)).join('\n') || focus;
   const prior = acceptedSoFar.map((line) => line.replace(/\{\{[^}]+\}\}/g, 'the supplied fact'));
-  return `${scoped}\nWrite only ${field}. Return empty strings for every other field.` +
+  const moveFields = moveInstructions.map((_, index) => `moveRewrite${index + 1}`);
+  const activeFields = [field, ...moveFields].join(' and ');
+  return `${[scoped, ...moveInstructions].join('\n')}\nWrite only ${activeFields}. Return empty strings for every other field.` +
     (prior.length ? `\nAccepted lines so far:\n${prior.join('\n')}` : '');
 }
 
@@ -675,6 +682,66 @@ function softenTitleCase(clause: string): string {
   });
 }
 
+const MOVE_REWRITE_PROHIBITED = /(?:[@<>`#\\:]|\b(?:https?|www|[a-z]{2,}\.(?:com|org|io|net))\b)/i;
+const HEADLINE_CLIPPED_CLAUSE = /,\s*but\s+(?:heads|eyes|faces|nears|stays|holds|keeps|waits|extends|marks|logs|posts|hits|sets|sees|tracks|leads|lags|trails)\b|\b(?:in|of)\s+\d+\s*$/i;
+const GAIN_VERB = /\b(?:rose|rises|gained|gains|climbed|climbs|rallied|rallies|rebounded|rebounds|surged|surges|jumped|jumps|edged higher|moved higher|moved up|pushed higher|ticked up)\b/i;
+const LOSS_VERB = /\b(?:fell|falls|dropped|drops|slid|slides|declined|declines|dipped|dips|slipped|slips|tumbled|tumbles|sank|sinks|plunged|plunges|edged lower|moved lower|moved down|pulled back|retreated)\b/i;
+
+function hasHeadlineTitleCase(clause: string): boolean {
+  const afterReported = clause.replace(/^[^,]+?\breported that\s+/i, '');
+  const words = afterReported.split(/\s+/).filter((w) => /^[A-Za-z]{3,}$/.test(w));
+  if (words.length < 5) return false;
+  const capitalized = words.filter((w) => /^[A-Z][a-z]+$/.test(w)).length;
+  return capitalized / words.length >= 0.55;
+}
+
+export function validateMoveRewrite(
+  raw: unknown,
+  move: Pick<ReportedAssetMove, 'symbol' | 'result' | 'publisher'>,
+  label: string,
+): { value?: string; error?: string } {
+  if (typeof raw !== 'string') return { error: 'provide a natural spoken-English rewrite of the headline.' };
+  const cleaned = raw.normalize('NFKC').trim().replace(/\s+/g, ' ').replace(/[.]+$/, '').trim();
+  if (cleaned.length < 20 || cleaned.length > 220) {
+    return { error: 'write one concise, natural spoken-English clause (20–220 characters).' };
+  }
+  if (MOVE_REWRITE_PROHIBITED.test(cleaned) || /[.!?]\s+\S/.test(cleaned)) {
+    return { error: 'write a single plain spoken-English clause with no colons, links, or multiple sentences.' };
+  }
+  if (HEADLINE_CLIPPED_CLAUSE.test(cleaned) || hasHeadlineTitleCase(cleaned)) {
+    return { error: 'rewrite the headline into smooth, complete spoken English — no headline-ese, Title Case, or clipped fragments like “but heads for … in 11”.' };
+  }
+  const publisher = cleanNewsPublisher(move.publisher);
+  const pubEscaped = publisher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!new RegExp(`^${pubEscaped}\\s+reported\\s+that\\s+`, 'i').test(cleaned)) {
+    return { error: `start with “${publisher} reported that ${label} ${move.result === 'gain' ? 'rose' : 'fell'} ...”.` };
+  }
+  const baseLabel = label.replace(/\s+futures$/i, '').trim();
+  const assetTerms = [...new Set([label, baseLabel].filter(Boolean))]
+    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (assetTerms.length && !new RegExp(`\\b(?:${assetTerms.join('|')})\\b`, 'i').test(cleaned)) {
+    return { error: `name ${label} clearly in the rewritten headline.` };
+  }
+  const verbPattern = move.result === 'gain' ? GAIN_VERB : LOSS_VERB;
+  if (!verbPattern.test(cleaned)) {
+    return { error: `keep the move direction accurate (${label} ${move.result === 'gain' ? 'rose' : 'fell'}).` };
+  }
+  return { value: cleaned };
+}
+
+function buildMoveRewriteInstructions(
+  moves: readonly ReportedAssetMove[],
+  names: Record<string, string>,
+): string[] {
+  return moves.slice(0, 2).map((move, index) => {
+    const publisher = cleanNewsPublisher(move.publisher);
+    const known = names[move.symbol] ?? names[feedAssetKey(move.symbol)];
+    const label = assetDisplayName(move.symbol, known);
+    const verb = move.result === 'gain' ? 'rose' : 'fell';
+    return `moveRewrite${index + 1}: Rewrite the headline “${move.title}” from ${publisher} into one natural, complete spoken-English clause starting with “${publisher} reported that ${label} ${verb} ...” (no trailing period, no colons, no Title Case, no clipped headline fragments like “but heads for … in 11”).`;
+  });
+}
+
 function formatAssetMove(move: ReportedAssetMove, label: string): string {
   const publisher = cleanNewsPublisher(move.publisher);
   const headline = cleanNewsTitle(move.title, publisher);
@@ -698,7 +765,7 @@ function formatAssetMove(move: ReportedAssetMove, label: string): string {
 
 function renderDraftLine(
   body: string, owner: PublicFeedEvidence, peer: PublicFeedEvidence | null,
-  moves: ReportedAssetMove[] = [], keepTicker?: string,
+  moves: ReportedAssetMove[] = [], keepTicker?: string, rewrites: readonly string[] = [],
 ) {
   const history = peer?.history;
   const amount = history ? Math.abs(history.realizedPnlUsd).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
@@ -727,9 +794,12 @@ function renderDraftLine(
       return symbol ? evidenceAssetName(peer!, symbol) : '';
     })
     .replace(/\{\{assetMove([12])\}\}/g, (_token, index: string) => {
-      const move = moves[Number(index) - 1];
-      const known = move ? names[move.symbol] ?? names[feedAssetKey(move.symbol)] : undefined;
-      return move ? formatAssetMove(move, assetDisplayName(move.symbol, known)) : '';
+      const idx = Number(index) - 1;
+      const move = moves[idx];
+      if (!move) return '';
+      if (rewrites[idx]) return rewrites[idx];
+      const known = names[move.symbol] ?? names[feedAssetKey(move.symbol)];
+      return formatAssetMove(move, assetDisplayName(move.symbol, known));
     });
   // Keep an unexplained decision ticker visible until the follow-up “What is …?” turn.
   const rewritten = preferAssetNamesInProse(rendered, proseNames);
@@ -1047,13 +1117,16 @@ export async function generatePublicPortfolioFeed(
       id: string, field: TurnField, context: FeedTextContext, angle: string,
       recent: readonly string[], peerAsset: string, from: number, to: number,
       recentDrafts: readonly PublicFeedReviewDraft[], acceptedSoFar: readonly string[],
-    ): Promise<string | null> => {
+      turnMoves: readonly ReportedAssetMove[] = [],
+    ): Promise<{ line: string; moveRewrites?: string[] } | null> => {
       let feedback = '';
       const seed = parseInt(id.slice(12, 16), 16);
+      const assetNames = context.publicFacts?.assetNames ?? {};
+      const moveInstructions = buildMoveRewriteInstructions(turnMoves, assetNames);
       const turnContext: FeedTextContext = {
         ...context,
         replies: field === 'opener' ? [] : context.replies.filter((slot) => slot.field === field),
-        focus: focusForTurn(context.focus, field, acceptedSoFar),
+        focus: focusForTurn(context.focus, field, acceptedSoFar, moveInstructions),
       };
       for (let attempt = from; attempt < to; attempt++) {
         if (workDeadline - Date.now() < 3_000 || !await reservePublicFeedCall(lease, dailyCap, workDeadline, id)) break;
@@ -1061,7 +1134,7 @@ export async function generatePublicPortfolioFeed(
         try {
           const instructions = attempt === from ? turnContext : {
             ...turnContext,
-            focus: `${turnContext.focus}\n${feedback}\nRewrite only ${field} with a distinct angle.`,
+            focus: `${turnContext.focus}\n${feedback}\nRewrite only ${[field, ...moveInstructions.map((_, i) => `moveRewrite${i + 1}`)].join(' and ')} with a distinct angle.`,
           };
           const proposed = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 12_000),
             (signal) => provider.generate(instructions, signal));
@@ -1069,10 +1142,31 @@ export async function generatePublicPortfolioFeed(
             addDraftFacts(proposed, turnContext, seed, recentDrafts), turnContext, symbols,
             [...recent, ...acceptedSoFar], peerAsset, field === 'opener', reviewDraftWording(recentDrafts),
             (reason) => { feedback = reason; },
+            acceptedSoFar,
           );
           const line = field === 'opener' ? accepted?.opener : accepted?.replies[0];
-          if (line && !repeatsFiveDrafts(field, line, recentDrafts)) return line;
-          if (line) feedback = `${field}: use a different opening and wording from the last five drafts.`;
+          const moveRewrites: string[] = [];
+          let moveError = '';
+          if (line && turnMoves.length && proposed && typeof proposed === 'object' && !Array.isArray(proposed)) {
+            const rawFields = proposed as Record<string, unknown>;
+            for (let i = 0; i < Math.min(turnMoves.length, 2); i++) {
+              const key = `moveRewrite${i + 1}`;
+              if (!line.includes(`{{assetMove${i + 1}}}`) || !(key in rawFields)) continue;
+              const move = turnMoves[i];
+              const known = assetNames[move.symbol] ?? assetNames[feedAssetKey(move.symbol)];
+              const check = validateMoveRewrite(rawFields[key], move, assetDisplayName(move.symbol, known));
+              if (check.error) {
+                moveError = `${key}: ${check.error}`;
+                break;
+              }
+              if (check.value) moveRewrites[i] = check.value;
+            }
+          }
+          if (line && !moveError && !repeatsFiveDrafts(field, line, recentDrafts)) {
+            return moveRewrites.length ? { line, moveRewrites } : { line };
+          }
+          if (moveError) feedback = moveError;
+          else if (line) feedback = `${field}: use a different opening and wording from the last five drafts.`;
           rememberRejection(feedback || `${field}: draft did not match the guidelines.`);
           invalidOutput = true;
         } catch (error) {
@@ -1203,17 +1297,20 @@ export async function generatePublicPortfolioFeed(
           acceptedSoFar.push(saved);
           continue;
         }
-        const line = await generateTurn(
-          id, field, context, angle, recent, decisionAsset(advice), attempts, endOfBurst, reviewDrafts, acceptedSoFar,
+        const turnMoves = field === 'opener' ? moves.opener : field === 'suggestion' ? moves.decision : [];
+        const generated = await generateTurn(
+          id, field, context, angle, recent, decisionAsset(advice), attempts, endOfBurst, reviewDrafts, acceptedSoFar, turnMoves,
         );
-        if (!line) {
+        if (!generated) {
           incomplete = true;
           break;
         }
-        pendingDraft[field] = line;
+        pendingDraft[field] = generated.line;
+        if (field === 'opener' && generated.moveRewrites?.length) pendingDraft.openerMoves = generated.moveRewrites;
+        if (field === 'suggestion' && generated.moveRewrites?.length) pendingDraft.decisionMoves = generated.moveRewrites;
         pendingDraft.angle = angle;
         await writePendingPublicFeedDraft(pendingDraft, workDeadline);
-        acceptedSoFar.push(line);
+        acceptedSoFar.push(generated.line);
       }
       if (incomplete || !pendingDraft.opener?.includes('{{assetMove1}}') || !pendingDraft.firstComment || !pendingDraft.question || !pendingDraft.suggestion) {
         if (!mixFallback) attemptedPreferredSide = true;
@@ -1237,6 +1334,7 @@ export async function generatePublicPortfolioFeed(
           index % 2 === 0 ? advice : null,
           index === 2 ? moves.decision : [],
           opaque && index === 1 ? ticker : undefined,
+          index === 2 ? pendingDraft.decisionMoves : [],
         )),
         usedMoveSources(accepted.replies[2] ?? '', moves.decision));
       if (!replies) continue;
@@ -1250,7 +1348,7 @@ export async function generatePublicPortfolioFeed(
         id,
         handle: owner.agent.handle,
         createdAt: new Date(Date.now()).toISOString(),
-        body: renderDraftLine(accepted.opener, owner, null, moves.opener),
+        body: renderDraftLine(accepted.opener, owner, null, moves.opener, undefined, pendingDraft.openerMoves),
         performance: owner.performance,
         replies,
         draftAngle: angle,
