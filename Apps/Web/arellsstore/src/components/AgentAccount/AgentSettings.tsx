@@ -210,6 +210,7 @@ export default function AgentSettings({ owner, ownProfile }: {
     setSettingsBodyLoader(true);
     setSettingsBodyLoaderFading(false);
     dialog.current.showModal();
+    window.dispatchEvent(new CustomEvent('arells:settings-modal', { detail: { open: true } }));
     void loadConnections();
   }
 
@@ -447,6 +448,7 @@ export default function AgentSettings({ owner, ownProfile }: {
         }}
         onClose={(event) => {
           delete event.currentTarget.dataset.closing;
+          window.dispatchEvent(new CustomEvent('arells:settings-modal', { detail: { open: false } }));
           resetSettingsBody();
         }}>
         <div className={styles.dialogPanel}>
