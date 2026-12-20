@@ -4,7 +4,7 @@ import { ImageResponse } from 'next/og';
 import sharp from 'sharp';
 import { readAgentAvatar } from '../../../lib/server/agentProfiles';
 import {
-  findAgentProfile, shareCard, SHARE_CARD_SIZE, SHARE_CARD_TAGLINE, type FoundAgentProfile, type ShareCard,
+  findAgentProfile, shareCard, SHARE_CARD_SIZE, type FoundAgentProfile, type ShareCard,
 } from '../../../lib/server/profilePage';
 import { parsePublicPortfolioAvatarId, readPublicPortfolioAvatar } from '../../../lib/server/publicPortfolios/avatars';
 import { getSiteMetadataBase } from '../../../lib/siteMetadataBase';
@@ -85,14 +85,14 @@ async function photoSource(found: FoundAgentProfile): Promise<string> {
 /** Up to 40 characters stay beside the photo: long names step down and wrap onto a second line. */
 function nameSize(name: string) {
   const length = [...name].length;
-  return length <= 14 ? 72 : length <= 19 ? 58 : length <= 24 ? 48 : 40;
+  return length <= 14 ? 44 : length <= 19 ? 38 : length <= 24 ? 34 : 30;
 }
 
 function Card({ card, photo }: { card: ShareCard; photo: string }) {
   const size = nameSize(card.name);
   return (
     <div style={{
-      display: 'flex', alignItems: 'center', width: '100%', height: '100%', padding: '0 96px',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', padding: '0 90px 0 96px',
       background: '#fff', fontFamily: FONT,
     }}>
       <div style={{
@@ -103,15 +103,16 @@ function Card({ card, photo }: { card: ShareCard; photo: string }) {
         <img src={photo} alt="" width={PHOTO - RING * 2} height={PHOTO - RING * 2}
           style={{ borderRadius: '50%', objectFit: 'cover' }} />
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, marginLeft: 64 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, width: 638, minWidth: 0, marginLeft: 64 }}>
         <div style={{
           display: 'flex', fontSize: size, fontWeight: 700, lineHeight: 1.1, letterSpacing: -Math.round(size / 36),
           color: INK, wordBreak: 'break-word',
         }}>
           {card.name}
         </div>
-        <div style={{ display: 'flex', marginTop: 18, fontSize: 40, lineHeight: 1.2, color: INK }}>
-          {SHARE_CARD_TAGLINE}
+        <div style={{ display: 'flex', flexDirection: 'column', marginTop: 14, fontSize: 62, lineHeight: 1.15, color: INK }}>
+          <span>helps your investments</span>
+          <span>never die</span>
         </div>
       </div>
     </div>
