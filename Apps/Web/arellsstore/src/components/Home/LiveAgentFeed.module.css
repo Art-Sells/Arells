@@ -276,13 +276,6 @@
   margin: 0.375rem 0 0;
 }
 
-.previewLabel {
-  margin: 0 0 0.375rem;
-  color: var(--muted);
-  font-size: 0.75rem;
-  text-align: center;
-}
-
 .status {
   margin: 0;
   padding: 1rem;

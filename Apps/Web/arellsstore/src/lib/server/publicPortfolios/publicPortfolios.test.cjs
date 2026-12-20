@@ -466,7 +466,7 @@ test('incomplete hourly sync pass carries remaining accounts across UTC hour bou
   })('./store');
   const targets = [
     ...Array.from({ length: 6 }, (_, i) => ({ handle: `v-${i}`, kind: 'vault' })),
-    ...Array.from({ length: 18 }, (_, i) => ({ handle: `f-${i}`, kind: 'fund' })),
+    ...Array.from({ length: 26 }, (_, i) => ({ handle: `f-${i}`, kind: 'fund' })),
   ];
   const savedClock = Date.now;
   let clock = Date.parse('2026-12-09T11:58:00.000Z');
@@ -476,7 +476,7 @@ test('incomplete hourly sync pass carries remaining accounts across UTC hour bou
     assert.equal(first.status, 'claimed');
     assert.deepEqual(first.handles, [
       'v-0', 'v-1', 'v-2', 'v-3',
-      ...Array.from({ length: 16 }, (_, i) => `f-${i}`),
+      ...Array.from({ length: 24 }, (_, i) => `f-${i}`),
     ]);
     await store.finishSync(first, first.handles);
 
@@ -484,12 +484,95 @@ test('incomplete hourly sync pass carries remaining accounts across UTC hour bou
     clock = Date.parse('2026-12-09T12:02:00.000Z');
     const second = await store.acquireSync(targets);
     assert.equal(second.status, 'claimed');
-    assert.deepEqual(second.handles, ['v-4', 'v-5', 'f-16', 'f-17'], 'tail accounts finish before restarting the roster');
+    assert.deepEqual(second.handles, ['v-4', 'v-5', 'f-24', 'f-25'], 'tail accounts finish before restarting the roster');
     await store.finishSync(second, second.handles);
 
     clock += 4 * 60_000;
     const done = await store.acquireSync(targets);
     assert.equal(done.status, 'complete');
+  } finally {
+    Date.now = savedClock;
+  }
+});
+
+test('incomplete pass resets retry-exhausted accounts on the next hour and starts fresh after 6h so early accounts never go stale', async () => {
+  const s3 = memoryS3();
+  const store = loader({
+    '../awsS3': { getServerS3: () => s3.io, isMissingS3Object: (err) => err?.statusCode === 404 },
+    '../s3Bucket': { s3BucketNameOrThrow: () => 'no-real-bucket' },
+  })('./store');
+  const targets = [
+    { handle: 'f-ok', kind: 'fund' },
+    { handle: 'f-flaky', kind: 'fund' },
+  ];
+  const savedClock = Date.now;
+  let clock = Date.parse('2026-12-09T11:05:00.000Z');
+  Date.now = () => clock;
+  try {
+    // First attempt succeeds for f-ok and fails for f-flaky; two more attempts exhaust f-flaky for hour 11.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const claim = await store.acquireSync(targets);
+      assert.equal(claim.status, 'claimed');
+      await store.finishSync(claim, attempt === 0 ? ['f-ok'] : []);
+      clock += 20_000;
+    }
+    assert.equal((await store.acquireSync(targets)).status, 'retry-exhausted');
+
+    // On hour 12, f-flaky gets fresh attempts while f-ok stays done.
+    clock = Date.parse('2026-12-09T12:05:00.000Z');
+    const nextHour = await store.acquireSync(targets);
+    assert.equal(nextHour.status, 'claimed');
+    assert.deepEqual(nextHour.handles, ['f-flaky']);
+    await store.finishSync(nextHour, []);
+
+    // Once the pass exceeds 6 hours, a brand-new pass starts so f-ok refreshes before going stale.
+    clock = Date.parse('2026-12-09T18:05:00.000Z');
+    const freshPass = await store.acquireSync(targets);
+    assert.equal(freshPass.status, 'claimed');
+    assert.deepEqual(freshPass.handles, ['f-ok', 'f-flaky']);
+  } finally {
+    Date.now = savedClock;
+  }
+});
+
+test('sync status counts agents whose last successful sync is fresh from control.json alone and keeps that record across claims', async () => {
+  const s3 = memoryS3();
+  const store = loader({
+    '../awsS3': { getServerS3: () => s3.io, isMissingS3Object: (err) => err?.statusCode === 404 },
+    '../s3Bucket': { s3BucketNameOrThrow: () => 'no-real-bucket' },
+  })('./store');
+  const targets = [
+    { handle: 'a', kind: 'fund' },
+    { handle: 'b', kind: 'fund' },
+  ];
+  const roster = ['a', 'b', 'c'];
+  const TWELVE_HOURS = 12 * 60 * 60 * 1000;
+  const savedClock = Date.now;
+  let clock = Date.parse('2026-12-09T11:05:00.000Z');
+  Date.now = () => clock;
+  try {
+    const first = await store.acquireSync(targets);
+    assert.equal(first.status, 'claimed');
+    await store.finishSync(first, ['a']);
+    clock += 20_000;
+    const second = await store.acquireSync(targets);
+    assert.equal(second.status, 'claimed');
+    await store.finishSync(second, ['b']);
+
+    const status = await store.readSyncStatus(roster, TWELVE_HOURS);
+    assert.equal(status.freshInS3, 2);
+    assert.equal(status.done, 2);
+    assert.equal(status.remaining, 1);
+
+    // A new claim must not wipe the per-agent freshness record.
+    clock += 20_000;
+    const third = await store.acquireSync(targets);
+    assert.equal(third.status, 'complete');
+    assert.equal((await store.readSyncStatus(roster, TWELVE_HOURS)).freshInS3, 2);
+
+    // Records older than the freshness window stop counting.
+    clock += TWELVE_HOURS + 60_000;
+    assert.equal((await store.readSyncStatus(roster, TWELVE_HOURS)).freshInS3, 0);
   } finally {
     Date.now = savedClock;
   }

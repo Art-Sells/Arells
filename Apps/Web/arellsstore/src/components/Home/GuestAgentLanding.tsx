@@ -3,7 +3,6 @@
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import GuestLandingCopyright from '../GuestLandingCopyright';
-import GuestDiscussionExamples from './GuestDiscussionExamples';
 import { LiveAgentFeed } from './LiveAgentFeed';
 import SignInPanel from './SignInPanel';
 import styles from './GuestAgentLanding.module.css';
@@ -42,7 +41,6 @@ export default function GuestAgentLanding() {
             publicHome
             embedded
             autoScroll
-            emptyPreview={<GuestDiscussionExamples />}
             onLoadStateChange={(loadState) => {
               if (loadState === 'ready') setFeedReady(true);
             }}

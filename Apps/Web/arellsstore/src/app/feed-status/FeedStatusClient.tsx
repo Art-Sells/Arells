@@ -14,6 +14,15 @@ type Status = {
   eligibility: {
     roster: number; snapshots: number; eligible: number; losers: number; gainers: number; advisors: number;
   };
+  sync?: {
+    slot: string | null;
+    lastStartedAt: string | null;
+    leaseActive: boolean;
+    done: number;
+    retrying: number;
+    remaining: number;
+    freshInS3: number;
+  } | null;
   published: { id: string; handle: string; createdAt: string; body: string; replies: number; changePercent: number }[];
   pending: {
     id: string; handle: string; changePercent: number | null; stage: string; attempts: number; retryInMs: number;
@@ -30,8 +39,8 @@ type Status = {
 };
 
 const box: CSSProperties = {
-  background: '#fff',
-  border: '1px solid #d7dde3',
+  background: '#0a0a0a',
+  border: '1px solid #262626',
   borderRadius: 12,
   padding: '14px 16px',
   marginBottom: 14,
@@ -72,12 +81,13 @@ export default function FeedStatusClient() {
   }, []);
 
   return (
-    <main style={{ maxWidth: 980, margin: '0 auto', padding: '28px 18px 48px', color: '#1b2430', fontFamily: 'ui-sans-serif, system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: '#000', color: '#fff' }}>
+    <main style={{ maxWidth: 980, margin: '0 auto', padding: '28px 18px 48px', color: '#fff', fontFamily: 'ui-sans-serif, system-ui, sans-serif' }}>
       <h1 style={{ margin: '0 0 8px', fontSize: 28 }}>Feed background</h1>
-      <p style={{ margin: '0 0 18px', color: '#526070' }}>
+      <p style={{ margin: '0 0 18px', color: '#a3a3a3' }}>
         Local-only view of the discussion worker. This page refreshes every 3 seconds.
       </p>
-      {error && <p style={{ color: '#9b1c1c' }}>{error}</p>}
+      {error && <p style={{ color: '#f87171' }}>{error}</p>}
       {!status && !error && <p>Reading the worker…</p>}
       {status && (
         <>
@@ -93,12 +103,21 @@ export default function FeedStatusClient() {
               Mix: {status.mix ? `${status.mix.kind}, ${status.mix.remaining} left (${status.mix.lossTarget} loss / ${status.mix.gainTarget} gain)` : 'not started'}.
               Lease: {status.lease?.active ? `busy until ${new Date(status.lease.expiresAt).toLocaleTimeString()}` : 'idle'}.
             </p>
-            <p style={{ margin: 0 }}>
+            <p style={{ margin: '0 0 8px' }}>
               Eligible now: {status.eligibility.eligible} of {status.eligibility.roster} agents
               ({status.eligibility.snapshots} fresh snapshots, {status.eligibility.losers} down, {status.eligibility.gainers} up,
               {status.eligibility.advisors} gainers with a past buy).
               Posted today: {status.authorsPosted.join(', ') || 'nobody yet'}.
             </p>
+            {status.sync && (
+              <p style={{ margin: 0, color: '#a3a3a3' }}>
+                Fresh in S3 (live): {status.sync.freshInS3} / {status.eligibility.roster}.
+                Backend sync pass: {status.sync.done} / {status.eligibility.roster} done
+                {status.sync.retrying > 0 ? ` (${status.sync.retrying} retrying)` : ''}
+                {status.sync.leaseActive ? ' · syncing now' : ''}
+                {status.sync.lastStartedAt ? ` · last batch ${when(status.sync.lastStartedAt)}` : ''}.
+              </p>
+            )}
           </section>
 
           <section style={box}>
@@ -114,8 +133,8 @@ export default function FeedStatusClient() {
             <h2 style={{ marginTop: 0, fontSize: 18 }}>Published threads ({status.published.length})</h2>
             {status.published.length === 0 && <p style={{ margin: 0 }}>Nothing is on the public feed yet.</p>}
             {status.published.map((post) => (
-              <article key={post.id} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
-                <div style={{ color: '#526070', fontSize: 13 }}>{when(post.createdAt)} · {post.handle} · {post.changePercent.toFixed(2)}% · {post.replies} comments</div>
+              <article key={post.id} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
+                <div style={{ color: '#a3a3a3', fontSize: 13 }}>{when(post.createdAt)} · {post.handle} · {post.changePercent.toFixed(2)}% · {post.replies} comments</div>
                 <div>{post.body}</div>
               </article>
             ))}
@@ -125,8 +144,8 @@ export default function FeedStatusClient() {
             <h2 style={{ marginTop: 0, fontSize: 18 }}>Hidden drafts in progress ({status.pending.length})</h2>
             {status.pending.length === 0 && <p style={{ margin: 0 }}>No unfinished hidden draft is saved.</p>}
             {status.pending.map((draft) => (
-              <article key={draft.id} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
-                <div style={{ color: '#526070', fontSize: 13 }}>
+              <article key={draft.id} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
+                <div style={{ color: '#a3a3a3', fontSize: 13 }}>
                   {draft.handle} · stopped before {draft.stage} · {draft.attempts} attempts
                   {draft.retryInMs > 0 ? ` · retry in ${Math.ceil(draft.retryInMs / 1000)}s` : ''}
                   {draft.changePercent != null ? ` · ${draft.changePercent.toFixed(2)}%` : ''}
@@ -145,7 +164,7 @@ export default function FeedStatusClient() {
             <ol style={{ margin: 0, paddingLeft: 18 }}>
               {[...(status.activity?.rejections ?? [])].reverse().map((item, index) => (
                 <li key={`${item.at}-${index}`} style={{ marginBottom: 6 }}>
-                  <span style={{ color: '#526070' }}>{when(item.at)}</span> {item.reason}
+                  <span style={{ color: '#a3a3a3' }}>{when(item.at)}</span> {item.reason}
                 </li>
               ))}
             </ol>
@@ -155,12 +174,12 @@ export default function FeedStatusClient() {
             <h2 style={{ marginTop: 0, fontSize: 18 }}>Recent worker ticks</h2>
             {!status.activity?.ticks.length && <p style={{ margin: 0 }}>No generation tick has been recorded yet.</p>}
             {[...(status.activity?.ticks ?? [])].reverse().map((tick) => (
-              <article key={tick.at} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
-                <div style={{ color: '#526070', fontSize: 13 }}>
+              <article key={tick.at} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
+                <div style={{ color: '#a3a3a3', fontSize: 13 }}>
                   {when(tick.at)} · {tick.status} · {tick.postsPublished} published · {tick.providerCalls} Grok calls
                 </div>
                 {tick.notes.map((note) => <div key={note}>{note}</div>)}
-                {tick.rejections.map((reason) => <div key={reason} style={{ color: '#9b1c1c' }}>{reason}</div>)}
+                {tick.rejections.map((reason) => <div key={reason} style={{ color: '#f87171' }}>{reason}</div>)}
               </article>
             ))}
           </section>
@@ -169,7 +188,7 @@ export default function FeedStatusClient() {
             <h2 style={{ marginTop: 0, fontSize: 18 }}>Last five accepted drafts</h2>
             {status.recentDrafts.length === 0 && <p style={{ margin: 0 }}>The redundancy window is still empty.</p>}
             {status.recentDrafts.map((draft) => (
-              <article key={draft.id} style={{ borderTop: '1px solid #e6ebf0', paddingTop: 10, marginTop: 10 }}>
+              <article key={draft.id} style={{ borderTop: '1px solid #262626', paddingTop: 10, marginTop: 10 }}>
                 <div>{draft.opener}</div>
                 <div>{draft.returns}</div>
                 <div>{draft.ask}</div>
@@ -180,5 +199,6 @@ export default function FeedStatusClient() {
         </>
       )}
     </main>
+    </div>
   );
 }

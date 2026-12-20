@@ -7,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 const filename = require.resolve('./prime-local-portfolio-feed.cjs');
 const source = readFileSync(filename, 'utf8');
 const FEED_MS = 5_000;
-const SYNC_MS = 5 * 60_000;
+const SYNC_MS = 30_000;
 
 function run({
   missingKey = false,
@@ -15,12 +15,14 @@ function run({
   publicationStatuses = [],
   generationMs = 0,
   syncMs = 0,
+  env = {},
+  extraArgs = [],
 } = {}) {
   const calls = [];
   const publishStarts = [];
   const pauses = [];
   let now = 0;
-  const fakeProcess = { argv: ['node', filename, '--watch'], env: {}, chdir() {}, cwd: () => 'app' };
+  const fakeProcess = { argv: ['node', filename, '--watch', ...extraArgs], env: { ...env }, chdir() {}, cwd: () => 'app' };
   const provider = {};
   const modules = {
     'node:fs': {},
@@ -74,7 +76,7 @@ function run({
   return { calls, pauses, publishStarts, fakeProcess };
 }
 
-test('local watch syncs every five minutes and checks the feed every five seconds', async () => {
+test('local watch syncs every 30 seconds and checks the feed every five seconds', async () => {
   const { calls, pauses, fakeProcess, publishStarts } = run();
   await flush();
   assert.equal(fakeProcess.env.NODE_ENV, 'development');

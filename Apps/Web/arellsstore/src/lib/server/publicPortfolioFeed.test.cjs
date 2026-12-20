@@ -130,8 +130,10 @@ function setup(agents = [], snapshots = new Map(), overrides = {}, pause, getPub
     './leaderboard': leaderboard,
     './publicPortfolios': {
       getPublicPortfolioAgentByHandle: (handle) => agents.find((item) => item.handle === handle) ?? null,
+      isPublicPortfolioSnapshotStale: () => false,
       listPublicPortfolioAgents: () => agents,
       readPublicPortfolioSnapshot: async (handle) => snapshots.get(handle) ?? null,
+      readPublicPortfolioSyncStatus: async () => null,
     },
     './publicPortfolioFeedStore': store,
     './publicPortfolioFeedEvidence': evidence,

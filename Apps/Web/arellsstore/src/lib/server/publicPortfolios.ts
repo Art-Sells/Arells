@@ -5,7 +5,7 @@ import { enrichFundSnapshotDollars, fetchFundSnapshot } from './publicPortfolios
 import { HOUR, mergeTrades, readPortfolio } from './publicPortfolios/normalize';
 import { retiredRoster, roster, type PortfolioSource, type VaultSource } from './publicPortfolios/roster';
 import { fetchMarketMeta, fetchVaultSnapshot, hyperliquidClient } from './publicPortfolios/source';
-import { acquireSync, finishSync, latestSnapshot, publishSnapshot, savedSnapshotForSlot } from './publicPortfolios/store';
+import { acquireSync, finishSync, latestSnapshot, publishSnapshot, readSyncStatus, savedSnapshotForSlot } from './publicPortfolios/store';
 
 /** Non-zero $ with a missing/flat % and no opening equity cannot drive Lost/Gained. */
 function vaultReturnsInconsistent(snapshot: PublicPortfolioSnapshot) {
@@ -75,7 +75,7 @@ const sources = new Map<string, PortfolioSource>(
 );
 const syncTargets = [...sources.values()].map(({ profile, kind }) => ({ handle: profile.handle, kind }));
 const MAX_SNAPSHOT_AGE = 12 * HOUR;
-const FETCH_BUDGET = 22_000;
+const FETCH_BUDGET = 35_000;
 // Core Hyperliquid weight per account (portfolio + userFills + spot + ~11 dexes + 2 ledgers).
 const VAULT_CORE_WEIGHT = 210;
 
@@ -90,6 +90,10 @@ export function getPublicPortfolioAgentByHandle(handle: string): PublicPortfolio
 
 export function isPublicPortfolioSnapshotStale(snapshot: Pick<PublicPortfolioSnapshot, 'observedAt'>) {
   return !(Date.now() - Date.parse(snapshot.observedAt) <= MAX_SNAPSHOT_AGE);
+}
+
+export function readPublicPortfolioSyncStatus() {
+  return readSyncStatus(profiles.map((profile) => profile.handle), MAX_SNAPSHOT_AGE);
 }
 
 /** Discussions need fresh data; profiles pass `maxAgeMs: Infinity` to show the last saved observation. */
@@ -151,15 +155,16 @@ export async function syncPublicPortfolioSnapshots() {
   };
   const vaultHandles = claim.handles.filter((handle) => sources.get(handle)?.kind === 'vault');
   const fundHandles = claim.handles.filter((handle) => sources.get(handle)?.kind === 'fund');
-  const FUND_CONCURRENCY = 4;
+  const FUND_CONCURRENCY = 5;
   try {
-    // Pace StockFit ETFs at concurrency 4 (avoiding WAF bursts) while pacing Hyperliquid accounts sequentially.
+    // Pace StockFit ETFs at concurrency 5 (fits 24 ETFs inside FETCH_BUDGET without WAF bursts) while pacing Hyperliquid accounts sequentially.
     await Promise.all([
       (async () => {
         let nextFund = 0;
         const fundWorker = async () => {
           while (nextFund < fundHandles.length && deadline - Date.now() > 1_500) {
-            await syncHandle(fundHandles[nextFund++]);
+            const index = nextFund++;
+            await syncHandle(fundHandles[index]);
           }
         };
         await Promise.all(Array.from({ length: Math.min(FUND_CONCURRENCY, fundHandles.length) }, () => fundWorker()));

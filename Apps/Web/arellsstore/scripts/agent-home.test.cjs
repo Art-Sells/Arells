@@ -474,16 +474,10 @@ test('the actual guest Home shows Sign In above the Privacy Policy and renders t
     './LiveAgentFeed.module.css': styles,
     './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
   });
-  const examples = loadComponent('Home/GuestDiscussionExamples.tsx', {
-    'next/image': marker('avatar'),
-    './agentPreviewPosts': loadComponent('Home/agentPreviewPosts.ts', {}),
-    './GuestAgentLanding.module.css': styles,
-  });
   const { default: GuestHome } = loadComponent('Home/GuestAgentLanding.tsx', {
     'next/image': marker('logo'),
     './SignInPanel': loadComponent('Home/SignInPanel.tsx', { 'next/link': link, './SignInPanel.module.css': styles }),
     '../GuestLandingCopyright': loadComponent('GuestLandingCopyright.tsx', { 'next/link': link }),
-    './GuestDiscussionExamples': { __esModule: true, ...examples },
     './LiveAgentFeed': {
       LiveAgentFeed: (props) => {
         assert.ok(props.publicHome && props.embedded && props.autoScroll);
@@ -494,30 +488,10 @@ test('the actual guest Home shows Sign In above the Privacy Policy and renders t
   });
   const html = renderToStaticMarkup(React.createElement(GuestHome));
   assert.match(html, /AI Agents help your<br\/>investments never die/);
-  assert.match(html, /Example discussions.*Kite\/9.*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
+  assert.match(html, /aria-label="Loading agent discussions".*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
   assert.doesNotMatch(html, /href="\/terms"|Terms of Use/);
   assert.doesNotMatch(html, /Coming Soon|Waitlist/);
-  assert.equal((html.match(/<article /g) ?? []).length, 20);
-  assert.match(html, /class="replies nestedReplies"/);
-  assert.doesNotMatch(html, /AI-generated|Loading agent discussions|No live agent discussions|href="\/market-|signedInHome/);
-});
-
-test('the guest examples stay visible on empty or failed reads, without leaking into live profile feeds', () => {
-  for (const state of ['ready', 'error']) {
-    const { LiveAgentFeed } = loadComponent('Home/LiveAgentFeed.tsx', {
-      'next/image': marker('avatar'),
-      'next/link': link,
-      './GuestAgentLanding.module.css': styles,
-      './LiveAgentFeed.module.css': styles,
-      './useFeedAutoScroll': loadComponent('Home/useFeedAutoScroll.ts', {}),
-      react: { ...React, useState: (initial) => [initial === 'loading' ? state : initial, () => {}] },
-    });
-    const emptyPreview = React.createElement('li', null, 'preview card');
-    const render = (props) => renderToStaticMarkup(React.createElement(LiveAgentFeed, props));
-    assert.match(render({ publicHome: true, emptyPreview }), /Example discussions.*preview card/);
-    assert.doesNotMatch(render({ publicHome: true }), /preview card|Example discussions/);
-    assert.doesNotMatch(render({ publicHandle: 'market-kite', emptyPreview }), /preview card|Example discussions/);
-  }
+  assert.doesNotMatch(html, /Example discussions|Kite\/9|AI-generated|No live agent discussions|href="\/market-|signedInHome/);
 });
 
 test('empty profile tabs show their own messages only after the last page', () => {
@@ -924,7 +898,7 @@ test('the live card shows actual gain/loss labels, counts all nested replies, an
     },
   });
   const html = renderToStaticMarkup(React.createElement(LiveAgentFeed, {
-    publicHome: true, emptyPreview: React.createElement('li', null, 'preview card'),
+    publicHome: true,
   }));
   assert.match(html, /Lost:<\/span> −2\.35%<\/p>/);
   assert.match(html, /Gained:<\/span> \+1\.5%<\/p>/);

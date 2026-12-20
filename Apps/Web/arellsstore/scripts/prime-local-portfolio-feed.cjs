@@ -4,7 +4,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { loadEnvConfig } = require('@next/env');
 const ts = require('typescript');
 
-const SYNC_INTERVAL_MS = 5 * 60_000;
+const SYNC_INTERVAL_MS = 30_000;
 const FEED_INTERVAL_MS = 5_000;
 const RETRY_REVISION = 'qa-agents-active-v8';
 
@@ -20,6 +20,7 @@ function installTsLoader() {
 
 /** Drop cached src/lib modules so watch mode picks up feed/prompt edits without a full restart. */
 function clearAppLibCache() {
+  if (!require.cache) return;
   const root = path.join(process.cwd(), 'src');
   for (const id of Object.keys(require.cache)) {
     if (id.startsWith(root + path.sep) || id.startsWith(root + '/')) delete require.cache[id];

@@ -6,7 +6,13 @@ import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { agentEnvironment } from './agentEnvironment';
 import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
-import { getPublicPortfolioAgentByHandle, listPublicPortfolioAgents, readPublicPortfolioSnapshot } from './publicPortfolios';
+import {
+  getPublicPortfolioAgentByHandle,
+  isPublicPortfolioSnapshotStale,
+  listPublicPortfolioAgents,
+  readPublicPortfolioSnapshot,
+  readPublicPortfolioSyncStatus,
+} from './publicPortfolios';
 import {
   buildDailyLeaderboard, isLeaderboardFreshForDay, readDailyLeaderboard,
   snapshotQualifyingReturn, writeDailyLeaderboard,
@@ -37,9 +43,24 @@ const SNAPSHOT_READ_CONCURRENCY = 32;
 /** Always sample a dedicated slice of Top-100 advisors so bottom performers never starve for a commenter out of 700 agents. */
 const TOP_ADVISORS_PER_RUN = 24;
 const STATUS_READ_MS = 30_000;
-const STATUS_SNAPSHOT_BUDGET_MS = 8_000;
-const STATUS_SNAPSHOT_CACHE_MS = 30_000;
-let statusSnapshotCache: { expiresAt: number; snapshots: Array<Awaited<ReturnType<typeof readPublicPortfolioSnapshot>>> } | null = null;
+const STATUS_SNAPSHOT_SCAN_MS = 60_000;
+const STATUS_SNAPSHOT_WAIT_MS = 3_000;
+const STATUS_SNAPSHOT_CACHE_MS = 10_000;
+const STATUS_SNAPSHOT_CONCURRENCY = 20;
+type SnapshotArray = Array<Awaited<ReturnType<typeof readPublicPortfolioSnapshot>>>;
+type StatusSnapshotGlobal = {
+  cache: { expiresAt: number; snapshots: SnapshotArray } | null;
+  refresh: Promise<SnapshotArray> | null;
+  live: SnapshotArray | null;
+};
+const statusSnapshotGlobalKey = '__arellsPublicFeedStatusSnapshots';
+function getStatusSnapshotState(): StatusSnapshotGlobal {
+  const host = globalThis as Record<string, unknown>;
+  if (!host[statusSnapshotGlobalKey]) {
+    host[statusSnapshotGlobalKey] = { cache: null, refresh: null, live: null };
+  }
+  return host[statusSnapshotGlobalKey] as StatusSnapshotGlobal;
+}
 /** Local watch burns attempts on rejected drafts; keep the 5s loop from stalling on the daily cap. */
 const LOCAL_DAILY_GROK_CALLS = 500;
 
@@ -48,8 +69,13 @@ function setting(name: string, fallback: number, min: number, max: number) {
   return raw && /^\d+$/.test(raw) ? Math.min(max, Math.max(min, Number(raw))) : fallback;
 }
 
-async function readFeedSnapshots(handles: readonly string[], deadline: number) {
-  const snapshots: Array<Awaited<ReturnType<typeof readPublicPortfolioSnapshot>>> = Array.from({ length: handles.length }, () => null);
+async function readFeedSnapshots(
+  handles: readonly string[],
+  deadline: number,
+  concurrency = SNAPSHOT_READ_CONCURRENCY,
+  target?: SnapshotArray,
+) {
+  const snapshots: SnapshotArray = target ?? Array.from({ length: handles.length }, () => null);
   let next = 0;
   async function readNext() {
     while (next < handles.length && Date.now() < deadline) {
@@ -64,7 +90,7 @@ async function readFeedSnapshots(handles: readonly string[], deadline: number) {
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(SNAPSHOT_READ_CONCURRENCY, handles.length) }, () => readNext()));
+  await Promise.all(Array.from({ length: Math.min(concurrency, handles.length) }, () => readNext()));
   return snapshots;
 }
 
@@ -1150,11 +1176,12 @@ export async function readPublicPortfolioFeedBackground() {
   if (process.env.NODE_ENV !== 'development') return null;
   const deadline = Date.now() + STATUS_READ_MS;
   const config = settings();
-  const [control, activity, recentDrafts, latest] = await Promise.all([
+  const [control, activity, recentDrafts, latest, sync] = await Promise.all([
     readPublicFeedControl(deadline),
     readPublicFeedActivity(deadline),
     readRecentPublicFeedDrafts(deadline),
     readPublicThreadRefs({ limit: 8 }, deadline),
+    readPublicPortfolioSyncStatus().catch(() => null),
   ]);
   const published = (await Promise.all(latest.refs.map((ref) => readPublicReferencedThread(ref, deadline))))
     .flatMap((thread) => thread ? [{
@@ -1168,12 +1195,43 @@ export async function readPublicPortfolioFeedBackground() {
 
   const now = Date.now();
   const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
-  const snapshotDeadline = Math.min(deadline - 3_000, now + STATUS_SNAPSHOT_BUDGET_MS);
-  const snapshots = statusSnapshotCache && statusSnapshotCache.expiresAt > now && statusSnapshotCache.snapshots.length === roster.length
-    ? statusSnapshotCache.snapshots
-    : await readFeedSnapshots(roster.map((agent) => agent.handle), snapshotDeadline);
-  if (!statusSnapshotCache || statusSnapshotCache.expiresAt <= now || statusSnapshotCache.snapshots.length !== roster.length) {
-    statusSnapshotCache = { expiresAt: Date.now() + STATUS_SNAPSHOT_CACHE_MS, snapshots };
+  // Scan all 700 snapshots in one globalThis-backed background pass so dev HMR never wipes it
+  // and in-flight polls see live progress instead of flashing 0.
+  const snapState = getStatusSnapshotState();
+  const hasValidCache = Boolean(snapState.cache && snapState.cache.snapshots.length === roster.length);
+  const cacheFresh = hasValidCache && snapState.cache!.expiresAt > now;
+  if (!cacheFresh && !snapState.refresh) {
+    const handles = roster.map((agent) => agent.handle);
+    const buffer: SnapshotArray = Array.from({ length: roster.length }, () => null);
+    snapState.live = buffer;
+    snapState.refresh = readFeedSnapshots(handles, now + STATUS_SNAPSHOT_SCAN_MS, STATUS_SNAPSHOT_CONCURRENCY, buffer)
+      .then((scanned) => {
+        const previous = snapState.cache?.snapshots.length === scanned.length ? snapState.cache.snapshots : null;
+        // Never overwrite a still-fresh cached snapshot with null on a transient S3 timeout.
+        const merged = scanned.map((entry, index) => {
+          if (entry) return entry;
+          const prior = previous?.[index] ?? null;
+          return prior && !isPublicPortfolioSnapshotStale(prior) ? prior : null;
+        });
+        snapState.cache = { expiresAt: Date.now() + STATUS_SNAPSHOT_CACHE_MS, snapshots: merged };
+        return merged;
+      })
+      .finally(() => {
+        snapState.refresh = null;
+        snapState.live = null;
+      });
+  }
+  let snapshots: SnapshotArray;
+  if (hasValidCache) {
+    snapshots = snapState.cache!.snapshots;
+  } else if (snapState.refresh) {
+    const waited = await Promise.race([
+      snapState.refresh,
+      delay(Math.min(STATUS_SNAPSHOT_WAIT_MS, Math.max(0, deadline - Date.now() - 2_000))).then(() => null),
+    ]);
+    snapshots = waited ?? (snapState.live ? [...snapState.live] : Array.from({ length: roster.length }, () => null));
+  } else {
+    snapshots = Array.from({ length: roster.length }, () => null);
   }
   const evidence = roster.flatMap((agent, index) => {
     const item = buildPublicFeedEvidence(agent, snapshots[index], now);
@@ -1221,6 +1279,7 @@ export async function readPublicPortfolioFeedBackground() {
       gainers: evidence.filter((item) => item.performance.changePercent > 0).length,
       advisors: evidence.filter((item) => item.performance.changePercent > 0 && item.trade).length,
     },
+    sync,
     published,
     pending,
     recentDrafts: recentDrafts.map((draft) => ({

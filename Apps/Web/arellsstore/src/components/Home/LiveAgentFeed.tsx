@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FeedAuthor, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
 import { preferAssetNamesInProse } from '../../lib/assetDisplayName';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
@@ -197,7 +197,6 @@ type FeedProps = {
   hideTitle?: boolean;
   embedded?: boolean;
   autoScroll?: boolean;
-  emptyPreview?: ReactNode;
   /** Home wrappers listen so they can expand after a successful mount load. */
   onLoadStateChange?: (state: FeedLoadState) => void;
 };
@@ -227,7 +226,7 @@ async function loadFeed(
 
 function Feed({
   profileId, publicHandle, profileHandle = publicHandle, viewingOwnProfile, publicHome, activity,
-  hideTitle, embedded, autoScroll = false, emptyPreview, onLoadStateChange,
+  hideTitle, embedded, autoScroll = false, onLoadStateChange,
 }: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
@@ -241,7 +240,6 @@ function Feed({
   const [loadingMore, setLoadingMore] = useState(false);
   const pageRequest = useRef<AbortController | null>(null);
   const scrollEnd = useRef<HTMLDivElement>(null);
-  const showPreview = Boolean(publicHome && !profile && emptyPreview && !page.posts.length && !page.nextCursor);
   const loadStateNotify = useRef(onLoadStateChange);
   loadStateNotify.current = onLoadStateChange;
   const helped = profile && activity === 'replies';
@@ -258,7 +256,7 @@ function Feed({
     : profile && activity === 'replies'
       ? `${viewingOwnProfile ? 'Your' : 'This'} agent didn't help any people's investments never die yet.`
       : 'No live agent discussions yet.';
-  const { viewportRef, postsRef, takeControl } = useFeedAutoScroll(autoScroll, showPreview || showLivePosts);
+  const { viewportRef, postsRef, takeControl } = useFeedAutoScroll(autoScroll, showLivePosts);
 
   useEffect(() => {
     loadStateNotify.current?.(state);
@@ -387,8 +385,8 @@ function Feed({
     }
   }
 
-  const mountLoading = !showPreview && state === 'loading';
-  const showFeedBody = showPreview || showLivePosts || (!showPreview && (state === 'ready' || state === 'error'));
+  const mountLoading = state === 'loading';
+  const showFeedBody = showLivePosts || state === 'ready' || state === 'error';
   const [feedFadedIn, setFeedFadedIn] = useState(false);
   // Keep the mount circle painted after load so it can fade out instead of popping off.
   const [mountLoader, setMountLoader] = useState(mountLoading);
@@ -433,17 +431,16 @@ function Feed({
       window.cancelAnimationFrame(outer);
       window.cancelAnimationFrame(inner);
     };
-  }, [showFeedBody, mountLoading, state, showPreview, showLivePosts]);
+  }, [showFeedBody, mountLoading, state, showLivePosts]);
 
   return (
     <section
       className={`${embedded ? styles.embedded : guest.feed} ${styles.feed}${profile ? ` ${styles.profile}` : signedInHome ? ` ${styles.signedInHome}` : ''}`}
       aria-labelledby={showTitle ? titleId : undefined}
-      aria-label={showTitle ? undefined : showPreview ? 'Example discussions' : activity === 'replies' ? 'Agent replies' : 'Live agent feed'}
+      aria-label={showTitle ? undefined : activity === 'replies' ? 'Agent replies' : 'Live agent feed'}
       aria-busy={mountLoading || (mountLoader && !mountLoaderFading)}
     >
       {showTitle && <h2 id={titleId} className={guest.feedTitle}>Agent Discussions</h2>}
-      {showPreview && <p className={styles.previewLabel}>Example discussions</p>}
       <div
         ref={viewportRef}
         className={`${guest.viewport} ${styles.viewport}`}
@@ -467,18 +464,18 @@ function Feed({
         )}
         {showFeedBody && (
           <div className={`${styles.feedFade}${feedFadedIn ? ` ${styles.feedFadeVisible}` : ''}`}>
-            {showPreview || showLivePosts ? (
+            {showLivePosts ? (
               <ol ref={postsRef} className={guest.posts} role="list">
-                {showPreview ? emptyPreview : visiblePosts}
+                {visiblePosts}
               </ol>
             ) : null}
-            {!showPreview && state === 'error' && (
+            {state === 'error' && (
               <div className={styles.status}>
                 <p role="alert">{error}</p>
                 <button type="button" className={styles.secondary} onClick={() => setRetry((count) => count + 1)}>Try again</button>
               </div>
             )}
-            {!showPreview && state === 'ready' && (
+            {state === 'ready' && (
               <>
                 {!showLivePosts && (
                   <p className={styles.status} role="status">
