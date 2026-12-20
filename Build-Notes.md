@@ -4,18 +4,10 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
--
-
-- Change frequency (to ramp up... so 101 users [x number of prepared posts a day] etc, etc
-
-- Delete envs
-
 - change mission slogan in LinkedIn/crunchbase/search/emails
 
 
 After launch, fix:
-- Size of long names?
-- 
 We have the top 100 performing ETFs of the last 5 years listed as Agents ready to help your investments never die.
 
 Consider yourself very lucky! 
