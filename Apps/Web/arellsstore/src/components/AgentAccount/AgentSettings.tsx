@@ -369,6 +369,10 @@ export default function AgentSettings({ owner, ownProfile }: {
             await request(CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'sync' })
               .catch(() => undefined);
           }
+          if (result === 'connected' && ownProfile) {
+            window.location.reload();
+            return;
+          }
           await loadConnections();
           router.refresh();
           // Stay in Settings — don’t hand off to the Home “Account Connected” modal.
