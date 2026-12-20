@@ -38,17 +38,26 @@ function formatReturn(value: number) {
   return `${amount.startsWith('<') ? '' : positive ? '+' : '−'}${amount}`;
 }
 
-export default function TopInvestorsList({ assetFilter }: { assetFilter: FeedAssetFilter }) {
+export default function TopInvestorsList({
+  assetFilter,
+  onLoadStateChange,
+}: {
+  assetFilter: FeedAssetFilter;
+  onLoadStateChange?: (state: 'loading' | 'ready') => void;
+}) {
   const [data, setData] = useState<TopInvestorsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [mountLoader, setMountLoader] = useState(true);
   const [mountLoaderFading, setMountLoaderFading] = useState(false);
   const [listFadedIn, setListFadedIn] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const loadStateRef = useRef(onLoadStateChange);
+  loadStateRef.current = onLoadStateChange;
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    loadStateRef.current?.('loading');
     void fetch('/api/top-investors', { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok || controller.signal.aborted) return;
@@ -57,7 +66,10 @@ export default function TopInvestorsList({ assetFilter }: { assetFilter: FeedAss
       })
       .catch(() => undefined)
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          loadStateRef.current?.('ready');
+        }
       });
     return () => controller.abort();
   }, []);
@@ -82,6 +94,15 @@ export default function TopInvestorsList({ assetFilter }: { assetFilter: FeedAss
       window.cancelAnimationFrame(inner);
     };
   }, [loading, mountLoader, mountLoaderFading]);
+
+  useEffect(() => {
+    if (!mountLoaderFading) return;
+    const fallback = window.setTimeout(() => {
+      setMountLoader(false);
+      setMountLoaderFading(false);
+    }, 600);
+    return () => window.clearTimeout(fallback);
+  }, [mountLoaderFading]);
 
   useEffect(() => {
     if (loading) {

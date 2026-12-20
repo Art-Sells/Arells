@@ -83,16 +83,16 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  height: 8rem;
-  /* Flex min-height:auto + guest viewport clamp(14rem) was blowing this past 8rem while loading. */
+  height: 11.5rem;
+  /* Flex min-height:auto + guest viewport clamp(14rem) was blowing this past collapsed height while loading. */
   min-height: 0;
-  max-height: 8rem;
+  max-height: 11.5rem;
   padding: 0.625rem;
   border: 1px solid var(--line);
   border-radius: 1.0625rem;
   background: #fff;
   overflow: hidden;
-  transition: height 5s ease, max-height 5s ease;
+  transition: height 0.3s ease, max-height 0.3s ease;
 }
 
 /* Hide until .page-slide-down so it fades in instead of painting full then restarting. */
@@ -104,6 +104,7 @@
 .feedLayout.isExpanded {
   height: 900px;
   max-height: 900px;
+  transition: height 0.7s ease, max-height 0.7s ease;
 }
 
 @media (max-width: 700px) {
@@ -569,7 +570,7 @@
   z-index: 1;
   display: grid;
   place-items: center;
-  padding: 2rem 1rem;
+  padding: 0;
   box-sizing: border-box;
   opacity: 1;
   transition: opacity 0.45s ease;
@@ -604,7 +605,7 @@
 
 .investorsFade {
   opacity: 0;
-  transition: opacity 0.8s ease;
+  transition: opacity 5s ease;
 }
 
 .investorsFadeVisible {
