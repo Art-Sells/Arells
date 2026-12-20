@@ -315,7 +315,6 @@ export default function ConnectInvestmentPrompt() {
       setConnection(null);
       return;
     }
-    if (!onHome) return;
 
     // Portal-return query: success opens the connected modal; other outcomes suppress the connect prompt.
     if (pathHandled.current !== pathname) {
@@ -415,7 +414,7 @@ export default function ConnectInvestmentPrompt() {
   }
 
   const showForcedConnected = forceConnected && view === 'connected';
-  const showOnHome = onHome && homeOpened;
+  const readyToShow = !onHome || homeOpened;
 
   if (
     !CONNECT_PROMPT_ENABLED
@@ -424,7 +423,7 @@ export default function ConnectInvestmentPrompt() {
     || guestPreview
     || !connection
     || dismissed
-    || (!showForcedConnected && !showOnHome)
+    || (!showForcedConnected && !readyToShow)
   ) {
     return null;
   }
