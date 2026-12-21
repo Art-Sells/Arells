@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useUser } from '../../context/UserContext';
 import { useGuestPreview } from '../../hooks/useGuestPreview';
@@ -8,6 +8,7 @@ import {
   INVESTMENT_CONNECTED_EVENT,
   openInvestmentConnectionPopupShell,
   openInvestmentConnectionPortal,
+  subscribeInvestmentPortalResult,
   syncConnectedInvestments,
   type InvestmentPortalResult,
 } from '../../lib/investmentConnectionPortal';
@@ -15,35 +16,20 @@ import styles from './ConnectInvestmentPrompt.module.css';
 
 // Older builds deferred the prompt for the whole tab; clear that so it shows again.
 const LEGACY_DISMISSED_KEY = 'arells:investment-connection-deferred';
-/** Per-account flag so the signed-in Home prompt only shows once per user. */
-const HOME_SHOWN_KEY_PREFIX = 'arells:investment-connection-home-shown:';
 /** Signed-in Home fires this once the page has opened, so the prompt never covers sign-in. */
 const HOME_OPENED_EVENT = 'arells:home-opened';
 /** Own profile page fires this on mount so the prompt shows every time My Account loads. */
 const OWN_PROFILE_OPENED_EVENT = 'arells:own-profile-opened';
+/** Routes where the connect prompt never shows (Vavity pages and sign-in/sign-up flows). */
+const EXCLUDED_PROMPT_PATHS = ['/vavity', '/signin', '/signup', '/forgot-password'];
 
-function homeShownKey(email: string) {
-  return `${HOME_SHOWN_KEY_PREFIX}${email.trim().toLowerCase()}`;
-}
-
-function hasSeenHomePrompt(email: string): boolean {
-  try {
-    return localStorage.getItem(homeShownKey(email)) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markHomePromptSeen(email: string) {
-  try {
-    localStorage.setItem(homeShownKey(email), '1');
-  } catch {
-    // Storage may be unavailable.
-  }
+function isExcludedPromptPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return EXCLUDED_PROMPT_PATHS.some((base) => pathname === base || pathname.startsWith(`${base}/`));
 }
 
 type ConnectionStatus = 'disconnected' | 'pending' | 'connected' | 'error';
-type PromptView = 'connect' | 'connected';
+type PromptView = 'connect' | 'syncing' | 'connected';
 
 function readConnectionReturn(): string | null {
   if (typeof window === 'undefined') return null;
@@ -113,7 +99,11 @@ function ConnectInvestmentDialog({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [messageOpen, setMessageOpen] = useState(false);
-  const titleId = view === 'connected' ? 'investment-connected-title' : 'investment-connection-title';
+  const titleId = view === 'connected'
+    ? 'investment-connected-title'
+    : view === 'syncing'
+      ? 'investment-syncing-title'
+      : 'investment-connection-title';
 
   useEffect(() => {
     const node = dialog.current;
@@ -142,7 +132,7 @@ function ConnectInvestmentDialog({
 
   function dismiss() {
     const node = dialog.current;
-    if (connecting || !node?.open || node.dataset.closing !== undefined) return;
+    if (view === 'syncing' || connecting || !node?.open || node.dataset.closing !== undefined) return;
     // Reduced motion turns the fade off, so no animationend would ever finish dismiss.
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       node.close();
@@ -208,58 +198,73 @@ function ConnectInvestmentDialog({
       }}
       onClose={(event) => { delete event.currentTarget.dataset.closing; }}
     >
-      <div className={styles.dialogContent}>
-        {view === 'connected' ? (
-          <p id={titleId} className={`${styles.intro} ${styles.connectedTitle}`}>
-            {institution} Account Connected
-          </p>
-        ) : (
-          <p id={titleId} className={styles.intro}>
-            Connect your investment accounts so<br />
-            Agents can help your Agent<br />
-            save your investments.
-          </p>
-        )}
-        <div
-          className={`${styles.errorSlot}${message ? ` ${styles.errorSlotOpen}` : ''}`}
-          aria-hidden={!messageOpen || !message}
-        >
-          {message ? (
-            <p
-              className={`${styles.error}${messageOpen ? ` ${styles.errorVisible}` : ''}`}
-              role={messageOpen ? 'alert' : undefined}
-            >
-              {message}
+      <div className={`${styles.dialogContent}${view === 'syncing' ? ` ${styles.syncingContent}` : ''}`}>
+        {view === 'syncing' ? (
+          <div className={styles.syncingSection}>
+            <div className={styles.syncingLoader} role="status" aria-label="Syncing investments">
+              <span className={styles.syncingLoaderRing} aria-hidden="true" />
+            </div>
+            <p id={titleId} className={styles.intro}>
+              Syncing investments<br />
+              Please wait
             </p>
-          ) : null}
-        </div>
-        {view === 'connected' ? (
-          <div className={styles.connectSection}>
-            <p className={styles.subcopy}>Connect another?</p>
-            <button
-              type="button"
-              disabled={Boolean(connecting)}
-              aria-busy={Boolean(connecting)}
-              onClick={() => void connect()}
-              className={styles.connect}
-            >
-              {connecting === 'syncing' ? 'Syncing account…' : connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
-            </button>
+            <p className={`${styles.subcopy} ${styles.syncingSubcopy}`}>Do not reload page</p>
           </div>
         ) : (
-          <button
-            type="button"
-            disabled={Boolean(connecting)}
-            aria-busy={Boolean(connecting)}
-            onClick={() => void connect()}
-            className={styles.connect}
-          >
-            {connecting === 'syncing' ? 'Syncing account…' : connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
-          </button>
+          <>
+            {view === 'connected' ? (
+              <p id={titleId} className={`${styles.intro} ${styles.connectedTitle}`}>
+                {institution} Account Connected
+              </p>
+            ) : (
+              <p id={titleId} className={styles.intro}>
+                Connect your investment accounts so<br />
+                Agents can help your Agent<br />
+                save your investments.
+              </p>
+            )}
+            <div
+              className={`${styles.errorSlot}${message ? ` ${styles.errorSlotOpen}` : ''}`}
+              aria-hidden={!messageOpen || !message}
+            >
+              {message ? (
+                <p
+                  className={`${styles.error}${messageOpen ? ` ${styles.errorVisible}` : ''}`}
+                  role={messageOpen ? 'alert' : undefined}
+                >
+                  {message}
+                </p>
+              ) : null}
+            </div>
+            {view === 'connected' ? (
+              <div className={styles.connectSection}>
+                <p className={styles.subcopy}>Connect another?</p>
+                <button
+                  type="button"
+                  disabled={Boolean(connecting)}
+                  aria-busy={Boolean(connecting)}
+                  onClick={() => void connect()}
+                  className={styles.connect}
+                >
+                  {connecting === 'syncing' ? 'Syncing account…' : connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={Boolean(connecting)}
+                aria-busy={Boolean(connecting)}
+                onClick={() => void connect()}
+                className={styles.connect}
+              >
+                {connecting === 'syncing' ? 'Syncing account…' : connecting ? 'Opening connection…' : 'Connect Investment Accounts'}
+              </button>
+            )}
+            <button type="button" className={styles.dismiss} onClick={dismiss} disabled={Boolean(connecting)}>
+              <span className={styles.dismissLabel}>{view === 'connected' ? 'Close' : 'Not Now'}</span>
+            </button>
+          </>
         )}
-        <button type="button" className={styles.dismiss} onClick={dismiss} disabled={Boolean(connecting)}>
-          <span className={styles.dismissLabel}>{view === 'connected' ? 'Close' : 'Not Now'}</span>
-        </button>
       </div>
     </dialog>
   );
@@ -268,10 +273,16 @@ function ConnectInvestmentDialog({
 /** Opens on Home after that page has opened, until brokerage is connected. Not Now hides it until the next Home visit. */
 const CONNECT_PROMPT_ENABLED = true;
 
+/** Only My Account reloads after a sync; other pages show the Account Connected modal instead. */
+function isOwnProfilePage(): boolean {
+  return typeof document !== 'undefined' && document.body.dataset.ownProfile === '1';
+}
+
 export default function ConnectInvestmentPrompt() {
   const { email, authSessionLoading } = useUser();
   const guestPreview = useGuestPreview();
   const pathname = usePathname();
+  const router = useRouter();
   const onHome = pathname === '/';
   const [connection, setConnection] = useState<{
     status: ConnectionStatus;
@@ -280,7 +291,6 @@ export default function ConnectInvestmentPrompt() {
   } | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [homeOpened, setHomeOpened] = useState(false);
-  const [homePromptAllowed, setHomePromptAllowed] = useState(false);
   const [onOwnProfile, setOnOwnProfile] = useState(false);
   const [view, setView] = useState<PromptView>(() => (
     readConnectionReturn() === 'connected' ? 'connected' : 'connect'
@@ -293,6 +303,8 @@ export default function ConnectInvestmentPrompt() {
   const [dialogKey, setDialogKey] = useState(0);
   const pathHandled = useRef<string | null>(null);
   const returnResult = useRef(readConnectionReturn());
+  const syncingPortalRef = useRef(false);
+  const refreshAfterPortalRef = useRef<(result: InvestmentPortalResult) => Promise<void>>(async () => {});
 
   useEffect(() => {
     try {
@@ -322,15 +334,6 @@ export default function ConnectInvestmentPrompt() {
     window.addEventListener(HOME_OPENED_EVENT, markOpened);
     return () => window.removeEventListener(HOME_OPENED_EVENT, markOpened);
   }, [onHome]);
-
-  // Only allow the Home prompt once per account (first signed-in Home visit).
-  useEffect(() => {
-    if (!onHome || !homeOpened || !email) {
-      setHomePromptAllowed(false);
-      return;
-    }
-    setHomePromptAllowed(!hasSeenHomePrompt(email));
-  }, [onHome, homeOpened, email]);
 
   // Track own profile page mounts so the prompt shows on every My Account page load.
   useEffect(() => {
@@ -375,6 +378,15 @@ export default function ConnectInvestmentPrompt() {
     return () => window.removeEventListener(INVESTMENT_CONNECTED_EVENT, onConnected);
   }, [authSessionLoading, email, guestPreview]);
 
+  // Catch callback results even when COOP causes `popup.closed` to fire early while the user is still in SnapTrade.
+  useEffect(() => {
+    if (authSessionLoading || !email || guestPreview) return;
+    return subscribeInvestmentPortalResult((result) => {
+      if (settingsOpen && result !== 'connected' && result !== 'pending') return;
+      void refreshAfterPortalRef.current(result);
+    });
+  }, [authSessionLoading, email, guestPreview, settingsOpen]);
+
   useEffect(() => {
     if (authSessionLoading) return;
     if (!email) {
@@ -401,12 +413,15 @@ export default function ConnectInvestmentPrompt() {
       if (result) clearConnectionReturnQuery();
       if (result === 'connected') {
         shouldSyncAfterRedirect = true;
-        setView('connected');
+        setView('syncing');
         setConnectingAnother(false);
         setDismissed(false);
+        setForceConnected(true);
       } else if (result === 'pending') {
         shouldSyncAfterRedirect = true;
-        setDismissed(true);
+        setView('syncing');
+        setDismissed(false);
+        setForceConnected(true);
       } else if (result === 'abandoned' || result === 'busy') {
         setDismissed(true);
       } else {
@@ -419,9 +434,21 @@ export default function ConnectInvestmentPrompt() {
       if (shouldSyncAfterRedirect) {
         returnResult.current = null;
         const synced = await syncConnectedInvestments();
-        if (!controller.signal.aborted && synced) {
-          const parsed = parseConnectionPayload(synced);
-          if (parsed) setConnection(parsed);
+        if (!controller.signal.aborted) {
+          if (synced) {
+            const parsed = parseConnectionPayload(synced);
+            if (parsed) setConnection(parsed);
+          }
+          if (isOwnProfilePage()) {
+            window.location.reload();
+            return;
+          }
+          router.refresh();
+          setView('connected');
+          setConnectingAnother(false);
+          setDismissed(false);
+          setForceConnected(true);
+          setDialogKey((value) => value + 1);
           return;
         }
       }
@@ -442,41 +469,49 @@ export default function ConnectInvestmentPrompt() {
   }, [authSessionLoading, email, guestPreview, pathname, onHome]);
 
   async function refreshAfterPortal(result: InvestmentPortalResult) {
-    let rawStatus: { connections?: Array<{ status?: string }> } | null = null;
-    try {
-      const response = await fetch('/api/investment-connections', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (response.ok) {
-        rawStatus = await response.json();
-        const parsed = parseConnectionPayload(rawStatus ?? {});
-        if (parsed) setConnection(parsed);
-      }
-    } catch {
-      // Stay on the current prompt if status can't refresh.
-    }
-    const serverCompleted = result === 'closed'
-      && Array.isArray(rawStatus?.connections)
-      && rawStatus.connections.some((row) => row?.status === 'pending');
-    if (result === 'connected' || result === 'pending' || serverCompleted) {
-      const synced = await syncConnectedInvestments();
-      const parsed = synced ? parseConnectionPayload(synced) : null;
-      if (parsed) setConnection(parsed);
-      if (onOwnProfile) {
-        window.location.reload();
-        return;
-      }
-      setView('connected');
+    if (result === 'connected' || result === 'pending') {
+      if (syncingPortalRef.current) return;
+      syncingPortalRef.current = true;
+      setView('syncing');
       setConnectingAnother(false);
       setDismissed(false);
       setForceConnected(true);
-      setDialogKey((value) => value + 1);
-      returnResult.current = null;
+      try {
+        const synced = await syncConnectedInvestments();
+        if (synced) {
+          const parsed = parseConnectionPayload(synced);
+          if (parsed) setConnection(parsed);
+        }
+        returnResult.current = null;
+        if (isOwnProfilePage()) {
+          window.location.reload();
+          return;
+        }
+        router.refresh();
+        setView('connected');
+        setConnectingAnother(false);
+        setDismissed(false);
+        setForceConnected(true);
+        setDialogKey((value) => value + 1);
+        return;
+      } finally {
+        syncingPortalRef.current = false;
+      }
       return;
     }
-    if (result === 'abandoned' || result === 'closed' || result === 'expired' || result === 'busy') {
-      // User closed or left the portal — drop the unfinished attempt so Home/Settings don’t stay “waiting”.
+    if (result === 'closed') {
+      // Never cancel on `closed`: COOP on SnapTrade/brokerages sets `popup.closed = true` while the user is still connecting.
+      // The persistent BroadcastChannel listener above will catch the real callback result when they finish.
+      return;
+    }
+    if (
+      result === 'abandoned'
+      || result === 'expired'
+      || result === 'busy'
+      || result === 'error'
+      || result === 'signin'
+    ) {
+      // Explicit portal cancel/error — drop the unfinished attempt so Home/Settings don’t stay “waiting”.
       try {
         await fetch('/api/investment-connections', {
           method: 'POST',
@@ -503,37 +538,19 @@ export default function ConnectInvestmentPrompt() {
       return;
     }
   }
+  refreshAfterPortalRef.current = refreshAfterPortal;
 
-  const showForcedConnected = forceConnected && view === 'connected';
-  const readyToShow = (onHome && homeOpened && homePromptAllowed) || onOwnProfile;
-  const showingHomeConnect = Boolean(
-    CONNECT_PROMPT_ENABLED
-    && email
-    && !authSessionLoading
-    && !guestPreview
-    && !settingsOpen
-    && connection
-    && !dismissed
-    && onHome
-    && homeOpened
-    && homePromptAllowed
-    && view === 'connect'
-    && connection.status !== 'connected',
-  );
-
-  // Record the one-time Home view as soon as the prompt opens on Home.
-  useEffect(() => {
-    if (showingHomeConnect && email) {
-      markHomePromptSeen(email);
-    }
-  }, [showingHomeConnect, email]);
+  const showForcedConnected = forceConnected && (view === 'connected' || view === 'syncing');
+  // Home waits for its own open event so the prompt never covers sign-in; other signed-in pages show right away.
+  const readyToShow = !onHome || homeOpened;
 
   if (
     !CONNECT_PROMPT_ENABLED
     || !email
     || authSessionLoading
     || guestPreview
-    || settingsOpen
+    || (settingsOpen && view !== 'syncing')
+    || isExcludedPromptPath(pathname)
     || !connection
     || dismissed
     || (!showForcedConnected && !readyToShow)
@@ -553,7 +570,6 @@ export default function ConnectInvestmentPrompt() {
       institution={connection.institution}
       configured={connection.configured}
       onDismiss={() => {
-        if (onHome && email) markHomePromptSeen(email);
         setDismissed(true);
         setView('connect');
         setConnectingAnother(false);
