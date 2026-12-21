@@ -27,6 +27,39 @@ function isPortalResult(value: unknown): value is Exclude<InvestmentPortalResult
 }
 
 /**
+ * Persistent listener for callback results from the OAuth popup via BroadcastChannel and postMessage.
+ * Survives Cross-Origin-Opener-Policy severing `popup.closed` while the user is still inside SnapTrade.
+ */
+export function subscribeInvestmentPortalResult(
+  onResult: (result: Exclude<InvestmentPortalResult, 'closed'>) => void,
+): () => void {
+  let channel: BroadcastChannel | null = null;
+  const handlePayload = (data: unknown) => {
+    if (!data || typeof data !== 'object') return;
+    const payload = data as { source?: unknown; result?: unknown };
+    if (payload.source !== INVESTMENT_CONNECTION_MESSAGE) return;
+    if (isPortalResult(payload.result)) onResult(payload.result);
+  };
+  const onMessage = (event: MessageEvent) => {
+    if (event.origin !== window.location.origin) return;
+    handlePayload(event.data);
+  };
+  try {
+    if (typeof BroadcastChannel === 'function') {
+      channel = new BroadcastChannel(INVESTMENT_CONNECTION_MESSAGE);
+      channel.onmessage = (event) => handlePayload(event.data);
+    }
+  } catch {
+    channel = null;
+  }
+  window.addEventListener('message', onMessage);
+  return () => {
+    window.removeEventListener('message', onMessage);
+    try { channel?.close(); } catch { /* ignore */ }
+  };
+}
+
+/**
  * Open the portal popup during the click gesture (before any await).
  * Callers that fetch a URL first must use this so the popup isn’t blocked.
  */

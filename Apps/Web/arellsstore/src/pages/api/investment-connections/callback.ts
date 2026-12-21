@@ -32,7 +32,8 @@ function returnPage(result: string, targetOrigin: string) {
       notified = true;
     }
   } catch (e) {}
-  if (window.opener) {
+  var isPopup = Boolean(window.opener) || window.name === 'arells-investment-connection';
+  if (isPopup) {
     try { window.close(); } catch (e) {}
     document.body.textContent = 'You can close this window.';
     return;

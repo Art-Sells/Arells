@@ -112,6 +112,50 @@
   opacity: 0.6;
 }
 
+.syncingContent {
+  width: min(250px, calc(100vw - 32px));
+}
+
+.syncingSection {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 158px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 30%, transparent);
+  border-radius: 8px;
+}
+
+.syncingLoader {
+  display: grid;
+  place-items: center;
+  margin: 0 0 14px;
+}
+
+.syncingLoaderRing {
+  width: var(--toggle-knob-size, 33px);
+  height: var(--toggle-knob-size, 33px);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, transparent);
+  border: var(--asset-chart-line-width, 6.5px) solid
+    color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 28%, transparent);
+  border-top-color: var(--myinv-accent-color, #ff5aa0);
+  animation: connectSyncSpin 1s linear infinite;
+}
+
+@keyframes connectSyncSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.dialogContent .syncingSubcopy {
+  margin-bottom: 0;
+}
+
 .connectSection .connect {
   margin-bottom: 0;
 }
@@ -252,5 +296,9 @@
 
   .connect:enabled:active {
     transform: none;
+  }
+
+  .syncingLoaderRing {
+    animation: none;
   }
 }

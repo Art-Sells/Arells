@@ -6,6 +6,7 @@ import { useUser } from '../../context/UserContext';
 import {
   openInvestmentConnectionPopupShell,
   openInvestmentConnectionPortal,
+  subscribeInvestmentPortalResult,
   syncConnectedInvestments,
 } from '../../lib/investmentConnectionPortal';
 import type { AgentOwnerView, HandleAvailability } from '../../lib/server/agentProfiles';
@@ -90,6 +91,7 @@ export default function AgentSettings({ owner, ownProfile }: {
   const [disconnectTarget, setDisconnectTarget] = useState<{ id: string; name: string } | null>(null);
   const settingsBodyRef = useRef<HTMLDivElement>(null);
   const settingsBodyFadeRef = useRef<HTMLDivElement>(null);
+  const settingsSyncingPortalRef = useRef(false);
   const pressedBackdrop = useRef(false);
   const disconnectBusy = busy === 'disconnect';
   const bodyBusy = disconnectBusy || loadingConnections;
@@ -361,25 +363,27 @@ export default function AgentSettings({ owner, ownProfile }: {
           }
           // Shell was opened on click so Settings isn’t replaced by a full-page OAuth redirect.
           const result = await openInvestmentConnectionPortal(url.href, portalShell);
-          if (result === 'signin') throw new Error('Sign in again to connect an investment account.');
-          let serverCompleted = false;
           if (result === 'closed') {
-            const current = await request<Connections>(
-              CONNECTION_ENDPOINT, 'GET', 'Couldn’t load investment connections.',
-            ).catch(() => null);
-            serverCompleted = Boolean(current?.connections.some((row) => row.status === 'pending'));
+            // Never cancel on `closed`: COOP on SnapTrade/brokerages flips `popup.closed` while the user is still connecting.
+            return;
           }
-          if (!serverCompleted && (result === 'abandoned' || result === 'closed' || result === 'expired')) {
-            // Closing OAuth left a portal nonce; clear it so Settings doesn’t say “waiting”.
+          if (result === 'signin') throw new Error('Sign in again to connect an investment account.');
+          if (result === 'abandoned' || result === 'expired' || result === 'error' || result === 'busy') {
             await request(CONNECTION_ENDPOINT, 'POST', 'Couldn’t update your connection.', { action: 'cancel' })
               .catch(() => undefined);
           }
-          if (result === 'connected' || result === 'pending' || serverCompleted) {
-            await syncConnectedInvestments();
-          }
-          if ((result === 'connected' || result === 'pending' || serverCompleted) && ownProfile) {
-            window.location.reload();
-            return;
+          if (result === 'connected' || result === 'pending') {
+            if (ownProfile) {
+              // ConnectInvestmentPrompt shows the syncing modal on top of Settings, syncs, and reloads My Account.
+              return;
+            }
+            if (settingsSyncingPortalRef.current) return;
+            settingsSyncingPortalRef.current = true;
+            try {
+              await syncConnectedInvestments();
+            } finally {
+              settingsSyncingPortalRef.current = false;
+            }
           }
           await loadConnections();
           router.refresh();
@@ -417,6 +421,25 @@ export default function AgentSettings({ owner, ownProfile }: {
     setMessage({ text: 'Investment account connected.' });
     setPendingConnectMessage(false);
   }, [settingsBodyLoader, pendingConnectMessage]);
+
+  useEffect(() => {
+    return subscribeInvestmentPortalResult((result) => {
+      if (!dialog.current?.open || ownProfile) return;
+      if (result === 'connected' || result === 'pending') {
+        if (settingsSyncingPortalRef.current) return;
+        settingsSyncingPortalRef.current = true;
+        void syncConnectedInvestments()
+          .then(async () => {
+            await loadConnections();
+            router.refresh();
+            if (result === 'connected') setPendingConnectMessage(true);
+          })
+          .finally(() => {
+            settingsSyncingPortalRef.current = false;
+          });
+      }
+    });
+  }, [ownProfile, router]);
 
   function logout() {
     void run('logout', async () => {
