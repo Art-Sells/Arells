@@ -94,6 +94,7 @@ function buildSampleNotifications(): Array<AgentNotification & { occurredAt?: st
       replyId: hex(index * 2 + 2),
       action: actions[index % actions.length],
       symbol: symbols[index % symbols.length],
+      assetCount: [6, 12, 3, 18, 9, 24, 5, 14][index % 8],
       occurredAt: new Date(Date.parse(createdAt) - 2 * 24 * 60 * 60_000).toISOString(),
     };
   });
@@ -118,10 +119,11 @@ function notificationTradeDate(iso: string) {
   return `${weekday} ${date.getUTCMonth() + 1}/${date.getUTCDate()}/${String(date.getUTCFullYear()).slice(-2)}`;
 }
 
-function sampleTradeDate(item: AgentNotification) {
-  if (item.kind !== 'suggestion' || !item.id.startsWith('sample-')) return '';
-  const occurredAt = 'occurredAt' in item && typeof item.occurredAt === 'string' ? item.occurredAt : '';
-  return notificationTradeDate(occurredAt);
+function tradeDateFor(item: AgentNotification) {
+  if (item.kind !== 'suggestion') return '';
+  const occurredAt = item.tradeOccurredAt
+    ?? ('occurredAt' in item && typeof item.occurredAt === 'string' ? item.occurredAt : '');
+  return occurredAt ? notificationTradeDate(occurredAt) : '';
 }
 
 export function NotificationCards({ notifications, seenThrough, onClose, answers = {}, answering = {}, onAnswer }: {
@@ -135,11 +137,10 @@ export function NotificationCards({ notifications, seenThrough, onClose, answers
   return (
     <ul className={styles.notificationList} aria-label="Agent decisions">
       {notifications.map((item) => {
-        const preview = item.id.startsWith('sample-');
         const unread = notificationUnread(item, seenThrough);
         const help = item.kind === 'suggestion';
         const asset = help ? <strong>{displaySymbol(item.symbol)}</strong> : null;
-        const tradeDate = sampleTradeDate(item);
+        const tradeDate = tradeDateFor(item);
         const answer = help ? answers[item.id] ?? item.answer : undefined;
         const locked = Boolean(answer) || Boolean(answering[item.id]);
         return (
@@ -160,9 +161,7 @@ export function NotificationCards({ notifications, seenThrough, onClose, answers
                 <p>
                   {item.kind === 'response'
                     ? <>You helped {item.name}’s investments never die.</>
-                    : preview
-                      ? <>responded to your request for help and said {decisionGerund(item.action)} {asset}{tradeDate ? <> on {tradeDate}</> : null} helped their investments never die.</>
-                      : <>responded to your request for help and said {decisionGerund(item.action)} {asset} is how they helped their investments never die.</>}
+                    : <>responded to your request for help and said {decisionGerund(item.action)} {asset}{tradeDate ? <> on {tradeDate}</> : null}{item.assetCount && item.assetCount > 0 ? <> and <strong>diversifying in {item.assetCount} {item.assetCount === 1 ? 'asset' : 'assets'}</strong></> : null} is how they helped their investments never die.</>}
                 </p>
               </div>
             </div>

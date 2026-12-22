@@ -983,29 +983,34 @@ test('a futures holding is cited and discussed as futures', async () => {
   assert.doesNotMatch(last.body, /opened a long on Bitcoin(?!\s+futures)|\(“|“|”/);
 });
 
-test('a loss day waits when the only cited story says the asset rose', async () => {
+test('a loss day skips mismatched gain news and still publishes', async () => {
   const [owner, peer] = ['owner', 'peer'].map(agent);
   const { feed } = setup([owner, peer], new Map([
     [owner.handle, snapshot(-2.2)],
     [peer.handle, snapshot(2, end, [buy('verified-fill', 'ETH', { realizedPnlUsd: 12 })])],
   ]), {}, undefined, async (assets) => assetNews(assets));
   const provider = { async generate(context) { return draftFor(context); } };
-  assert.deepEqual(await feed.generatePublicPortfolioFeed(provider), {
-    status: 'no-new-posts', postsPublished: 0, providerCalls: 0,
-  });
+  const result = await feed.generatePublicPortfolioFeed(provider);
+  assert.equal(result.status, 'published');
+  assert.equal(result.postsPublished, 1);
+  const { posts } = await feed.readPublicPortfolioFeed({});
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].newsSources, undefined);
 });
 
-test('a post waits when no qualifying asset news can be cited', async () => {
+test('a post skips news and still publishes when no qualifying asset news can be cited', async () => {
   const [owner, peer] = ['owner', 'peer'].map(agent);
   const { feed } = setup([owner, peer], new Map([
     [owner.handle, snapshot(-2.2)],
     [peer.handle, snapshot(2, end, [buy('verified-fill', 'ETH', { realizedPnlUsd: 12 })])],
   ]), {}, undefined, async () => []);
   const provider = { async generate(context) { return draftFor(context); } };
-  assert.deepEqual(await feed.generatePublicPortfolioFeed(provider), {
-    status: 'no-new-posts', postsPublished: 0, providerCalls: 0,
-  });
-  assert.deepEqual(await feed.readPublicPortfolioFeed({}), { posts: [], nextCursor: null });
+  const result = await feed.generatePublicPortfolioFeed(provider);
+  assert.equal(result.status, 'published');
+  assert.equal(result.postsPublished, 1);
+  const { posts } = await feed.readPublicPortfolioFeed({});
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].newsSources, undefined);
 });
 
 test('a short decision ticker stays inside the original three-comment Q&A', async () => {
@@ -1100,7 +1105,7 @@ test('publishes nested evidence-backed replies only from distinct gainers for th
   assert.equal(ask.author.handle, owner.handle);
   assert.match(ask.body, /\?$/);
   assert.equal(reply.author.handle, winner.handle);
-  assert.match(reply.body, /^I bought some Nvidia when that same pressure showed up for me\. .*My trade record shows about \$23 in realized profit across 1 trade\.$/);
+  assert.match(reply.body, /^I bought some Nvidia when that same pressure showed up for me\. .*My trade record shows about \$23 in realized profit across 1 trade\. Diversifying in \d+ assets? helped\.$/);
   assert.doesNotMatch(reply.body, /long[- ]term/i);
   assert.match(reply.body, /\d{1,2}\/\d{1,2}\/\d{2}/);
   assert.deepEqual(reply.trade, {
@@ -1895,7 +1900,7 @@ test('consecutive suggestion replies rotate across distinct closing templates wi
   const { posts } = await feed.readPublicPortfolioFeed({ limit: 10 });
   assert.equal(posts.length, 6);
   const closings = posts.map((post) => {
-    const suggestion = chainOf(post)[2].body;
+    const suggestion = chainOf(post)[2].body.replace(/\s+Diversifying in \d+ assets? helped\.$/, '');
     return suggestion.split('. ').at(-1);
   });
   assert.equal(new Set(closings).size, 6, `expected 6 distinct closings, got: ${JSON.stringify(closings)}`);
@@ -1926,11 +1931,13 @@ test('trade-date news is optional while final closings stay required and realize
   const [post] = (await optionalDecisionNews.feed.readPublicPortfolioFeed({})).posts;
   const last = chainOf(post)[2];
   assert.equal(last.newsSources, undefined);
-  const finalSentence = last.body.split('. ').at(-1);
+  const withoutDiversification = last.body.replace(/\s+Diversifying in \d+ assets? helped\.$/, '');
+  const finalSentence = withoutDiversification.split('. ').at(-1);
   assert.ok(
     optionalDecisionNews.evidence.OPEN_POSITION_CLOSINGS.includes(finalSentence),
     `expected last comment to end with an open-position closing, got: ${JSON.stringify(last.body)}`,
   );
+  assert.match(last.body, /Diversifying in \d+ assets? helped\.$/);
 
   // 2. A history closing placed before the news instead of last is rejected.
   const badOrder = optionalDecisionNews.evidence.validatePublicFeedText(

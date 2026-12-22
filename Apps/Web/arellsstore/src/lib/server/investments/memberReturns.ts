@@ -2,7 +2,7 @@ import { isCryptoSymbol, isStablecoin } from '../../assetDisplayName';
 import { PORTFOLIO_RANGES, type PortfolioRange } from '../../publicPortfolio';
 import { agentEnvironment } from '../agentEnvironment';
 import { readInvestmentSnapshot } from '../investments';
-import type { InvestmentPosition } from './types';
+import type { InvestmentActivity, InvestmentPosition } from './types';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -258,11 +258,74 @@ function rangePrices(series: PriceSeries, range: PortfolioRange, now: number): {
   return { current: latest.price, past: past.price };
 }
 
+function priceNearTime(series: PriceSeries, time: number): number | null {
+  const hourly = series.hourly.length ? pointAtOrBefore(series.hourly, time, 4 * HOUR) : null;
+  if (hourly && hourly.price > 0) return hourly.price;
+  const daily = series.daily.length ? pointAtOrBefore(series.daily, time, 7 * DAY) : null;
+  return daily && daily.price > 0 ? daily.price : null;
+}
+
+/**
+ * Compute cost-basis / start value for a held position over `[rangeStart, now]`:
+ * - Units bought inside `(rangeStart, now]` are valued at their purchase price (or market price at buy time),
+ *   so recently acquired assets never invent pre-purchase gains or losses.
+ * - Remaining units already held before `rangeStart` are valued at `pair.past`.
+ * - Sells and withdrawals are ignored (never counted as losses).
+ */
+function positionStartValue(
+  symbol: string,
+  currentValue: number,
+  pair: { current: number; past: number },
+  series: PriceSeries,
+  rangeStart: number,
+  now: number,
+  activities: readonly InvestmentActivity[] | undefined,
+): number {
+  const defaultPast = currentValue * (pair.past / pair.current);
+  if (!activities?.length || !(pair.current > 0)) return defaultPast;
+
+  const inWindowBuys = activities
+    .filter((activity) => {
+      if (activity.type !== 'BUY') return false;
+      const sym = activity.symbol?.trim().toUpperCase();
+      if (sym !== symbol) return false;
+      if (activity.currency && activity.currency.toUpperCase() !== 'USD') return false;
+      const t = Date.parse(activity.time);
+      return Number.isFinite(t) && t > rangeStart && t <= now;
+    })
+    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+
+  if (!inWindowBuys.length) return defaultPast;
+
+  let remainingUnits = currentValue / pair.current;
+  let startValue = 0;
+
+  for (const buy of inWindowBuys) {
+    if (remainingUnits <= 1e-12) break;
+    const buyTime = Date.parse(buy.time);
+    const buyPrice = typeof buy.price === 'number' && Number.isFinite(buy.price) && buy.price > 0
+      ? buy.price
+      : priceNearTime(series, buyTime);
+    if (!buyPrice || !(buyPrice > 0)) continue;
+    const units = typeof buy.quantity === 'number' && Number.isFinite(buy.quantity) && buy.quantity > 0
+      ? Math.min(remainingUnits, buy.quantity)
+      : remainingUnits;
+    startValue += units * buyPrice;
+    remainingUnits -= units;
+  }
+
+  if (remainingUnits > 1e-12) {
+    startValue += remainingUnits * pair.past;
+  }
+  return Number.isFinite(startValue) && startValue > 0 ? startValue : defaultPast;
+}
+
 /** Pure computation of public mark-to-market dollar and percent returns across all 5 profile ranges. */
 export function computeMemberReturns(
   positions: readonly InvestmentPosition[],
   seriesBySymbol: ReadonlyMap<string, PriceSeries | null>,
   now = Date.now(),
+  activities?: readonly InvestmentActivity[],
 ): MemberPortfolioReturns | null {
   const aggregated = new Map<string, number>();
   for (const position of positions) {
@@ -281,6 +344,7 @@ export function computeMemberReturns(
   let anyRange = false;
 
   for (const range of PORTFOLIO_RANGES) {
+    const rangeStart = now - RANGE_DAYS[range] * DAY;
     let totalPast = 0;
     let totalGain = 0;
     for (const [symbol, currentValue] of aggregated) {
@@ -288,7 +352,7 @@ export function computeMemberReturns(
       if (!series) continue;
       const pair = rangePrices(series, range, now);
       if (!pair) continue;
-      const pastValue = currentValue * (pair.past / pair.current);
+      const pastValue = positionStartValue(symbol, currentValue, pair, series, rangeStart, now, activities);
       if (!Number.isFinite(pastValue) || pastValue <= 0) continue;
       totalPast += pastValue;
       totalGain += currentValue - pastValue;
@@ -334,7 +398,7 @@ export async function readMemberPortfolioReturns(email: string, now = Date.now()
     now,
   );
 
-  return computeMemberReturns(snapshot.positions, seriesBySymbol, now);
+  return computeMemberReturns(snapshot.positions, seriesBySymbol, now, snapshot.activities);
 }
 
 /** How far back to look when the most recent day did not move. Stablecoins never count. */
