@@ -1,9 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FeedAuthor, FeedNews, FeedPage, FeedPost, FeedReply, FeedReplyTrade } from '../agentFeed';
 import { FEED_RETURN_TOKEN, feedReturnPhrase, normalizeSavedFeedReturn } from '../feedReturn';
-import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, isCryptoSymbol, namesFuturesAsSpot, preferAssetNamesInProse } from '../assetDisplayName';
+import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, isCryptoSymbol, isStablecoin, namesFuturesAsSpot, preferAssetNamesInProse } from '../assetDisplayName';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
+import { countNonStablecoins, withDiversificationSentence } from '../diversification';
 import { agentEnvironment } from './agentEnvironment';
 import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import {
@@ -168,7 +169,10 @@ function withoutStockReaction(text: string) {
   return text.replace(/^(?:same here|oh cool)[,.!:]?\s+(.)/i, (_, letter: string) => letter.toUpperCase());
 }
 
-function project(thread: SavedPublicThread, handle?: string, activity?: PublicFeedActivity): FeedPost | null {
+function project(
+  thread: SavedPublicThread, handle?: string, activity?: PublicFeedActivity,
+  assetCounts?: ReadonlyMap<string, number>,
+): FeedPost | null {
   const seenReplies = new Set<string>();
   const uniqueReplies = thread.replies.filter(({ id }) => {
     if (seenReplies.has(id)) return false;
@@ -215,6 +219,9 @@ function project(thread: SavedPublicThread, handle?: string, activity?: PublicFe
       body = body.replace(/^\s*(?:my suggestion(?: is)?|i suggest|i recommend)\s*[:.]?\s*/i, '');
     }
     body = withoutNewsTitleParens(body);
+    if (index === visibleReplies.length - 1) {
+      body = withDiversificationSentence(body, assetCounts?.get(speaker.handle));
+    }
     const newsSources = publicNewsSources(entry.newsSources);
     const reply: FeedReply = {
       id: entry.id, author: author(speaker), body,
@@ -262,13 +269,23 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   const posts: FeedPost[] = [];
   const seenPosts = new Set<string>();
   let consumed = 0;
+  const assetCounts = new Map<string, number>();
+  const ensureAssetCount = async (speakerHandle: string) => {
+    if (assetCounts.has(speakerHandle)) return;
+    const snap = await readPublicPortfolioSnapshot(speakerHandle, { maxAgeMs: Infinity, repair: false }).catch(() => null);
+    const count = snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
+    assetCounts.set(speakerHandle, count);
+  };
+
   while (posts.length < PAGE_SIZE && consumed < refs.length) {
     const batch = await Promise.all(refs.slice(consumed, consumed + 6).map(async (ref) => {
       const thread = await readPublicReferencedThread(ref, deadline);
       if (!thread) return null;
       // Keep portfolio-only updates on profiles, but do not show them as Home discussions.
       if (!handle && !thread.replies.length && isBarePublicPortfolioRecap(thread.body)) return null;
-      return project(thread, handle, options.activity);
+      const lastReply = thread.replies.at(-1);
+      if (lastReply) await ensureAssetCount(lastReply.handle);
+      return project(thread, handle, options.activity, assetCounts);
     }));
     for (const post of batch) {
       consumed++;
@@ -282,7 +299,9 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
 
   // An old thread can be opened regardless of which activity tab is selected.
   if (linked && !seenPosts.has(linked.id)) {
-    const anchored = project(linked, handle);
+    const lastReply = linked.replies.at(-1);
+    if (lastReply) await ensureAssetCount(lastReply.handle);
+    const anchored = project(linked, handle, undefined, assetCounts);
     if (anchored) posts.push(anchored);
   }
   posts.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
@@ -603,6 +622,8 @@ function addDraftFacts(
   if ((context.publicFacts.moves?.opener?.length ?? 0) > 0 &&
     typeof fields.opener === 'string' && fields.opener.trim() && !/\{\{assetMove1\}\}/.test(fields.opener)) {
     fields.opener = `${endSentence(fields.opener.trim())} {{assetMove1}}.`;
+  } else if ((context.publicFacts.moves?.opener?.length ?? 0) === 0 && typeof fields.opener === 'string') {
+    fields.opener = fields.opener.replace(/\s*\{\{assetMove[12]\}\}\.?\s*/g, ' ').replace(/\s+/g, ' ').trim();
   }
   const lastSpeaker = 'suggest';
   for (const { field, speaker } of context.replies) {
@@ -866,7 +887,10 @@ function authorReplyFrom(id: string, handle: string, index: number, body: string
 function conversationFrom(
   id: string, owner: PublicFeedEvidence, advice: PublicFeedEvidence, lines: readonly string[], newsSources: FeedNews[],
 ) {
-  const suggestion = commentFrom(id, 2, advice, lines[2]);
+  // Count every held non-stablecoin asset, not evidence.holdings, which is capped at four for prompts.
+  const heldAssets = countNonStablecoins(advice.held, isStablecoin);
+  const suggestionBody = lines[2] ? withDiversificationSentence(lines[2], heldAssets) : '';
+  const suggestion = commentFrom(id, 2, advice, suggestionBody);
   if (!suggestion || !lines[0] || !lines[1] || lines.length !== 3) return null;
   return [
     plainReplyFrom(id, 0, advice, lines[0]),
@@ -1298,30 +1322,30 @@ export async function generatePublicPortfolioFeed(
       const tradeTime = Date.parse(advice.trade?.occurredAt ?? '');
       const tradeDayStart = Number.isFinite(tradeTime) ? Math.floor(tradeTime / DAY_MS) * DAY_MS : NaN;
       const tradeDayEnd = Number.isFinite(tradeDayStart) ? Math.min(Date.now(), tradeDayStart + DAY_MS - 1) : NaN;
-      // Every post needs a cited asset story. Empty today or trade-day windows still look back inside the news search.
-      if (workDeadline - Date.now() < 5_000) {
-        notes.push(`${owner.agent.handle}: not enough time left to find the required news.`);
-        continue;
-      }
       const dayMove = owner.performance.changePercent < 0 ? 'loss' as const
         : owner.performance.changePercent > 0 ? 'gain' as const
         : undefined;
-      const openerMoves = await (async () => {
-        const symbols = [...new Set(ownerMoveSymbols)].slice(0, 24);
-        for (let index = 0; index < symbols.length; index += 8) {
-          if (workDeadline - Date.now() < 5_000) break;
-          const reports = await getPublicFeedAssetMoves(
-            symbols.slice(index, index + 8), todayStart, Date.now(), Date.now(), dayMove,
-          );
-          const matched = dayMove ? reports.filter((report) => report.result === dayMove) : reports;
-          if (matched.length) return matched.slice(0, 2);
-        }
-        return [];
-      })();
-      if (!openerMoves.length) {
-        notes.push(`${owner.agent.handle}: no qualifying asset news for this day’s result, so this post waits.`);
-        continue;
-      }
+      const lastPostNewsTitles = new Set(
+        (recentThreads[0]?.newsSources ?? [])
+          .map((source) => source.title.trim().toLowerCase())
+          .filter(Boolean),
+      );
+      const openerMoves = workDeadline - Date.now() >= 5_000
+        ? await (async () => {
+          const symbols = [...new Set(ownerMoveSymbols)].slice(0, 24);
+          for (let index = 0; index < symbols.length; index += 8) {
+            if (workDeadline - Date.now() < 5_000) break;
+            const reports = await getPublicFeedAssetMoves(
+              symbols.slice(index, index + 8), todayStart, Date.now(), Date.now(), dayMove,
+            );
+            const matched = (dayMove ? reports.filter((report) => report.result === dayMove) : reports)
+              .filter((report) => !lastPostNewsTitles.has(report.title.trim().toLowerCase()));
+            if (matched.length) return matched.slice(0, 2);
+          }
+          return [];
+        })()
+        : [];
+      const needsOpenerNews = openerMoves.length > 0;
       const decisionMoves = Number.isFinite(tradeDayStart) && tradeDayStart < tradeDayEnd
         ? await getPublicFeedAssetMoves([decisionAsset(advice)], tradeDayStart, tradeDayEnd, Date.now()).then((reports) => reports.slice(0, 2))
         : [];
@@ -1334,8 +1358,8 @@ export async function generatePublicPortfolioFeed(
         owner, advice, 0, angle, clarification, angleSeed, moves, DISCUSSION_ANGLES.indexOf(angle),
       );
       const savedDraft = await readPendingPublicFeedDraft(id, workDeadline);
-      // An older hidden opener without the required news sentence cannot be published.
-      const pendingDraft: PendingPublicFeedDraft = savedDraft?.opener?.includes('{{assetMove1}}')
+      const savedHasMove = Boolean(savedDraft?.opener?.includes('{{assetMove1}}'));
+      const pendingDraft: PendingPublicFeedDraft = savedDraft?.opener && savedHasMove === needsOpenerNews
         ? savedDraft
         : { id, angle };
       const acceptedSoFar: string[] = [];
@@ -1364,7 +1388,14 @@ export async function generatePublicPortfolioFeed(
         await writePendingPublicFeedDraft(pendingDraft, workDeadline);
         acceptedSoFar.push(generated.line);
       }
-      if (incomplete || !pendingDraft.opener?.includes('{{assetMove1}}') || !pendingDraft.firstComment || !pendingDraft.question || !pendingDraft.suggestion) {
+      if (
+        incomplete
+        || !pendingDraft.opener
+        || (needsOpenerNews && !pendingDraft.opener.includes('{{assetMove1}}'))
+        || !pendingDraft.firstComment
+        || !pendingDraft.question
+        || !pendingDraft.suggestion
+      ) {
         if (!mixFallback) attemptedPreferredSide = true;
         const stopped = TURN_ORDER.find((field) => !pendingDraft[field]) ?? 'suggestion';
         notes.push(`${owner.agent.handle}: hidden draft stopped at ${stopped} after review.`);

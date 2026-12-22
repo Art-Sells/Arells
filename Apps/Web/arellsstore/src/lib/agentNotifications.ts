@@ -7,6 +7,8 @@ export type SuggestionAnswer = 'yes' | 'no';
 type NotificationBase = FeedAuthor & {
   id: string;
   createdAt: string;
+  /** Non-stablecoin held asset count for the peer/helper (for the diversification sentence). */
+  assetCount?: number;
 };
 
 export type AgentNotification = NotificationBase & (
@@ -18,6 +20,8 @@ export type AgentNotification = NotificationBase & (
     ownerHandle?: string;
     action: SuggestionAction;
     symbol: string;
+    /** ISO timestamp of the peer's verified trade, when available. */
+    tradeOccurredAt?: string;
     /** Saved Yes/No for this card. Absent until the owner answers. */
     answer?: SuggestionAnswer;
   }

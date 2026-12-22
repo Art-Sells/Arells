@@ -1,3 +1,5 @@
+import { isStablecoin } from '../assetDisplayName';
+import { countNonStablecoins, withDiversificationSentence } from '../diversification';
 import type { FeedAuthor, FeedPage, FeedPerformance, FeedPost, FeedReply } from '../agentFeed';
 import type { PublicPortfolioAgent } from '../publicPortfolio';
 import { agentEnvironment } from './agentEnvironment';
@@ -6,7 +8,7 @@ import { buildFeedEvidence, consentedSymbols, isSharedTradeIdea, type FeedEviden
 import { readReferencedThread, readSavedThread, readSavedThreadRefs, threadParticipants, type SavedThread } from './agentFeedStore';
 import { readInvestmentSnapshot, type InvestmentSnapshot } from './investments';
 import { readMemberDiscussableReturn, type MemberDiscussableReturn } from './investments/memberReturns';
-import { getPublicPortfolioAgentByHandle } from './publicPortfolios';
+import { getPublicPortfolioAgentByHandle, readPublicPortfolioSnapshot } from './publicPortfolios';
 
 const PAGE_SIZE = 12;
 const DAILY_CALLS_PER_ACCOUNT = 8;
@@ -117,7 +119,7 @@ async function projectThread(
   };
   let matchesAudience = !audience || thread.authorId === audience;
   let children = post.replies;
-  for (const entry of thread.replies) {
+  for (const [index, entry] of thread.replies.entries()) {
     const profile = profiles.get(entry.authorId);
     if (!profile?.publishingEnabled) break; // No orphaned replies to removed content.
     const idea = entry.idea;
@@ -127,10 +129,21 @@ async function projectThread(
       author.isPublicRoster ? new Set(idea.symbols) : sharedByAuthor,
       profile.isPublicRoster ? new Set(idea.symbols) : currentShared,
     );
+    let body = entry.body;
+    if (index === thread.replies.length - 1) {
+      let assetCount = 0;
+      if (profile.isPublicRoster) {
+        const snap = await readPublicPortfolioSnapshot(profile.handle, { maxAgeMs: Infinity, repair: false }).catch(() => null);
+        assetCount = snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
+      } else {
+        assetCount = currentShared.size;
+      }
+      body = withDiversificationSentence(body, assetCount);
+    }
     const reply: FeedReply = {
       id: entry.id,
       author: publicAuthor(profile),
-      body: entry.body,
+      body,
       createdAt: thread.createdAt,
       ...(entry.performance ? { performance: publicPerformance(entry.performance) } : {}),
       ...(shareIdea ? { idea } : {}),

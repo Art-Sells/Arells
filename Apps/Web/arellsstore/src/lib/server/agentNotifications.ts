@@ -1,3 +1,5 @@
+import { isStablecoin } from '../assetDisplayName';
+import { countNonStablecoins } from '../diversification';
 import type { FeedAuthor } from '../agentFeed';
 import type { AgentNotification, AgentNotificationPage, SuggestionAction, SuggestionAnswer } from '../agentNotifications';
 import type { PublicPortfolioAgent } from '../publicPortfolio';
@@ -13,7 +15,7 @@ import { copyPublicReplyTrade } from './publicPortfolioFeedEvidence';
 import {
   readPublicReferencedThread, readPublicSavedThread, readPublicThreadRefs, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
-import { getPublicPortfolioAgentByHandle } from './publicPortfolios';
+import { getPublicPortfolioAgentByHandle, readPublicPortfolioSnapshot } from './publicPortfolios';
 import { decisionActionFromTrade } from '../tradeDecision';
 
 const PAGE_SIZE = 8;
@@ -25,6 +27,7 @@ type Suggestion = {
   recipient: Party;
   suggester: Party;
   action: SuggestionAction; symbol: string;
+  tradeOccurredAt?: string;
 };
 
 const accountParty = ({ id, handle, name, avatarUrl }: AgentProfile): Party => ({ id, handle, name, avatarUrl });
@@ -67,6 +70,7 @@ async function accountSuggestions(thread: SavedThread, profile: ReturnType<typeo
         postId: thread.id, replyId: id, createdAt: thread.createdAt,
         recipient: accountParty(owner), suggester: peerParty,
         action: decisionActionFromTrade(trade.action), symbol: trade.symbol,
+        ...(trade.occurredAt ? { tradeOccurredAt: trade.occurredAt } : {}),
       });
       continue;
     }
@@ -101,6 +105,7 @@ function localSuggestions(thread: SavedPublicThread): Suggestion[] {
     postId: thread.id, replyId: suggestion.id, createdAt: thread.createdAt,
     recipient: publicParty(owner), suggester: publicParty(peer),
     action: decisionActionFromTrade(trade.action), symbol: trade.symbol,
+    ...(trade.occurredAt ? { tradeOccurredAt: trade.occurredAt } : {}),
   }];
 }
 
@@ -129,12 +134,33 @@ async function incoming(
       return thread?.authorId === scope.id ? accountSuggestions(thread, profile) : [];
     }));
   }
+  const assetCounts = new Map<string, Promise<number>>();
+  const getAssetCount = (party: Party) => {
+    let cached = assetCounts.get(party.id);
+    if (!cached) {
+      cached = (async () => {
+        if (getPublicPortfolioAgentByHandle(party.handle)) {
+          const snap = await readPublicPortfolioSnapshot(party.handle, { maxAgeMs: Infinity, repair: false }).catch(() => null);
+          return snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
+        }
+        const member = await profile(party.id).catch(() => null);
+        return member ? consentedSymbols(member.sharedSymbols).size : 0;
+      })();
+      assetCounts.set(party.id, cached);
+    }
+    return cached;
+  };
   const notifications = await Promise.all(suggestions.flat().map(async (item): Promise<AgentNotification> => {
-    const { suggester, recipient, postId, replyId, createdAt, action, symbol } = item;
-    const saved = await readSuggestionResponse({ ...scope, id: suggester.id }, item);
+    const { suggester, recipient, postId, replyId, createdAt, action, symbol, tradeOccurredAt } = item;
+    const [saved, assetCount] = await Promise.all([
+      readSuggestionResponse({ ...scope, id: suggester.id }, item),
+      getAssetCount(suggester),
+    ]);
     return {
       kind: 'suggestion', id: `${postId}:${replyId}`, ...author(suggester), createdAt,
       postId, replyId, ownerHandle: recipient.handle, action, symbol,
+      ...(tradeOccurredAt ? { tradeOccurredAt } : {}),
+      ...(assetCount > 0 ? { assetCount } : {}),
       ...(saved?.recipientId === recipient.id ? { answer: saved.answer } : {}),
     };
   }));
