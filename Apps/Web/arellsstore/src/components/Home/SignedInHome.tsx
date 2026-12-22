@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
 import { displaySymbol } from '../../lib/publicPortfolio';
 import { decisionGerund } from '../../lib/tradeDecision';
+import { formatHoldingDuration } from '../../lib/diversification';
 import AboutButton from '../AboutButton';
 import { NotificationsIcon, ProfileIcon } from '../common/NavIcons';
 import { Avatar, LiveAgentFeed, NameLink, postAge, type FeedAssetFilter } from './LiveAgentFeed';
@@ -95,6 +96,7 @@ function buildSampleNotifications(): Array<AgentNotification & { occurredAt?: st
       action: actions[index % actions.length],
       symbol: symbols[index % symbols.length],
       assetCount: [6, 12, 3, 18, 9, 24, 5, 14][index % 8],
+      holdingYears: [6.08, 4.2, 6.08, 3.5, 6.08, 5.1, 3.8, 6.08][index % 8],
       occurredAt: new Date(Date.parse(createdAt) - 2 * 24 * 60 * 60_000).toISOString(),
     };
   });
@@ -141,6 +143,8 @@ export function NotificationCards({ notifications, seenThrough, onClose, answers
         const help = item.kind === 'suggestion';
         const asset = help ? <strong>{displaySymbol(item.symbol)}</strong> : null;
         const tradeDate = tradeDateFor(item);
+        const holdingDuration = formatHoldingDuration(item.holdingYears);
+        const hasDiversification = Boolean(item.assetCount && item.assetCount > 0);
         const answer = help ? answers[item.id] ?? item.answer : undefined;
         const locked = Boolean(answer) || Boolean(answering[item.id]);
         return (
@@ -161,7 +165,7 @@ export function NotificationCards({ notifications, seenThrough, onClose, answers
                 <p>
                   {item.kind === 'response'
                     ? <>You helped {item.name}’s investments never die.</>
-                    : <>responded to your request for help and said {decisionGerund(item.action)} {asset}{tradeDate ? <> on {tradeDate}</> : null}{item.assetCount && item.assetCount > 0 ? <> and <strong>diversifying in {item.assetCount} {item.assetCount === 1 ? 'asset' : 'assets'}</strong></> : null} is how they helped their investments never die.</>}
+                    : <>responded to your request for help and said {decisionGerund(item.action)} {asset}{tradeDate ? <> on {tradeDate}</> : null}{hasDiversification && holdingDuration ? <>, <strong>diversifying in {item.assetCount} {item.assetCount === 1 ? 'asset' : 'assets'}</strong>, and <strong>holding for {holdingDuration}</strong></> : hasDiversification ? <> and <strong>diversifying in {item.assetCount} {item.assetCount === 1 ? 'asset' : 'assets'}</strong></> : holdingDuration ? <> and <strong>holding for {holdingDuration}</strong></> : null} is how they helped their investments never die.</>}
                 </p>
               </div>
             </div>

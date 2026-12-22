@@ -26,6 +26,8 @@ export type PublicFeedEvidence = {
   holdings: string[];
   /** Every current holding, including names the short discussion list leaves out. */
   held: string[];
+  /** Verified portfolio holding tenure in years, when available on the snapshot. */
+  historyYears?: number | null;
   /** Feed asset key → trusted display name from the snapshot (StockFit / validated HL). */
   assetNames: Record<string, string>;
   profitableAssets: string[];
@@ -206,6 +208,9 @@ export function buildPublicFeedEvidence(
     observedAt,
     holdings: [],
     held: [],
+    historyYears: typeof snapshot.historyYears === 'number' && Number.isFinite(snapshot.historyYears)
+      ? snapshot.historyYears
+      : null,
     assetNames: {},
     profitableAssets: [],
     periodAssetOutcomes: new Map(),

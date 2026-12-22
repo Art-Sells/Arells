@@ -132,13 +132,17 @@ async function projectThread(
     let body = entry.body;
     if (index === thread.replies.length - 1) {
       let assetCount = 0;
+      let historyYears: number | null = null;
       if (profile.isPublicRoster) {
         const snap = await readPublicPortfolioSnapshot(profile.handle, { maxAgeMs: Infinity, repair: false }).catch(() => null);
         assetCount = snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
+        historyYears = snap && typeof snap.historyYears === 'number' && Number.isFinite(snap.historyYears)
+          ? snap.historyYears
+          : null;
       } else {
         assetCount = currentShared.size;
       }
-      body = withDiversificationSentence(body, assetCount);
+      body = withDiversificationSentence(body, assetCount, historyYears);
     }
     const reply: FeedReply = {
       id: entry.id,

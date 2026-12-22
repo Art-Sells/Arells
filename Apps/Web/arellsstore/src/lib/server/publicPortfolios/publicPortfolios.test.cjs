@@ -177,14 +177,16 @@ test('fund returns use the close before each boundary, a young fund reports its 
   assert.equal(returns.discussionPerformance.periodEnd, '2026-12-09T00:00:00.000Z');
   assert.deepEqual(Object.values(returns.pnlUsd), [null, null, null, null, null]);
   const withAum = fund.fundReturns(closes, now, 50_000_000);
-  assert.equal(withAum.pnlUsd['24hr'], 50_000_000 * (withAum.pnlPercent['24hr'] / 100));
-  assert.equal(withAum.pnlUsd['1wk'], 50_000_000 * (withAum.pnlPercent['1wk'] / 100));
+  const r24 = withAum.pnlPercent['24hr'] / 100;
+  const r1w = withAum.pnlPercent['1wk'] / 100;
+  assert.equal(withAum.pnlUsd['24hr'], 50_000_000 * (r24 / (1 + r24)));
+  assert.equal(withAum.pnlUsd['1wk'], 50_000_000 * (r1w / (1 + r1w)));
   assert.equal(fund.readStockFitNetAssets([{ reportDate: '2026-09-30', netAssets: 12_000_000 }]), 12_000_000);
   assert.equal(fund.readStockFitNetAssets([{ netAssets: 0 }, { netAssets: 9_000_000 }]), 9_000_000);
   assert.equal(fund.readStockFitNetAssets([]), null);
   assert.equal(fund.fundSnapshotNeedsDollars(withAum), false);
   assert.equal(fund.fundSnapshotNeedsDollars(returns), true);
-  assert.equal(fund.withFundDollarReturns(returns, 10_000).pnlUsd['24hr'], 10_000 * (returns.pnlPercent['24hr'] / 100));
+  assert.equal(fund.withFundDollarReturns(returns, 10_000).pnlUsd['24hr'], 10_000 * (r24 / (1 + r24)));
   const sunday = Date.parse('2026-12-07T03:00:00Z');
   const weekend = fund.fundReturns(fund.readFundCloses(bars(...daily.filter(([date]) => date <= '2026-12-04')), sunday), sunday);
   // Saturday and Sunday have no session; the discussion day is Friday's move, two days back.
@@ -443,7 +445,7 @@ test('S3 scheduler completes the hourly vault and fund roster, repairs a partial
     assert.ok(Math.abs(etf.pnlPercent['24hr'] - 1) < 1e-9);
     assert.equal(etf.discussionDay, '2026-12-08');
     assert.ok(Math.abs(etf.discussionPerformance.changePercent - 1) < 1e-9);
-    assert.ok(Math.abs(etf.pnlUsd['24hr'] - 500_000) < 1e-6, 'AUM × 1% fills fund dollar ranges');
+    assert.ok(Math.abs(etf.pnlUsd['24hr'] - 50_000_000 * (0.01 / 1.01)) < 1e-6, 'AUM × r / (1 + r) fills fund dollar ranges');
     assert.ok(etf.pnlUsd['1wk'] != null && etf.pnlUsd['1wk'] !== 0);
     assert.deepEqual(etf.holdings, [{ symbol: 'MSFT', tone: 'stock', name: 'Microsoft' }]);
     assert.equal(etf.holdingsUnavailable, undefined);
