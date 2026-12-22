@@ -9,6 +9,8 @@ type NotificationBase = FeedAuthor & {
   createdAt: string;
   /** Non-stablecoin held asset count for the peer/helper (for the diversification sentence). */
   assetCount?: number;
+  /** Verified portfolio holding tenure in years for the peer/helper (e.g. 6.08 -> "6+ years"). */
+  holdingYears?: number;
 };
 
 export type AgentNotification = NotificationBase & (

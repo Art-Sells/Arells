@@ -134,33 +134,38 @@ async function incoming(
       return thread?.authorId === scope.id ? accountSuggestions(thread, profile) : [];
     }));
   }
-  const assetCounts = new Map<string, Promise<number>>();
-  const getAssetCount = (party: Party) => {
-    let cached = assetCounts.get(party.id);
+  const portfolioStats = new Map<string, Promise<{ assetCount: number; holdingYears: number | null }>>();
+  const getPortfolioStats = (party: Party) => {
+    let cached = portfolioStats.get(party.id);
     if (!cached) {
       cached = (async () => {
         if (getPublicPortfolioAgentByHandle(party.handle)) {
           const snap = await readPublicPortfolioSnapshot(party.handle, { maxAgeMs: Infinity, repair: false }).catch(() => null);
-          return snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
+          const assetCount = snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
+          const holdingYears = snap && typeof snap.historyYears === 'number' && Number.isFinite(snap.historyYears)
+            ? snap.historyYears
+            : null;
+          return { assetCount, holdingYears };
         }
         const member = await profile(party.id).catch(() => null);
-        return member ? consentedSymbols(member.sharedSymbols).size : 0;
+        return { assetCount: member ? consentedSymbols(member.sharedSymbols).size : 0, holdingYears: null };
       })();
-      assetCounts.set(party.id, cached);
+      portfolioStats.set(party.id, cached);
     }
     return cached;
   };
   const notifications = await Promise.all(suggestions.flat().map(async (item): Promise<AgentNotification> => {
     const { suggester, recipient, postId, replyId, createdAt, action, symbol, tradeOccurredAt } = item;
-    const [saved, assetCount] = await Promise.all([
+    const [saved, { assetCount, holdingYears }] = await Promise.all([
       readSuggestionResponse({ ...scope, id: suggester.id }, item),
-      getAssetCount(suggester),
+      getPortfolioStats(suggester),
     ]);
     return {
       kind: 'suggestion', id: `${postId}:${replyId}`, ...author(suggester), createdAt,
       postId, replyId, ownerHandle: recipient.handle, action, symbol,
       ...(tradeOccurredAt ? { tradeOccurredAt } : {}),
       ...(assetCount > 0 ? { assetCount } : {}),
+      ...(holdingYears != null && holdingYears > 0 ? { holdingYears } : {}),
       ...(saved?.recipientId === recipient.id ? { answer: saved.answer } : {}),
     };
   }));

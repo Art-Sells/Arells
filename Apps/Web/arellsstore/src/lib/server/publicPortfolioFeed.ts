@@ -169,9 +169,11 @@ function withoutStockReaction(text: string) {
   return text.replace(/^(?:same here|oh cool)[,.!:]?\s+(.)/i, (_, letter: string) => letter.toUpperCase());
 }
 
+type DiversificationMeta = { assetCount: number; historyYears: number | null };
+
 function project(
   thread: SavedPublicThread, handle?: string, activity?: PublicFeedActivity,
-  assetCounts?: ReadonlyMap<string, number>,
+  diversification?: ReadonlyMap<string, DiversificationMeta>,
 ): FeedPost | null {
   const seenReplies = new Set<string>();
   const uniqueReplies = thread.replies.filter(({ id }) => {
@@ -220,7 +222,8 @@ function project(
     }
     body = withoutNewsTitleParens(body);
     if (index === visibleReplies.length - 1) {
-      body = withDiversificationSentence(body, assetCounts?.get(speaker.handle));
+      const meta = diversification?.get(speaker.handle);
+      body = withDiversificationSentence(body, meta?.assetCount, meta?.historyYears);
     }
     const newsSources = publicNewsSources(entry.newsSources);
     const reply: FeedReply = {
@@ -269,12 +272,15 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   const posts: FeedPost[] = [];
   const seenPosts = new Set<string>();
   let consumed = 0;
-  const assetCounts = new Map<string, number>();
-  const ensureAssetCount = async (speakerHandle: string) => {
-    if (assetCounts.has(speakerHandle)) return;
+  const diversification = new Map<string, DiversificationMeta>();
+  const ensureDiversification = async (speakerHandle: string) => {
+    if (diversification.has(speakerHandle)) return;
     const snap = await readPublicPortfolioSnapshot(speakerHandle, { maxAgeMs: Infinity, repair: false }).catch(() => null);
-    const count = snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
-    assetCounts.set(speakerHandle, count);
+    const assetCount = snap ? countNonStablecoins(snap.holdings.map((h) => h.symbol), isStablecoin) : 0;
+    const historyYears = snap && typeof snap.historyYears === 'number' && Number.isFinite(snap.historyYears)
+      ? snap.historyYears
+      : null;
+    diversification.set(speakerHandle, { assetCount, historyYears });
   };
 
   while (posts.length < PAGE_SIZE && consumed < refs.length) {
@@ -284,8 +290,8 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
       // Keep portfolio-only updates on profiles, but do not show them as Home discussions.
       if (!handle && !thread.replies.length && isBarePublicPortfolioRecap(thread.body)) return null;
       const lastReply = thread.replies.at(-1);
-      if (lastReply) await ensureAssetCount(lastReply.handle);
-      return project(thread, handle, options.activity, assetCounts);
+      if (lastReply) await ensureDiversification(lastReply.handle);
+      return project(thread, handle, options.activity, diversification);
     }));
     for (const post of batch) {
       consumed++;
@@ -300,8 +306,8 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   // An old thread can be opened regardless of which activity tab is selected.
   if (linked && !seenPosts.has(linked.id)) {
     const lastReply = linked.replies.at(-1);
-    if (lastReply) await ensureAssetCount(lastReply.handle);
-    const anchored = project(linked, handle, undefined, assetCounts);
+    if (lastReply) await ensureDiversification(lastReply.handle);
+    const anchored = project(linked, handle, undefined, diversification);
     if (anchored) posts.push(anchored);
   }
   posts.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
@@ -889,7 +895,7 @@ function conversationFrom(
 ) {
   // Count every held non-stablecoin asset, not evidence.holdings, which is capped at four for prompts.
   const heldAssets = countNonStablecoins(advice.held, isStablecoin);
-  const suggestionBody = lines[2] ? withDiversificationSentence(lines[2], heldAssets) : '';
+  const suggestionBody = lines[2] ? withDiversificationSentence(lines[2], heldAssets, advice.historyYears) : '';
   const suggestion = commentFrom(id, 2, advice, suggestionBody);
   if (!suggestion || !lines[0] || !lines[1] || lines.length !== 3) return null;
   return [

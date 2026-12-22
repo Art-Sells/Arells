@@ -96,7 +96,7 @@ export function readStockFitNetAssets(raw: unknown): number | null {
   return null;
 }
 
-/** Fund wallet-scale dollars from AUM × price return. Missing AUM or % stays null. */
+/** Fund wallet-scale dollars from ending AUM and price return: netAssets * r / (1 + r). Missing AUM or % stays null. */
 export function fundDollarReturns(
   pnlPercent: Record<PortfolioRange, number | null> | undefined,
   netAssets: number | null,
@@ -105,7 +105,10 @@ export function fundDollarReturns(
   if (netAssets == null || !(netAssets > 0) || !Number.isFinite(netAssets) || !pnlPercent) return pnlUsd;
   for (const range of PORTFOLIO_RANGES) {
     const percent = pnlPercent[range];
-    if (percent != null && Number.isFinite(percent)) pnlUsd[range] = netAssets * (percent / 100);
+    if (percent != null && Number.isFinite(percent)) {
+      const r = percent / 100;
+      if (r > -1) pnlUsd[range] = netAssets * (r / (1 + r));
+    }
   }
   return pnlUsd;
 }
