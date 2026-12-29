@@ -446,7 +446,7 @@
   padding: 20px 12px;
   border: 1px solid var(--account-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--account-accent) 20%, var(--night-surface));
+  background: var(--night-surface);
   overflow-wrap: anywhere;
 }
 
