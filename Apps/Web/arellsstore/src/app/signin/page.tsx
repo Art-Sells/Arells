@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import SignInPageClient from '../../components/Auth/SignInPageClient';
 import { buildWebPageJsonLd } from '../../lib/pageWebPageJsonLd';
-const generalBanner = '/images/banners/ArellsGeneralBannerOfficial.jpg';
+const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
 
 const title = 'Sign in';
 const description =

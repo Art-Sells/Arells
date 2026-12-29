@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import TermsPageClient from './TermsPageClient';
 
-const generalBanner = '/images/banners/ArellsGeneralBannerOfficial.jpg';
+const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
 
 const description =
   'Terms of Use for Arells — an Agentic Collaborative Financial platform. No investment advice.';

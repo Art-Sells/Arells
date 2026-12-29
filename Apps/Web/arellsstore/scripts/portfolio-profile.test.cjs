@@ -1095,9 +1095,9 @@ test('share card route draws the PNG, caches only the current version, and falls
     for (let y = 0; y < info.height; y++) {
       let inked = false;
       for (let i = y * info.width * 3; i < (y + 1) * info.width * 3; i += 3) {
-        const low = Math.min(data[i], data[i + 1], data[i + 2]);
-        if (Math.max(data[i], data[i + 1], data[i + 2]) - low > 12) colored++;
-        if (low < 200) inked = true;
+        const high = Math.max(data[i], data[i + 1], data[i + 2]);
+        if (high - Math.min(data[i], data[i + 1], data[i + 2]) > 12) colored++;
+        if (high > 55) inked = true;
       }
       if (inked && !inkedAbove) lines++;
       inkedAbove = inked;

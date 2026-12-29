@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import MetricsPageClient from './MetricsPageClient';
 
-const metricsOgImage = '/images/banners/GrowthMetricsBanner.jpg';
+const metricsOgImage = '/images/banners/GrowthMetricsBannerNight.jpg';
 
 export const metadata: Metadata = {
   title: 'Arells Growth Metrics',

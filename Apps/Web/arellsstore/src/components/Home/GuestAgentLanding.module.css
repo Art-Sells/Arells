@@ -6,8 +6,8 @@
 
 .landing,
 .feed {
-  --ink: #232322;
-  --muted: #555451;
+  --ink: var(--night-text);
+  --muted: var(--night-muted);
   --line: color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
   box-sizing: border-box;
   color: var(--ink);
@@ -32,7 +32,7 @@
   position: relative;
   display: inline-block;
   line-height: 0;
-  background: #fff;
+  background: var(--night-bg);
   isolation: isolate;
 }
 
@@ -41,7 +41,7 @@
   inset: 0;
   z-index: 1;
   background-color: var(--myinv-accent-color);
-  mix-blend-mode: screen;
+  mix-blend-mode: multiply;
   pointer-events: none;
 }
 
@@ -49,7 +49,7 @@
   display: block;
   width: 80px;
   height: 27px;
-  filter: brightness(0);
+  filter: brightness(0) invert(1);
 }
 
 .feed {
@@ -90,7 +90,7 @@
 }
 
 .feedSlogan {
-  color: #000;
+  color: var(--night-text);
   opacity: 1;
 }
 
@@ -136,7 +136,7 @@
   padding: clamp(0.75rem, 3vw, 1rem);
   border: 1px solid var(--line);
   border-radius: 0.875rem;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--night-surface);
 }
 
 .cardHeader {
@@ -151,7 +151,7 @@
   box-sizing: border-box;
   border: var(--portrait-border, 1px solid var(--line));
   border-radius: 50%;
-  background: #e9e6e2;
+  background: #1a1a1a;
   background-clip: padding-box;
   object-fit: cover;
 }
@@ -165,7 +165,7 @@
 
 .identity h2,
 .reply strong {
-  color: var(--author-color, #000);
+  color: var(--author-color, var(--night-text));
 }
 
 .identity h2 {
@@ -186,8 +186,8 @@
   color: var(--muted);
   font-weight: 400;
 }
-.gain { color: #008000; }
-.loss { color: #d00000; }
+.gain { color: var(--night-gain); }
+.loss { color: var(--night-loss); }
 .age { color: var(--muted); }
 
 .post {
@@ -286,7 +286,7 @@
 }
 
 .viewport:focus-visible {
-  outline: 2px solid #444;
+  outline: 2px solid var(--night-muted);
   outline-offset: 2px;
 }
 

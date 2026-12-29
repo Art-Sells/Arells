@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import PrivacyPageClient from './PrivacyPageClient';
 
-const generalBanner = '/images/banners/ArellsGeneralBannerOfficial.jpg';
+const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
 
 const description =
   'Privacy Policy for Arells — how we collect, use, and protect your information.';

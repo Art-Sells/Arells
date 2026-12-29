@@ -1,13 +1,13 @@
 .profile {
   --account-accent: var(--myinv-accent-color, #ff5aa0);
-  /* Amber and teal accents need darkening to stay readable as small text. */
-  --account-accent-text: color-mix(in srgb, var(--account-accent) 55%, #000);
-  --account-ink: #232322;
-  --account-muted: #54504f;
+  /* Pink and blue accents need lightening to stay readable as small text. */
+  --account-accent-text: color-mix(in srgb, var(--account-accent) 55%, #fff);
+  --account-ink: var(--night-text);
+  --account-muted: var(--night-muted);
   --account-line: color-mix(in srgb, var(--account-accent) 32%, transparent);
   --account-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
-  --author-color: #000;
-  --portrait-border: 2px solid #000;
+  --author-color: var(--night-text);
+  --portrait-border: 2px solid var(--night-border);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -72,7 +72,7 @@
   appearance: none;
   border: 1px solid var(--account-accent);
   border-radius: 12px;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-accent);
   cursor: pointer;
   text-decoration: none;
@@ -140,7 +140,7 @@
 
 .notificationsButton {
   position: relative;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-accent);
 }
 
@@ -154,7 +154,7 @@
   min-width: 24px;
   height: 24px;
   padding-inline: 5px;
-  border: 2px solid #fff;
+  border: 2px solid var(--night-bg);
   border-radius: 999px;
   background-color: var(--account-accent);
   color: #fff;
@@ -215,7 +215,7 @@
   width: 120px;
   height: 120px;
   margin-bottom: 10px;
-  border: 3px solid #000;
+  border: 3px solid var(--night-border);
   border-radius: 50%;
 }
 
@@ -224,7 +224,7 @@
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: #fff;
+  background: var(--night-surface);
   object-fit: cover;
 }
 
@@ -233,7 +233,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-accent);
 }
 
@@ -288,7 +288,7 @@
   appearance: none;
   border: 1px solid var(--account-accent);
   border-radius: 50%;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-accent);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -328,7 +328,7 @@
   appearance: none;
   border: 1px solid var(--account-accent);
   border-radius: 50%;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-accent);
   cursor: pointer;
   transform: translateY(-50%);
@@ -358,7 +358,7 @@
   box-shadow: none;
   -webkit-appearance: none;
   appearance: none;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-ink);
   font: inherit;
   /* 16px keeps iOS from zooming the page when the field is focused. */
@@ -404,10 +404,10 @@
 }
 
 .daily strong[data-direction='gain'],
-.amount[data-direction='gain'] { color: #246145; }
+.amount[data-direction='gain'] { color: var(--night-gain); }
 
 .daily strong[data-direction='loss'],
-.amount[data-direction='loss'] { color: #a3213d; }
+.amount[data-direction='loss'] { color: var(--night-loss); }
 
 .summary,
 .investments {
@@ -416,7 +416,7 @@
   padding: 14px;
   border: 1px solid var(--account-line);
   border-radius: 14px;
-  background: #fff;
+  background: var(--night-surface);
   text-align: center;
 }
 
@@ -446,7 +446,7 @@
   padding: 20px 12px;
   border: 1px solid var(--account-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--account-accent) 20%, #fff);
+  background: color-mix(in srgb, var(--account-accent) 20%, var(--night-surface));
   overflow-wrap: anywhere;
 }
 
@@ -506,7 +506,7 @@
 
 .range[aria-pressed='true'] {
   border-color: transparent;
-  background: color-mix(in srgb, var(--account-accent) 25%, #fff);
+  background: color-mix(in srgb, var(--account-accent) 25%, var(--night-surface));
   color: var(--account-accent-text);
   cursor: default;
   transform: none;
@@ -526,7 +526,7 @@
   max-width: 100%;
   padding: 7px 12px;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--account-accent) 14%, #fff);
+  background: color-mix(in srgb, var(--account-accent) 14%, var(--night-surface));
   color: var(--account-accent-text);
   font-size: 11px;
   font-weight: 700;
@@ -582,7 +582,7 @@
   box-sizing: border-box;
   border: 1px solid var(--account-line);
   border-radius: 9px;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-ink);
   font: inherit;
   font-size: 13px;
@@ -846,7 +846,7 @@
   align-items: safe center;
 }
 
-.dialog::backdrop { background: rgb(35 25 29 / 30%); }
+.dialog::backdrop { background: rgb(0 0 0 / 75%); }
 
 .dialog[open],
 .dialog[open]::backdrop {
@@ -878,7 +878,7 @@
   padding: 0 clamp(12px, 4vw, 18px) 14px;
   border: 1px solid var(--account-line);
   border-radius: 16px;
-  background: #fff;
+  background: var(--night-surface);
   box-shadow: 0 4px 22px rgb(42 35 33 / 16%);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -909,7 +909,7 @@
   align-items: center;
   justify-content: space-between;
   padding-block: 12px 8px;
-  background: #fff;
+  background: var(--night-surface);
 }
 
 .dialogHeader h2,
@@ -947,7 +947,7 @@
 }
 
 .status { padding: 5px 0 9px; }
-.status[data-error='true'] { color: #a3213d; }
+.status[data-error='true'] { color: var(--night-loss); }
 
 .note[data-error='true'] {
   color: var(--myinv-accent-color);
@@ -967,7 +967,7 @@
   padding-inline: 10px;
   border: 1px solid var(--account-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--account-muted);
   /* 16px keeps iOS from zooming the page when the field is focused. */
   font-size: 16px;
