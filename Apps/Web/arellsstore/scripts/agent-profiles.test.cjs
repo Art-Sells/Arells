@@ -134,7 +134,7 @@ test('one owner wins a simultaneous username claim; old and reverted usernames s
   expireUsernameWait(stub, winner.id);
   await profiles.updateAgentProfile(winner.email, { handle: winner.handle });
   assert.equal((await profiles.getAgentProfileByHandle('parallel-pulse')).handle, winner.handle);
-  for (const handle of ['bitcoin', 'my-characters', 'my-account', 'signin', 'privacy']) {
+  for (const handle of ['bitcoin', 'my-characters', 'my-account', 'signin', 'privacy', 'artificialintelligence']) {
     await assert.rejects(profiles.updateAgentProfile(alice, { handle }), isStatus(409));
   }
   assert.equal(await profiles.getAgentProfileByHandle('bitcoin'), null);

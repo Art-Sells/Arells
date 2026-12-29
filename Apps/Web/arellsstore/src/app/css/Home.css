@@ -10415,7 +10415,8 @@ a.myinv-about-button:focus-visible {
 }
 
 #descriptioner.home-slogan-text {
-	opacity: 1;
+	color: var(--night-text);
+	opacity: 0.8;
 	transition: opacity 1s ease;
 }
 

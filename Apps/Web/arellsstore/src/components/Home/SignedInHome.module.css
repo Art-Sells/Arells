@@ -16,6 +16,11 @@
   --author-color: var(--night-text);
 }
 
+.seasonRow {
+  flex: none;
+  margin-bottom: 8px;
+}
+
 .sectionTabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -68,11 +73,12 @@
   outline-offset: 2px;
 }
 
+/* Same as the selected 24hr/1wk button on profiles; the 1px border stays, only its color goes clear. */
 .filterButtonActive {
-  border-color: var(--myinv-accent-color);
-  background: var(--myinv-accent-color);
-  color: #fff;
-  opacity: 0.5;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--myinv-accent-color) 25%, var(--night-surface));
+  color: color-mix(in srgb, var(--myinv-accent-color) 55%, #fff);
+  cursor: default;
 }
 
 /* Main Home discussion shell: short on mount, 5s height to full after load succeeds. */
@@ -83,10 +89,10 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  height: 11.5rem;
+  height: 15.25rem;
   /* Flex min-height:auto + guest viewport clamp(14rem) was blowing this past collapsed height while loading. */
   min-height: 0;
-  max-height: 11.5rem;
+  max-height: 15.25rem;
   padding: 0.625rem;
   border: 1px solid var(--line);
   border-radius: 1.0625rem;
@@ -102,8 +108,8 @@
 }
 
 .feedLayout.isExpanded {
-  height: 900px;
-  max-height: 900px;
+  height: 960px;
+  max-height: 960px;
   transition: height 0.7s ease, max-height 0.7s ease;
 }
 
