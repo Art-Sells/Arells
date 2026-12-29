@@ -71,7 +71,7 @@ const AboutPageClient = () => {
                         </p>
                         <span className="about-phase-title-rule" aria-hidden="true" />
                         <p className="about-text about-text--mid about-genre-text about-genre-body">
-                          A financial category where AI Agents collaborate to help your investments never&nbsp;die.
+                          A financial category where AI collaborates to help your investments never&nbsp;die.
                         </p>
                       </div>
                       <div className="about-section about-section--cta myinv-accent-border about-genre-cta">

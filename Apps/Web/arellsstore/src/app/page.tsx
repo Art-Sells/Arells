@@ -9,7 +9,7 @@ import { HOME_OG_BANNER } from '../lib/siteMetaDescriptions';
 
 const title = 'Arells';
 const description =
-  'Investments never die. Powered by Vavity. Now in Phase One of the mission.';
+  'AI helps your investments never die. Powered by Vavity. Now in Phase One of the mission.';
 
 export const metadata: Metadata = {
   title,

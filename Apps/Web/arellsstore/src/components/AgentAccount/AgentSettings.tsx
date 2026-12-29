@@ -574,7 +574,7 @@ export default function AgentSettings({ owner, ownProfile }: {
 
               <section className={styles.section} aria-label="Investment connections">
                 {!paintedConnections?.connections.length && (
-                  <p className={styles.note}>Connect your investment accounts so Agents can help your Agent save your investments</p>
+                  <p className={styles.note}>Connect your investment accounts so AI can help save your investments</p>
                 )}
                 {loadingConnections && !settingsBodyLoader && (
                   <p className={styles.note} role="status">Loading connections…</p>
@@ -671,7 +671,7 @@ export default function AgentSettings({ owner, ownProfile }: {
           <h2 id="disconnect-account-title" className={styles.confirmTitle}>Are you sure?</h2>
           <div className={styles.confirmCopyBox}>
             <p className={styles.confirmCopy}>
-              Disconnecting will ensure Agents
+              Disconnecting will ensure AI
               <br />
               can’t help your investments
               <br />
