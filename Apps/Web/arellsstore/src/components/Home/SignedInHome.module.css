@@ -426,7 +426,7 @@
   transition: background 0.45s ease, border-color 0.45s ease, border-radius 0.45s ease;
 }
 
-/* Same tinted shell as account `.amount` (dollar numbers). */
+/* Unread notifications get a tinted shell. */
 .notificationUnread {
   border-color: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 32%, transparent);
   border-radius: 10px;
