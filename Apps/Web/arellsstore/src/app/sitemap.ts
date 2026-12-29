@@ -10,6 +10,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/signin',
     '/signup',
     '/about',
+    '/artificialintelligence',
     '/privacy',
     '/terms',
     '/contact',

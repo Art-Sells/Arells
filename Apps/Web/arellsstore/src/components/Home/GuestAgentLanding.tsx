@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import GuestLandingCopyright from '../GuestLandingCopyright';
 import { LiveAgentFeed } from './LiveAgentFeed';
 import SignInPanel from './SignInPanel';
@@ -28,7 +29,12 @@ export default function GuestAgentLanding() {
         aria-labelledby="guest-agent-slogan"
       >
         <div className={styles.feedTitleBox}>
-          <h1 id="guest-agent-slogan" className={`${styles.feedTitle} ${styles.feedSlogan}`}>AI helps your investments never die</h1>
+          <div className={styles.sloganBox}>
+            <h1 id="guest-agent-slogan" className={`${styles.feedTitle} ${styles.feedSlogan}`}>AI helps your investments never die</h1>
+            <div className={styles.seasonBox}>
+              <Link href="/artificialintelligence" className={styles.seasonButton}>Season One</Link>
+            </div>
+          </div>
           <LiveAgentFeed publicHome embedded />
         </div>
       </section>

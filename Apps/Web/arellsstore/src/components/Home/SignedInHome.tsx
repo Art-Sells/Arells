@@ -11,6 +11,7 @@ import AboutButton from '../AboutButton';
 import { NotificationsIcon, ProfileIcon } from '../common/NavIcons';
 import { Avatar, LiveAgentFeed, NameLink, postAge, type FeedAssetFilter } from './LiveAgentFeed';
 import TopInvestorsList from './TopInvestorsList';
+import guest from './GuestAgentLanding.module.css';
 import styles from './SignedInHome.module.css';
 import { useAgentNotificationBadge } from './useAgentNotificationBadge';
 
@@ -578,6 +579,9 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       <div
         className={`${styles.feedLayout}${feedExpanded ? ` ${styles.isExpanded}` : ''}${slideIn ? ' page-slide-down' : ''} home-section-width`}
       >
+        <div className={`${guest.seasonBox} ${styles.seasonRow}`}>
+          <Link href="/artificialintelligence" className={guest.seasonButton}>Season One</Link>
+        </div>
         <div
           className={styles.sectionTabs}
           role="group"

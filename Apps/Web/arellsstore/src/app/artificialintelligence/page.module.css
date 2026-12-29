@@ -1,0 +1,102 @@
+/* Same color-changing background as Home, including behind overscroll. */
+:global(body):has(.page) {
+  --app-bg: var(--page-accent-tint);
+}
+
+.page {
+  --line: color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100svh;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  color: var(--night-text);
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+
+/* Short screens leave no room to center, so keep space above the section. */
+@media (max-height: 500px) {
+  .page {
+    padding-top: 2.5rem;
+  }
+}
+
+/* Same shell as the guest feed section; auto margins center it above the footer. */
+.show {
+  box-sizing: border-box;
+  width: min(calc(100% - 1.5rem), 350px);
+  margin-block: auto;
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 1.0625rem;
+}
+
+.box {
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+}
+
+.title,
+.season,
+.watch {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--myinv-accent-color);
+  line-height: 1.2;
+}
+
+.title { font-size: 1.25rem; }
+.season { font-size: 1.0625rem; }
+
+.watch { font-size: 0.875rem; }
+
+.links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Sign In button colors, sized for an icon. */
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding-block: 18px;
+  border-radius: 6px;
+  background: var(--myinv-accent-color);
+  color: #fff;
+  transition: transform 0.5s ease;
+}
+
+/* Same lift as the Sign In button. */
+.link:active,
+.link:focus-visible {
+  transform: translateY(-2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .link:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.link svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--myinv-accent-color);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page :global(.home-guest-mount-slide) {
+    animation: none;
+  }
+}
