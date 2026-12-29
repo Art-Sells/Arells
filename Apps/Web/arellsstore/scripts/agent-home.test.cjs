@@ -368,7 +368,7 @@ test('the actual guest Home shows Sign In above the Privacy Policy and renders t
     './GuestAgentLanding.module.css': styles,
   });
   const html = renderToStaticMarkup(React.createElement(GuestHome));
-  assert.match(html, /AI helps your investments<br\/>never die/);
+  assert.match(html, /AI helps your investments never die/);
   assert.match(html, /aria-label="Loading discussions".*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
   assert.doesNotMatch(html, /href="\/terms"|Terms of Use/);
   assert.doesNotMatch(html, /Coming Soon|Waitlist/);

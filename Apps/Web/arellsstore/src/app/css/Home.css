@@ -109,7 +109,7 @@ body {
 	--night-loss: #ff6b6b;
 	--myinv-asset-border-opacity: 0.3;
 	--about-card-opacity: 0.8;
-	--page-accent-tint: var(--night-bg);
+	--page-accent-tint: color-mix(in srgb, var(--myinv-accent-color) 14%, var(--night-bg));
 	--button-border-gradient: conic-gradient(
 		from 0deg at 50% 50%,
 		rgba(255, 0, 120, 0.95),
@@ -227,7 +227,7 @@ body {
 	width: 56px;
 	height: 56px;
 	border-radius: 10px;
-	background: var(--night-bg) !important;
+	background: rgba(0, 0, 0, 0.4) !important;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -246,7 +246,7 @@ body {
 .about-icon-button:visited {
 	outline: none;
 	box-shadow: none;
-	background: var(--night-bg) !important;
+	background: rgba(0, 0, 0, 0.95) !important;
 	color: inherit !important;
 }
 
@@ -284,25 +284,8 @@ body {
 	position: relative;
 	width: 27px;
 	height: 27px;
-	background: var(--night-bg);
-	isolation: isolate;
-}
-
-.about-page .about-icon::before {
-	content: "";
-	position: absolute;
-	inset: 0;
-	background: url("/images/Arells-Icon.png") center / contain no-repeat;
-	filter: brightness(0) invert(1);
-}
-
-.about-page .about-icon::after {
-	content: "";
-	position: absolute;
-	inset: 0;
 	background: var(--myinv-accent-color);
-	mix-blend-mode: multiply;
-	pointer-events: none;
+	mask: url("/images/Arells-Icon.png") center / contain no-repeat;
 }
 
 .about-content {
@@ -11702,7 +11685,7 @@ a.myinv-about-button:focus-visible {
 	box-sizing: border-box;
 	flex-shrink: 0;
 	border-radius: 5px;
-	background: var(--night-bg) !important;
+	background: rgba(0, 0, 0, 0.4) !important;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -11721,7 +11704,7 @@ a.myinv-about-button:focus-visible {
 .growth-metrics-home-button:visited {
 	outline: none;
 	box-shadow: none;
-	background: var(--night-bg) !important;
+	background: rgba(0, 0, 0, 0.95) !important;
 	color: inherit !important;
 }
 
@@ -14214,8 +14197,6 @@ a.asset-action-button--save-signin {
 	align-items: center;
 	justify-content: center;
 	margin-top: 50px;
-	background: var(--night-bg);
-	isolation: isolate;
 }
 
 @media screen and (min-height: 501px) {
@@ -14229,14 +14210,14 @@ a.asset-action-button--save-signin {
 	inset: 0;
 	z-index: 1;
 	background: var(--myinv-accent-color);
+	mask: url("/images/Arells-Icon.png") center / 100% 100% no-repeat;
 	opacity: 1;
-	mix-blend-mode: multiply;
 	pointer-events: none;
 }
 
+/* The tint above draws the icon; the image only holds its space. */
 .home-guest-icon-img {
-	opacity: 1;
-	filter: brightness(0) invert(1);
+	opacity: 0;
 	width: 60px !important;
 	height: 60px !important;
 }

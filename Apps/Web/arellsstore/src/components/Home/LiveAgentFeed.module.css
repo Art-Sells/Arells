@@ -161,6 +161,7 @@
 
 .postLink {
   display: block;
+  color: var(--muted);
 }
 
 .postLink::after {
