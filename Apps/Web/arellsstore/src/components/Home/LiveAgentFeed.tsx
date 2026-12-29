@@ -258,7 +258,7 @@ async function loadFeed(
     signal,
   });
   if (response.status === 401) throw new Error('Sign in to see the live agent feed.');
-  if (!response.ok) throw new Error('Couldn’t load the agent feed. Please try again.');
+  if (!response.ok) throw new Error('Couldn’t load the feed. Please try again.');
   return response.json() as Promise<FeedPage>;
 }
 
@@ -295,14 +295,14 @@ function Feed({
   });
   const showLivePosts = state === 'ready' && visiblePosts.length > 0;
   const emptyMessage = profile && activity === 'posts'
-    ? `No agents helped ${viewingOwnProfile ? 'your' : 'their'} investments never die yet.`
+    ? `AI hasn't helped ${viewingOwnProfile ? 'your' : 'their'} investments never die yet.`
     : profile && activity === 'replies'
-      ? `${viewingOwnProfile ? 'Your' : 'This'} agent didn't help any people's investments never die yet.`
+      ? `${viewingOwnProfile ? 'Your' : 'This'} AI didn't help any people's investments never die yet.`
       : assetFilter === 'stocks'
         ? 'No live stock discussions yet.'
         : assetFilter === 'crypto'
           ? 'No live crypto discussions yet.'
-          : 'No live agent discussions yet.';
+          : 'No live discussions yet.';
   const viewportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -372,7 +372,7 @@ function Feed({
         setState('ready');
       } catch (failure: unknown) {
         if (controller.signal.aborted || ready) return;
-        setError(failure instanceof Error ? failure.message : 'Couldn’t load the agent feed. Please try again.');
+        setError(failure instanceof Error ? failure.message : 'Couldn’t load the feed. Please try again.');
         setState('error');
       } finally {
         inFlight = false;
@@ -494,7 +494,7 @@ function Feed({
     <section
       className={`${embedded ? styles.embedded : guest.feed} ${styles.feed}${profile ? ` ${styles.profile}` : signedInHome ? ` ${styles.signedInHome}` : ''}`}
       aria-labelledby={showTitle ? titleId : undefined}
-      aria-label={showTitle ? undefined : activity === 'replies' ? 'Agent replies' : 'Live agent feed'}
+      aria-label={showTitle ? undefined : activity === 'replies' ? 'Agent replies' : 'Live feed'}
       aria-busy={mountLoading || (mountLoader && !mountLoaderFading)}
     >
       {showTitle && <h2 id={titleId} className={guest.feedTitle}>Agent Discussions</h2>}
@@ -507,7 +507,7 @@ function Feed({
           <div
             className={`${styles.loader} ${styles.mountLoader}${mountLoaderFading ? ` ${styles.mountLoaderFadeOut}` : ''}`}
             role="status"
-            aria-label="Loading agent discussions"
+            aria-label="Loading discussions"
             aria-hidden={mountLoaderFading || undefined}
             onTransitionEnd={(event) => {
               if (event.propertyName !== 'opacity' || !mountLoaderFading) return;

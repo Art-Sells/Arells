@@ -219,8 +219,8 @@ function ConnectInvestmentDialog({
             ) : (
               <p id={titleId} className={styles.intro}>
                 Connect your investment accounts so<br />
-                Agents can help your Agent<br />
-                save your investments.
+                AI can help save<br />
+                your investments.
               </p>
             )}
             <div

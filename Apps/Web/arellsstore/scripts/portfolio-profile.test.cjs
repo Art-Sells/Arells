@@ -777,7 +777,7 @@ test('Settings offers username, investment connections and Log Out, and opening 
   const opened = await harness.open();
   assert.deepEqual(harness.requests, [['/api/investment-connections', 'GET']]);
   assert.deepEqual(harness.actions, ['open']);
-  assert.match(text(opened), /Connect your investment accounts so Agents can help your Agent save your investments/);
+  assert.match(text(opened), /Connect your investment accounts so AI can help save your investments/);
   assert.match(text(opened), /Questions or concerns\?[\s\S]*Contact Us/);
   assert.doesNotMatch(text(opened), /Investment connections|can’t place trades|No connected investment accounts|currently unavailable/);
   assert.equal(usernameField(opened).props.value, 'zenith-vector-7667');
@@ -810,7 +810,7 @@ test('Settings Connection error expands above Connect Investment Accounts when c
   assert.match(notice.props.className, /\bconnectNoticeVisible\b/);
   assert.match(
     text(labeled(tree, 'Investment connections')),
-    /so Agents can help your Agent save your investments[\s\S]*Connection error[\s\S]*Connect Investment Accounts/,
+    /so AI can help save your investments[\s\S]*Connection error[\s\S]*Connect Investment Accounts/,
   );
 });
 

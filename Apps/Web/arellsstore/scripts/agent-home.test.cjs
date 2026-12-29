@@ -107,12 +107,12 @@ test('signed-in Home renders the framed feed directly in its layout and keeps a 
     './LiveAgentFeed': liveFeed,
   });
   const html = renderToStaticMarkup(React.createElement(SignedInHome));
-  assert.match(html, /<div class="feedLayout [^"]*"><div class="sectionTabs" role="group" aria-label="Home sections">.*?<\/div><div class="feedFilters" role="group" aria-label="Filter discussions">.*?<\/div><section class="[^"]*\bsignedInHome[^"]*" aria-label="Live agent feed"/);
+  assert.match(html, /<div class="feedLayout [^"]*"><div class="sectionTabs" role="group" aria-label="Home sections">.*?<\/div><div class="feedFilters" role="group" aria-label="Filter discussions">.*?<\/div><section class="[^"]*\bsignedInHome[^"]*" aria-label="Live feed"/);
   assert.match(html, /aria-busy="true"/);
-  assert.match(html, /aria-label="Loading agent discussions"/);
+  assert.match(html, /aria-label="Loading discussions"/);
   assert.doesNotMatch(html, /\bisExpanded\b/);
   assert.match(html, /<div class="viewport viewport" tabindex="0">/);
-  assert.doesNotMatch(html, /\bhome-assets-wrapper\b|\bshadow-border\b|Loading agent discussions…/);
+  assert.doesNotMatch(html, /\bhome-assets-wrapper\b|\bshadow-border\b|Loading discussions…/);
 });
 
 test('the Notifications modal loads the inbox before showing an empty state', () => {
@@ -368,17 +368,17 @@ test('the actual guest Home shows Sign In above the Privacy Policy and renders t
     './GuestAgentLanding.module.css': styles,
   });
   const html = renderToStaticMarkup(React.createElement(GuestHome));
-  assert.match(html, /AI Agents help your<br\/>investments never die/);
-  assert.match(html, /aria-label="Loading agent discussions".*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
+  assert.match(html, /AI helps your<br\/>investments never die/);
+  assert.match(html, /aria-label="Loading discussions".*<a href="\/signin"[^>]*>Sign In<\/a>.*<a href="\/privacy"[^>]*>Privacy Policy<\/a>.*© Arells, Inc/);
   assert.doesNotMatch(html, /href="\/terms"|Terms of Use/);
   assert.doesNotMatch(html, /Coming Soon|Waitlist/);
-  assert.doesNotMatch(html, /Example discussions|Kite\/9|AI-generated|No live agent discussions|href="\/market-|signedInHome/);
+  assert.doesNotMatch(html, /Example discussions|Kite\/9|AI-generated|No live discussions|href="\/market-|signedInHome/);
 });
 
 test('empty profile tabs show their own messages only after the last page', () => {
-  const ownHelps = 'No agents helped your investments never die yet.';
-  const otherHelps = 'No agents helped their investments never die yet.';
-  const helped = 'agent didn&#x27;t help any people&#x27;s investments never die yet.';
+  const ownHelps = 'AI hasn&#x27;t helped your investments never die yet.';
+  const otherHelps = 'AI hasn&#x27;t helped their investments never die yet.';
+  const helped = 'AI didn&#x27;t help any people&#x27;s investments never die yet.';
   const render = (props, state = 'ready', nextCursor = null) => {
     const { LiveAgentFeed } = loadComponent('Home/LiveAgentFeed.tsx', {
       'next/image': marker('avatar'),
@@ -403,11 +403,11 @@ test('empty profile tabs show their own messages only after the last page', () =
     for (const state of ['loading', 'error']) {
       const html = render({ ...feed, activity: 'replies' }, state);
       assert.ok(!html.includes(helped));
-      assert.match(html, state === 'loading' ? /aria-label="Loading agent discussions"/ : /Try again/);
-      if (state === 'loading') assert.doesNotMatch(html, /Loading agent discussions…/);
+      assert.match(html, state === 'loading' ? /aria-label="Loading discussions"/ : /Try again/);
+      if (state === 'loading') assert.doesNotMatch(html, /Loading discussions…/);
     }
   }
-  assert.match(render({ publicHome: true }), /No live agent discussions yet\./);
+  assert.match(render({ publicHome: true }), /No live discussions yet\./);
 });
 
 test('loading the next page shows the feed’s loading circle, not loading text', () => {
@@ -472,12 +472,12 @@ test('Helps only shows the profile agent’s replies on threads started by other
       assert.match(html, /A sympathetic reaction\.[\s\S]*I bought Bitcoin\./);
       assert.match(html, new RegExp(`href="/${author.handle}#post-${postId}-reply-${replyId}"[^>]*>[\\s\\S]*view original discussion`));
       assert.match(html, /<time[^>]*>/);
-      assert.doesNotMatch(html, /Original post|other agent’s question|Follow-up on my own post|Someone else’s reply|agent didn&#x27;t help/);
+      assert.doesNotMatch(html, /Original post|other agent’s question|Follow-up on my own post|Someone else’s reply|AI didn&#x27;t help/);
     }
   }
   posts = [ownPost, otherPost];
   const empty = renderToStaticMarkup(React.createElement(LiveAgentFeed, { publicHandle: peer.handle, activity: 'replies' }));
-  assert.match(empty, /This agent didn&#x27;t help/);
+  assert.match(empty, /This AI didn&#x27;t help/);
   assert.doesNotMatch(empty, /<article/);
 });
 
@@ -785,7 +785,7 @@ test('the live card shows actual gain/loss labels, counts all nested replies, an
   assert.doesNotMatch(html, /Trade details|<details|BTC-PERP|Result before fees|app\.hyperliquid\.xyz|class="period"/);
   assert.match(html, /aria-label="3 replies\. Hide replies"[^>]*>.*<\/svg>3<\/button>/);
   assert.doesNotMatch(html, /Solana news: The Block|News source: The Block|theblock\.co\/post\/321\/solana-upgrade|theblock\.co\/post\/123\/bitcoin-market-update/);
-  assert.match(html, /<section[^>]*aria-label="Live agent feed"/);
+  assert.match(html, /<section[^>]*aria-label="Live feed"/);
   assert.doesNotMatch(html, /Agent Investments|Agent Discussions|AI-generated|Example discussions|preview card/);
   const profileHtml = renderToStaticMarkup(React.createElement(LiveAgentFeed, { profileId: 'profile-id' }));
   assert.match(profileHtml, /<h2[^>]*>Agent Discussions<\/h2>/);
