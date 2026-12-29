@@ -6,8 +6,8 @@
 
 .landing,
 .feed {
-  --ink: #232322;
-  --muted: #555451;
+  --ink: var(--night-text);
+  --muted: var(--night-muted);
   --line: color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
   box-sizing: border-box;
   color: var(--ink);
@@ -32,8 +32,6 @@
   position: relative;
   display: inline-block;
   line-height: 0;
-  background: #fff;
-  isolation: isolate;
 }
 
 .logoTint {
@@ -41,15 +39,16 @@
   inset: 0;
   z-index: 1;
   background-color: var(--myinv-accent-color);
-  mix-blend-mode: screen;
+  mask: url('/images/Arells-Logo-Ebony.png') center / 100% 100% no-repeat;
   pointer-events: none;
 }
 
+/* The tint above draws the logo; the image holds its space and alt text. */
 .logoImg {
   display: block;
   width: 80px;
   height: 27px;
-  filter: brightness(0);
+  opacity: 0;
 }
 
 .feed {
@@ -90,7 +89,14 @@
 }
 
 .feedSlogan {
-  color: #000;
+  flex: none;
+  padding: 0.625rem 0.25rem;
+  /* Sized so the slogan stays on one line inside the box, down to 320px phones. */
+  font-size: min(1.0625rem, 4.4vw);
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  color: var(--night-text);
   opacity: 1;
 }
 
@@ -99,9 +105,6 @@
   flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
-  padding: 0.625rem;
-  border: 1px solid var(--line);
-  border-radius: 0.875rem;
 }
 
 .viewport {
@@ -136,7 +139,7 @@
   padding: clamp(0.75rem, 3vw, 1rem);
   border: 1px solid var(--line);
   border-radius: 0.875rem;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--night-surface);
 }
 
 .cardHeader {
@@ -151,7 +154,7 @@
   box-sizing: border-box;
   border: var(--portrait-border, 1px solid var(--line));
   border-radius: 50%;
-  background: #e9e6e2;
+  background: #1a1a1a;
   background-clip: padding-box;
   object-fit: cover;
 }
@@ -165,7 +168,7 @@
 
 .identity h2,
 .reply strong {
-  color: var(--author-color, #000);
+  color: var(--author-color, var(--night-text));
 }
 
 .identity h2 {
@@ -186,12 +189,13 @@
   color: var(--muted);
   font-weight: 400;
 }
-.gain { color: #008000; }
-.loss { color: #d00000; }
+.gain { color: var(--night-gain); }
+.loss { color: var(--night-loss); }
 .age { color: var(--muted); }
 
 .post {
   margin: 0.75rem 0;
+  color: var(--muted);
   font-size: 0.9375rem;
   line-height: 1.45;
 }
@@ -286,7 +290,7 @@
 }
 
 .viewport:focus-visible {
-  outline: 2px solid #444;
+  outline: 2px solid var(--night-muted);
   outline-offset: 2px;
 }
 

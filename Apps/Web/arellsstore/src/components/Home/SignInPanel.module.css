@@ -7,7 +7,7 @@
   padding: 0.875rem clamp(0.75rem, 3vw, 1.25rem);
   border: 1px solid color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
   border-radius: 1rem;
-  background: #fff;
+  background: var(--page-accent-tint);
   box-shadow: 0 3px 20px rgb(42 35 33 / 12%);
   text-align: center;
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import ContactPageClient from './ContactPageClient';
 
-const generalBanner = '/images/banners/ArellsGeneralBannerOfficial.jpg';
+const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
 
 const description = 'Contact Arells — questions or concerns about the platform.';
 

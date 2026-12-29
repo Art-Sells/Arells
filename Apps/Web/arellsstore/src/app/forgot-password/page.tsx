@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import ForgotPasswordPageClient from '../../components/Auth/ForgotPasswordPageClient';
 
-const generalBanner = '/images/banners/ArellsGeneralBannerOfficial.jpg';
+const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
 
 export const metadata: Metadata = {
   title: 'Forgot Password',

@@ -159,7 +159,7 @@ export default function AuthGoogleSection({
         );
         buttonHostRef.current.innerHTML = '';
         window.google.accounts.id.renderButton(buttonHostRef.current, {
-          theme: 'outline',
+          theme: 'filled_black',
           size: 'large',
           text: mode === 'signup' ? 'signup_with' : 'signin_with',
           shape: 'rectangular',

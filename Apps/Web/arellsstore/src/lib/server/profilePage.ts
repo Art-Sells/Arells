@@ -21,7 +21,7 @@ export type ShareCard = {
 export const SHARE_CARD_SIZE = { width: 1200, height: 630 } as const;
 export const SHARE_CARD_TAGLINE = 'helps your investments never die';
 // Bump with any change to the card's design; cached images are keyed by version.
-const SHARE_CARD_REVISION = 4;
+const SHARE_CARD_REVISION = 5;
 
 /** Public portfolio handles can't belong to a member, so they resolve first. */
 export async function findAgentProfile(handle: string): Promise<FoundAgentProfile | null> {

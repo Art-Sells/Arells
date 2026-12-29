@@ -12,8 +12,8 @@
 
 .feedLayout,
 .notificationList {
-  --portrait-border: 2px solid #000;
-  --author-color: #000;
+  --portrait-border: 2px solid var(--night-border);
+  --author-color: var(--night-text);
 }
 
 .sectionTabs {
@@ -40,7 +40,7 @@
   padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: #fff;
+  background: var(--night-surface);
   color: var(--myinv-accent-color);
   font: inherit;
   font-size: 12px;
@@ -77,8 +77,8 @@
 
 /* Main Home discussion shell: short on mount, 5s height to full after load succeeds. */
 .feedLayout {
-  --ink: #232322;
-  --muted: #555451;
+  --ink: var(--night-text);
+  --muted: var(--night-muted);
   --line: color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
   box-sizing: border-box;
   display: flex;
@@ -90,7 +90,7 @@
   padding: 0.625rem;
   border: 1px solid var(--line);
   border-radius: 1.0625rem;
-  background: #fff;
+  background: var(--night-surface);
   overflow: hidden;
   transition: height 0.3s ease, max-height 0.3s ease;
 }
@@ -197,7 +197,7 @@
 
 .notificationsButton {
   position: relative;
-  background-color: #fff;
+  background-color: var(--night-surface);
   color: var(--shortcut-accent);
 }
 
@@ -211,7 +211,7 @@
   min-width: 24px;
   height: 24px;
   padding-inline: 5px;
-  border: 2px solid #fff;
+  border: 2px solid var(--night-bg);
   border-radius: 999px;
   background-color: var(--myinv-accent-color, #ff5aa0);
   color: #fff;
@@ -233,7 +233,7 @@
   padding: 16px;
   border: 0;
   background: transparent;
-  color: #222;
+  color: var(--night-text);
   overflow: auto;
   overscroll-behavior: contain;
   font-family: Arial, sans-serif;
@@ -261,7 +261,7 @@
 }
 
 .dialog::backdrop {
-  background: rgb(255 255 255 / 86%);
+  background: rgb(0 0 0 / 86%);
 }
 
 @keyframes notificationsDialogFade {
@@ -283,7 +283,7 @@
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--myinv-accent-color, #222) 30%, transparent);
   border-radius: 10px;
-  background: #fff;
+  background: var(--night-surface);
 }
 
 @media (max-width: 750px) {
@@ -430,7 +430,7 @@
 .notificationUnread {
   border-color: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 32%, transparent);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, #fff);
+  background: color-mix(in srgb, var(--myinv-accent-color, #ff5aa0) 20%, var(--night-surface));
 }
 
 .notificationMain {
@@ -464,7 +464,7 @@
 }
 
 .notificationAge {
-  color: #555451;
+  color: var(--night-muted);
   font-size: 12px;
   font-weight: 400;
   line-height: 1.25;
@@ -489,7 +489,7 @@
 
 .notificationQuestion p {
   margin: 0;
-  color: #000;
+  color: var(--night-text);
   font-size: 10px;
   line-height: 1.15;
 }
@@ -626,7 +626,7 @@
 .investorsState {
   padding: 28px 12px;
   text-align: center;
-  color: var(--muted, #555451);
+  color: var(--muted, var(--night-muted));
   font-size: 13px;
 }
 
@@ -651,8 +651,8 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
-  color: var(--ink, #232322);
+  background: var(--night-surface);
+  color: var(--ink, var(--night-text));
   text-decoration: none;
 }
 
@@ -665,7 +665,7 @@
   min-width: 30px;
   font-size: 12px;
   font-weight: 700;
-  color: var(--muted, #555451);
+  color: var(--muted, var(--night-muted));
   font-variant-numeric: tabular-nums;
 }
 
@@ -675,10 +675,10 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  border: 2px solid #000;
+  border: 2px solid var(--night-border);
   box-sizing: border-box;
   object-fit: cover;
-  background: #fff;
+  background: var(--night-surface);
 }
 
 .investorAvatarFallback {
@@ -699,7 +699,7 @@
 .investorName {
   font-size: 14px;
   font-weight: 700;
-  color: #000;
+  color: var(--night-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -707,7 +707,7 @@
 
 .investorHandle {
   font-size: 12px;
-  color: var(--muted, #555451);
+  color: var(--muted, var(--night-muted));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -730,14 +730,14 @@
 .investorReturnPeriod {
   font-size: 10px;
   font-weight: 600;
-  color: var(--muted, #555451);
+  color: var(--muted, var(--night-muted));
   text-transform: uppercase;
 }
 
 .investorReturnGain .investorReturnValue {
-  color: #0d8a4e;
+  color: var(--night-gain);
 }
 
 .investorReturnLoss .investorReturnValue {
-  color: #c62828;
+  color: var(--night-loss);
 }

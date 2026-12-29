@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const FONT = 'Liberation Sans';
-const INK = '#232322';
+const INK = '#ffffff';
 const SILVER = '#c0c0c0';
 const PHOTO = 300;
 const RING = 8;
@@ -93,11 +93,11 @@ function Card({ card, photo }: { card: ShareCard; photo: string }) {
   return (
     <div style={{
       display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', padding: '0 90px 0 96px',
-      background: '#fff', fontFamily: FONT,
+      background: '#000', fontFamily: FONT,
     }}>
       <div style={{
         display: 'flex', flexShrink: 0, width: PHOTO, height: PHOTO, borderRadius: '50%',
-        border: `${RING}px solid #000`, overflow: 'hidden', background: '#fff',
+        border: `${RING}px solid #404040`, overflow: 'hidden', background: '#0a0a0a',
       }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- drawn into the PNG, never sent to a browser */}
         <img src={photo} alt="" width={PHOTO - RING * 2} height={PHOTO - RING * 2}

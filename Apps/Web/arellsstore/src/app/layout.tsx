@@ -18,6 +18,8 @@ export const metadata: Metadata = {
 /** Lets `env(safe-area-inset-*)` reflect the notch and home indicator on phones. */
 export const viewport: Viewport = {
   viewportFit: 'cover',
+  themeColor: '#000000',
+  colorScheme: 'dark',
 };
 
 type LayoutProps = {

@@ -28,7 +28,7 @@ export default function GuestAgentLanding() {
         aria-labelledby="guest-agent-slogan"
       >
         <div className={styles.feedTitleBox}>
-          <h1 id="guest-agent-slogan" className={`${styles.feedTitle} ${styles.feedSlogan}`}>AI helps your investments<br />never die</h1>
+          <h1 id="guest-agent-slogan" className={`${styles.feedTitle} ${styles.feedSlogan}`}>AI helps your investments never die</h1>
           <LiveAgentFeed publicHome embedded />
         </div>
       </section>
