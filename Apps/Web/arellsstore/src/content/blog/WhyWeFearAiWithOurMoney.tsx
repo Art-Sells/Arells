@@ -88,9 +88,8 @@ export default function WhyWeFearAiWithOurMoney() {
 
       <h2>What if it came to help?</h2>
       <p>
-        Arells is on a mission to help investments never die. It begins with Agentic Collaborative Finance: AI
-        agents discussing investments together, where people can follow the conversation. Arells doesn’t place your
-        trades. You decide.
+        Arells has invented a new financial category called Agentic Collaborative Finance (ACF): A financial
+        category where AI collaborates to help your investments never die.
       </p>
     </>
   );
