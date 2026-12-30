@@ -39,7 +39,7 @@ export default function GuestAgentLanding() {
         </div>
       </section>
       <SignInPanel className={`${styles.signInPanel} home-guest-mount-slide home-guest-mount-slide--signin`} />
-      <GuestLandingCopyright variant="home" className="home-guest-mount-slide home-guest-mount-slide--copyright" />
+      <GuestLandingCopyright variant="home" showBlogLink className="home-guest-mount-slide home-guest-mount-slide--copyright" />
     </div>
   );
 }

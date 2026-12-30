@@ -1,0 +1,321 @@
+/* Same color-changing background as Home, including behind overscroll. */
+:global(body):has(.page) {
+  --app-bg: var(--page-accent-tint);
+}
+
+.page {
+  --line: color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100svh;
+  padding: 1.5rem 0.75rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+  color: var(--night-text);
+  font-family: Arial, sans-serif;
+}
+
+/* About's icon button (41px plus .asset-action-button's 6px 10px padding), hanging 13px over the section or image below. */
+.icon {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+  width: 61px;
+  height: 53px;
+  margin-bottom: -13px;
+  border: 1px solid var(--myinv-accent-color);
+  border-radius: 10px;
+  /* The page's own color: looks unfilled, but hides the border and image behind it. */
+  background: var(--page-accent-tint);
+  transition: translate 0.5s ease;
+}
+
+/* About's lift. Uses translate because .page-slide-in's animation holds transform. */
+.icon:active {
+  translate: 0 -5px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .icon:hover {
+    translate: 0 -5px;
+  }
+}
+
+/* Drawn separately so the mask doesn't hide the loading circle. */
+.icon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 27px;
+  height: 27px;
+  margin: auto;
+  background: var(--myinv-accent-color);
+  mask: url('/images/Arells-Icon.png') center / contain no-repeat;
+}
+
+.content {
+  width: 100%;
+  max-width: 42rem;
+  margin-bottom: auto;
+}
+
+/* Same fixed width as guest Home's main bordered section; .page's padding is its 1.5rem side gap. */
+@media (max-width: 749px) {
+  .content {
+    box-sizing: border-box;
+    max-width: 350px;
+  }
+}
+
+@keyframes loaderFadeIn {
+  from { opacity: 0; }
+}
+
+/* A tapped story fades out behind its loading circle; the icon hides at once. */
+.card > * {
+  transition: opacity 0.3s ease, visibility 0.3s;
+}
+
+.icon:global(.is-nav-loading)::before,
+.card:global(.is-nav-loading) > :not(:global(.nav-control-spinner)) {
+  opacity: 0;
+}
+
+/* The default accent circle disappears on the accent button. */
+.action > :global(.nav-control-spinner) {
+  border-color: rgb(255 255 255 / 55%);
+  border-top-color: #fff;
+}
+
+.icon:focus-visible,
+.card:focus-visible,
+.action:focus-visible,
+.body a:focus-visible {
+  outline: 2px solid var(--myinv-accent-color);
+  outline-offset: 2px;
+}
+
+.date {
+  margin: 0;
+  color: var(--night-subtle);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+/* Blog list */
+
+/* Same border as the Home sections; the icon and footer stay outside. */
+.frame {
+  box-sizing: border-box;
+  padding: 2rem 0.625rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 1.0625rem;
+}
+
+.blogTitle {
+  margin: 0 0 0.5rem;
+  color: var(--night-text);
+  font-size: 1.75rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.blogIntro {
+  margin: 0 0 1.5rem;
+  color: var(--night-muted);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* Holds the Home feed's loading circle over the stories. */
+.stories {
+  position: relative;
+}
+
+.storiesLoader {
+  animation: loaderFadeIn 0.5s ease;
+}
+
+.storiesFade {
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+
+.storiesFadeVisible {
+  opacity: 1;
+}
+
+.posts {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--night-surface);
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.5s ease;
+}
+
+.cardImage,
+.hero {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cardText {
+  padding: 1rem;
+}
+
+.cardTitle {
+  margin: 0.375rem 0 0.5rem;
+  color: var(--night-text);
+  font-size: 1.25rem;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.cardIntro {
+  margin: 0;
+  color: var(--night-muted);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+/* Post */
+
+.hero {
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 1.0625rem;
+}
+
+.postHeader {
+  margin: 1.5rem 0;
+}
+
+.postTitle {
+  margin: 0 0 0.625rem;
+  font-size: clamp(1.625rem, 6vw, 2.25rem);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.body {
+  color: #dcdcdc;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+
+.body p {
+  margin: 0 0 1.125rem;
+}
+
+.body h2 {
+  margin: 2.25rem 0 0.75rem;
+  color: var(--myinv-accent-color);
+  font-size: 1.3125rem;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.body a {
+  color: var(--night-text);
+  text-decoration: underline;
+  text-decoration-color: var(--myinv-accent-color);
+  text-underline-offset: 3px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+/* Sign In button colors, like Season One on Home. */
+.action {
+  flex: 1 1 15rem;
+  box-sizing: border-box;
+  padding: 0.875rem 1rem;
+  border-radius: 6px;
+  background: var(--myinv-accent-color);
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  transition: transform 0.5s ease;
+}
+
+.card:active,
+.action:active {
+  transform: translateY(-2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover,
+  .action:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.disclaimer {
+  margin: 1.25rem 0 0;
+  color: var(--night-subtle);
+  font-size: 0.8125rem;
+  font-style: italic;
+  text-align: center;
+}
+
+/* Smaller text for the 350px column. Stays below the base sizes it overrides. */
+@media (max-width: 749px) {
+  .blogTitle { font-size: 1.25rem; }
+  .postTitle { font-size: 1.375rem; }
+  .body h2 { font-size: 1.0625rem; }
+  .cardTitle { font-size: 1rem; }
+
+  .body {
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  .action { font-size: 0.875rem; }
+
+  .blogIntro,
+  .cardIntro { font-size: 0.8125rem; }
+
+  .date,
+  .disclaimer { font-size: 0.75rem; }
+
+  .blogIntro { margin-bottom: 1rem; }
+  .postHeader { margin-block: 1rem; }
+  .body p { margin-bottom: 0.875rem; }
+  .body h2 { margin: 1.625rem 0 0.5rem; }
+  .cardText { padding: 0.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page :global(.page-slide-in) {
+    animation: none;
+  }
+
+  .icon,
+  .card,
+  .action,
+  .storiesFade {
+    transition: none;
+  }
+}

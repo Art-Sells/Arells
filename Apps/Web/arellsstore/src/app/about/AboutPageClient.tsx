@@ -117,6 +117,18 @@ const AboutPageClient = () => {
                     </div>
                   </div>
                 </div>
+                <div className="about-section about-section--mid-body myinv-accent-border">
+                  <div className="about-phase-copy-column">
+                    <p className="about-text about-text--mid">
+                      <strong>Blog</strong>
+                    </p>
+                    <div className="about-section about-section--cta myinv-accent-border about-genre-cta">
+                      <Link href="/blog" className="asset-range-button myinv-range-button about-cta-button">
+                        Read
+                      </Link>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
