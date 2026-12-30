@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import PrivacyPageClient from './PrivacyPageClient';
-
-const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 const description =
   'Privacy Policy for Arells — how we collect, use, and protect your information.';
@@ -18,13 +17,13 @@ export const metadata: Metadata = {
     description,
     url: '/privacy',
     type: 'website',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
   twitter: {
     title: 'Privacy Policy',
     description,
     card: 'summary_large_image',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
 };
 

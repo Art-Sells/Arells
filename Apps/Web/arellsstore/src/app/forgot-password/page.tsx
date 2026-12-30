@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import ForgotPasswordPageClient from '../../components/Auth/ForgotPasswordPageClient';
-
-const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 export const metadata: Metadata = {
   title: 'Forgot Password',
@@ -15,13 +14,13 @@ export const metadata: Metadata = {
     description: 'Request a password reset for your account.',
     url: '/forgot-password',
     type: 'website',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
   twitter: {
     title: 'Forgot Password',
     description: 'Request a password reset for your account.',
     card: 'summary_large_image',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
 };
 

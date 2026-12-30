@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import ContactPageClient from './ContactPageClient';
-
-const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 const description = 'Contact Arells — questions or concerns about the platform.';
 
@@ -17,13 +16,13 @@ export const metadata: Metadata = {
     description,
     url: '/contact',
     type: 'website',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
   twitter: {
     title: 'Contact',
     description,
     card: 'summary_large_image',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
 };
 

@@ -6,13 +6,13 @@ import {
   BLOG_DESCRIPTION, BLOG_IMAGE_SIZE, BLOG_POSTS, BLOG_TITLE, blogImagePath, blogPostPath, formatBlogDate,
 } from '../../content/blog';
 import { buildWebPageJsonLd } from '../../lib/pageWebPageJsonLd';
-import { HOME_OG_BANNER } from '../../lib/siteMetaDescriptions';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 import BlogStories from './BlogStories';
 import styles from './blog.module.css';
 
 const title = `${BLOG_TITLE} | Arells`;
 /** Same metaposter as Home. Each story uses its own image. */
-const images = [{ url: HOME_OG_BANNER }];
+const images = [HOME_OG_IMAGE];
 
 export const metadata: Metadata = {
   title,

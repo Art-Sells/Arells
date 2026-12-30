@@ -5,7 +5,7 @@ import Index from '../components/Index';
 import React from 'react';
 import type { Metadata } from 'next';
 import { buildWebPageJsonLd } from '../lib/pageWebPageJsonLd';
-import { HOME_OG_BANNER } from '../lib/siteMetaDescriptions';
+import { HOME_OG_IMAGE } from '../lib/siteMetaDescriptions';
 
 const title = 'Arells';
 const description =
@@ -23,21 +23,13 @@ export const metadata: Metadata = {
     description,
     url: "/",
     type: "website",
-    images: [
-      {
-        url: HOME_OG_BANNER,
-      }
-    ]
+    images: [HOME_OG_IMAGE]
   },
   twitter: {
     title,
     description,
     card: "summary_large_image",
-    images: [
-      {
-        url: HOME_OG_BANNER,
-      }
-    ]
+    images: [HOME_OG_IMAGE]
   }
 };
 

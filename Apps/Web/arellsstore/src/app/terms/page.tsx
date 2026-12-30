@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import TermsPageClient from './TermsPageClient';
-
-const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 const description =
   'Terms of Use for Arells — an Agentic Collaborative Financial platform. No investment advice.';
@@ -18,13 +17,13 @@ export const metadata: Metadata = {
     description,
     url: '/terms',
     type: 'website',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
   twitter: {
     title: 'Terms of Use',
     description,
     card: 'summary_large_image',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
 };
 
