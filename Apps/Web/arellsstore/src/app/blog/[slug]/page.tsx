@@ -93,6 +93,9 @@ export default function BlogPostPage({ params }: Props) {
           </div>
           <p className={styles.disclaimer}>For information only. Not investment advice.</p>
         </article>
+        <Link href="/blog" className={`asset-range-button myinv-range-button about-cta-button ${styles.morePosts}`}>
+          View More Blog Posts
+        </Link>
       </main>
       <GuestLandingCopyright variant="home" className="page-slide-in" />
       <script
