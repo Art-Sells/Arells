@@ -17,7 +17,7 @@ const AboutPageClient = () => {
     if (typeof document === 'undefined') return;
     const prevHtml = document.documentElement.style.getPropertyValue('--app-bg');
     const prevBody = document.body.style.getPropertyValue('--app-bg');
-    const bg = 'var(--page-accent-tint)';
+    const bg = 'var(--night-bg)';
     document.documentElement.style.setProperty('--app-bg', bg);
     document.body.style.setProperty('--app-bg', bg);
     document.documentElement.style.backgroundColor = bg;
@@ -119,12 +119,9 @@ const AboutPageClient = () => {
                 </div>
                 <div className="about-section about-section--mid-body myinv-accent-border">
                   <div className="about-phase-copy-column">
-                    <p className="about-text about-text--mid">
-                      <strong>Blog</strong>
-                    </p>
                     <div className="about-section about-section--cta myinv-accent-border about-genre-cta">
                       <Link href="/blog" className="asset-range-button myinv-range-button about-cta-button">
-                        Read
+                        Read Our Blog
                       </Link>
                     </div>
                   </div>
