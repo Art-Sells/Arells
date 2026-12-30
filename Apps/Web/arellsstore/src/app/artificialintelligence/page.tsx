@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import GuestLandingCopyright from '../../components/GuestLandingCopyright';
 import styles from './page.module.css';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 const title = 'Artificial Intelligence: Season One';
 const description = 'Watch Artificial Intelligence: Season One by Arells on YouTube and X.';
-const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
 
 export const metadata: Metadata = {
   title,
@@ -15,13 +15,13 @@ export const metadata: Metadata = {
     description,
     url: '/artificialintelligence',
     type: 'website',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
   twitter: {
     title,
     description,
     card: 'summary_large_image',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
 };
 

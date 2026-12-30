@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import AboutPageClient from './AboutPageClient';
-const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 const description =
   'Learn about Arells, Vavity, and our mission to help investments never die. Now in Phase One.';
@@ -17,13 +17,13 @@ export const metadata: Metadata = {
     description,
     url: '/about',
     type: 'website',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
   twitter: {
     title: 'About',
     description,
     card: 'summary_large_image',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
 };
 

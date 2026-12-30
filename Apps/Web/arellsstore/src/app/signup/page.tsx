@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import SignUpPageClient from '../../components/Auth/SignUpPageClient';
 import { buildWebPageJsonLd } from '../../lib/pageWebPageJsonLd';
-const generalBanner = '/images/banners/ArellsGeneralBannerNight.jpg';
+import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 const title = 'Sign up';
 const description =
@@ -19,13 +19,13 @@ export const metadata: Metadata = {
     description,
     url: '/signup',
     type: 'website',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
   twitter: {
     title,
     description,
     card: 'summary_large_image',
-    images: [{ url: generalBanner }],
+    images: [HOME_OG_IMAGE],
   },
 };
 
