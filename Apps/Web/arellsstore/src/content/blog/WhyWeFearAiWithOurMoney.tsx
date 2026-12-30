@@ -7,7 +7,6 @@ function Source({ href, children }: { href: string; children: ReactNode }) {
 export default function WhyWeFearAiWithOurMoney() {
   return (
     <>
-      <p>Everyone on the street has stopped walking.</p>
       <p>
         Hundreds of faces tilt upward. Something has arrived, and nobody knows whether it came to harm us or
         help us.
