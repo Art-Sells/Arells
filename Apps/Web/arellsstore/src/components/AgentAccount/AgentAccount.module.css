@@ -1,3 +1,9 @@
+/* Color-changing page background, including behind overscroll. Set here so it doesn't depend on
+   the page visited before; !important beats any inline color that page left on body. */
+:global(body):has(.profile) {
+  --app-bg: var(--page-accent-tint) !important;
+}
+
 .profile {
   --account-accent: var(--myinv-accent-color, #ff5aa0);
   /* Pink and blue accents need lightening to stay readable as small text. */

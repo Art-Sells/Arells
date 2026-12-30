@@ -1,3 +1,9 @@
+/* Home is plain black, signed in or out, including behind overscroll. !important beats the inline
+   tint pages set on body, and stops applying on leaving Home so other pages keep their color. */
+body:has(#overlayy) {
+	--app-bg: var(--night-bg) !important;
+}
+
 #overlayy {
 	text-align: center;
 	font-family: Arial;
@@ -10,7 +16,7 @@
 	padding-right: 10px;
 	border-radius: 0px;
 	padding-bottom: 90px;
-	background: var(--page-accent-tint);
+	background: var(--night-bg);
 	min-width: 370px;
 	-webkit-animation-name: animatetop;
 	-webkit-animation-duration: 1.00s;

@@ -14,6 +14,7 @@ const Index = () => {
   const showSignedInHome = !guestPreview && !!email;
 
   // Home should always own/reset the global background so asset-page tint never bleeds into `/`.
+  // Home itself stays black (body:has(#overlayy) in Home.css); this is the color the next page starts with.
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const bg = 'var(--page-accent-tint)';

@@ -14,6 +14,8 @@
 }
 
 .landing {
+  /* The sign-in box fills with the page color, which is black here. */
+  --page-accent-tint: var(--night-bg);
   --guest-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -38,7 +40,7 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  background-color: var(--myinv-accent-color);
+  background-color: #fff;
   mask: url('/images/Arells-Logo-Ebony.png') center / 100% 100% no-repeat;
   pointer-events: none;
 }
@@ -199,6 +201,11 @@
   border: 1px solid var(--line);
   border-radius: 0.875rem;
   background: var(--night-surface);
+}
+
+/* Signed-out Home: stories have no fill of their own. */
+.landing .card {
+  background: none;
 }
 
 .cardHeader {
