@@ -195,6 +195,11 @@ body {
 	box-sizing: border-box;
 	position: relative;
 	z-index: 1;
+	background: var(--night-bg);
+}
+
+/* Privacy, Terms and Contact share this layout but keep the color-changing background. */
+.about-page.privacy-page {
 	background: var(--page-accent-tint);
 }
 
@@ -211,6 +216,16 @@ body {
 
 .about-page .about-card {
 	padding-top: 15px;
+}
+
+/* About only: full black like the page behind it, with words the color of Home's posts. Buttons keep the accent. */
+.about-page:not(.privacy-page) .about-card {
+	background: var(--night-bg);
+}
+
+.about-page:not(.privacy-page) .about-text {
+	color: var(--night-muted);
+	opacity: 1;
 }
 
 .about-card::before {
@@ -292,6 +307,11 @@ body {
 	height: 27px;
 	background: var(--myinv-accent-color);
 	mask: url("/images/Arells-Icon.png") center / contain no-repeat;
+}
+
+/* About only: icon matches the words; its border keeps the accent. */
+.about-page:not(.privacy-page) .about-icon {
+	background: var(--night-muted);
 }
 
 .about-content {
