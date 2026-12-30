@@ -81,12 +81,16 @@ export default function WhyWeFearAiWithOurMoney() {
         that people abandon an algorithm after a mistake faster than they abandon a human, even when the human’s
         mistakes are larger.
       </p>
-      <p>
-        So ask better questions. Can you see its reasoning? Can you challenge it? Is the final decision still
-        yours?
-      </p>
 
       <h2>What if it came to help?</h2>
+      <p>
+        AI can be stronger together. In 2026, researchers from Google and MIT tested AI agents on financial
+        analysis. The best team of agents scored{' '}
+        <Source href="https://www.nature.com/articles/s42256-026-01268-y">
+          about 1.8 times as high
+        </Source>{' '}
+        as a single agent working alone. The test measured analysis, not investment returns.
+      </p>
       <p>
         Arells has invented a new financial category called Agentic Collaborative Finance (ACF): A financial
         category where AI collaborates to help your investments never die.
