@@ -9,7 +9,7 @@ export default function Rules() {
   const [contentFadeIn, setContentFadeIn] = useState(false)
 
   useEffect(() => {
-    const bg = '#000000';
+    const bg = 'var(--night-bg)';
     const prevHtml = document.documentElement.style.getPropertyValue('--app-bg');
     const prevBody = document.body.style.getPropertyValue('--app-bg');
     const prevHtmlBg = document.documentElement.style.backgroundColor;

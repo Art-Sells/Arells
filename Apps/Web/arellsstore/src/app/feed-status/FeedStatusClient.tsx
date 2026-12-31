@@ -92,7 +92,7 @@ export default function FeedStatusClient() {
   }, []);
 
   return (
-    <div style={{ minHeight: '100vh', background: '#000', color: '#fff' }}>
+    <div className="feed-status-page" style={{ minHeight: '100vh', background: 'var(--night-bg)', color: '#fff' }}>
     <main style={{ maxWidth: 980, margin: '0 auto', padding: '28px 18px 48px', color: '#fff', fontFamily: 'ui-sans-serif, system-ui, sans-serif' }}>
       <h1 style={{ margin: '0 0 8px', fontSize: 28 }}>Feed background</h1>
       <p style={{ margin: '0 0 18px', color: '#a3a3a3' }}>

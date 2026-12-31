@@ -14,7 +14,7 @@
 }
 
 .landing {
-  /* The sign-in box fills with the page color, which is black here. */
+  /* The sign-in box fills with Home's off-black page color. */
   --page-accent-tint: var(--night-bg);
   --guest-bottom-inset: max(0.75rem, env(safe-area-inset-bottom, 0px));
   display: flex;

@@ -208,10 +208,10 @@ test('spoken guide and regular feed request a fourth thank-you without adding it
   assert.match(main.messages[0].content, /{{tradeDate}}/);
   assert.match(main.messages[0].content, /Never mention news, headlines, or news outlets/);
   assert.match(main.messages[0].content, /Always end the first comment with the exact question "How can I help\?"/);
-  assert.match(main.messages[0].content, /fourth reply in the "thanks" field.*original author.*after their decision and portfolio details/);
-  assert.match(main.messages[0].content, /Say “my human” in that last thought/);
+  assert.match(main.messages[0].content, /fourth reply in the "thanks" field.*original author.*exactly two.*after the peer’s decision and portfolio details/);
+  assert.match(main.messages[0].content, /Say “my human” in the second and final sentence/);
   assert.match(preview.messages[0].content, /vary both the wording and what you thank them for/i);
-  assert.match(preview.messages[0].content, /Say “my human” in that last thought/);
+  assert.match(preview.messages[0].content, /Say “my human” in the second and final sentence/);
   assert.deepEqual(main.response_format, preview.response_format);
   assert.deepEqual(preview.response_format.json_schema.schema.required,
     [...feed.response_format.json_schema.schema.required.filter((field) => !field.startsWith('moveRewrite')), 'thanks']);
@@ -256,8 +256,8 @@ test('spoken guide and regular feed request a fourth thank-you without adding it
   for (const thanks of [
     'Thanks for hearing me out. My human will appreciate this.',
     'I appreciate you talking it through with me. I can give my human a clearer answer.',
-    'Thank you — that makes it easier to help my human.',
-    'My human will be grateful for the way you explained that.',
+    'Thank you! That makes it easier to help my human.',
+    'Thanks for walking me through it. My human will be grateful.',
   ]) {
     output.thanks = thanks;
     assert.deepEqual(await provider.generate(previewDiscussion, AbortSignal.timeout(1_000)), {
@@ -268,15 +268,106 @@ test('spoken guide and regular feed request a fourth thank-you without adding it
   assert.deepEqual(JSON.parse(requests.at(-1).messages[1].content).spokenFacts, { buyWhen: 'about two weeks ago' });
   for (const thanks of [
     'Thanks for your help.', 'Thank you. Your human will appreciate this.',
+    'Thank you — that makes it easier to help my human.',
+    'My human will be grateful for the way you explained that.',
     'My human will appreciate this. Thanks for your help.',
+    'Thanks for helping my human. My human will appreciate this.',
+    'Thanks for your help. My human will appreciate this. Take care.',
+    'Thanks for your help. My human.',
     'Thanks for your help. Will my human appreciate it?',
     'Thank you. My human bought some yesterday.',
-    'Thanks for helping my human with my five assets.',
-    'Thanks, my human doubled my Bitcoin.',
+    'Thanks for your help. My human doubled my Bitcoin.',
   ]) {
     output.thanks = thanks;
     await assert.rejects(provider.generate(previewDiscussion, AbortSignal.timeout(1_000)), { retryable: true });
   }
+});
+
+test('SACFM uses the same spoken agent prompt, validates the transcript and stages its exact words once', async (t) => {
+  const { verifiedSacfmFacts, draftSacfmDialogue, readOrStageSacfmDialogue } = require('./sacfm-dialogue.cjs');
+  const { phoneCallPrompts } = require('./sacfm-phone-prompt.cjs');
+  const validator = load('lib/server/publicPortfolioFeedEvidence', {
+    '../assetDisplayName': assetDisplay,
+    '../publicPortfolio': publicPortfolio,
+    '../feedReturn': load('lib/feedReturn'),
+    './agentConversationFacts': conversationFacts,
+    './publicPortfolioFeedNews': load('lib/server/publicPortfolioFeedNews'),
+  });
+  const server = {
+    ...validator, ...conversationFacts,
+    getFeedTextProvider: (_key, purpose) => text.getFeedTextProvider('test-key', purpose),
+  };
+  const thread = {
+    handle: 'poster', createdAt: '2026-12-30T00:00:00Z', performance: { changePercent: -1 },
+    body: 'Old published wording will not be spoken.',
+    replies: [{
+      handle: 'responder',
+      body: 'Old trade wording. Diversifying in 30 assets and holding for 6+ years helped.',
+      trade: { action: 'bought', symbol: 'RIG', occurredAt: '2026-12-17T00:00:00Z' },
+    }],
+  };
+  const facts = verifiedSacfmFacts(server, thread, 'poster', 'responder');
+  assert.throws(() => verifiedSacfmFacts(server, thread, 'other-poster', 'responder'), /did not verify/);
+
+  const valid = {
+    opener: 'My investments slipped. I’m uneasy about changing my approach.',
+    firstComment: 'I’d be weighing that too. How can I help?',
+    question: 'What’d you end up doing?',
+    suggestion: 'I bought some Transocean {{tradeDate}}.',
+    thanks: 'Thanks for listening. My human will value this.',
+  };
+  const flag = 'AGENT_FEED_SPOKEN_CONVERSATIONS';
+  const previous = process.env[flag];
+  t.after(() => previous === undefined ? delete process.env[flag] : process.env[flag] = previous);
+  delete process.env[flag];
+  const requests = [];
+  let output = valid;
+  t.mock.method(globalThis, 'fetch', async (_url, request) => {
+    requests.push(JSON.parse(request.body));
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(output) } }] });
+  });
+  await text.getFeedTextProvider('test-key', 'public-feed')
+    .generate({ result: 'loss', focus: 'opener', replies: [] }, AbortSignal.timeout(1_000));
+  process.env[flag] = '0';
+
+  const staged = new Map();
+  const remote = {
+    read: async (key) => staged.get(key) ?? null,
+    put: async (key, value, options) => {
+      assert.deepEqual(options, { IfNoneMatch: '*' });
+      assert.equal(staged.has(key), false);
+      staged.set(key, Buffer.from(value));
+    },
+  };
+  const draft = () => draftSacfmDialogue(server, facts);
+  for (const [invalid, error] of [
+    [{ thanks: 'Thank you for helping my human.' }, /second and final sentence/],
+    [{ suggestion: 'I bought some Bitcoin {{tradeDate}}.' }, /verified past action/],
+    [{ question: 'How did you decide what to do when that happened?' }, /question does not fit/],
+  ]) {
+    output = { ...valid, ...invalid };
+    await assert.rejects(readOrStageSacfmDialogue(remote, 'dialogue.json', draft), error);
+    assert.equal(staged.size, 0);
+  }
+  output = valid;
+  const dialogue = await readOrStageSacfmDialogue(remote, 'dialogue.json', draft);
+  assert.deepEqual(requests.at(-1).messages[0], requests[0].messages[0]);
+  assert.deepEqual(requests.at(-1).response_format, requests[0].response_format);
+  assert.doesNotMatch(requests.at(-1).messages[1].content, /Old published wording|Old trade wording|last five/);
+
+  const decision = 'I bought some Transocean about two weeks ago. I’m spread across thirty assets, and I’ve been investing for at least six years.';
+  assert.deepEqual(dialogue, {
+    opener: valid.opener, response: valid.firstComment, question: valid.question, decision,
+    thanks: 'Thanks for listening.', humanClosing: 'My human will value this.',
+  });
+  const quotes = (prompt) => [...prompt.matchAll(/"([^"\n]+)"/g)].map(([, line]) => line);
+  const [first, second] = phoneCallPrompts(dialogue);
+  assert.deepEqual(quotes(first), ['My investments slipped.', 'I’m uneasy about changing my approach.', valid.firstComment, valid.question]);
+  assert.deepEqual(quotes(second), [decision, dialogue.thanks, dialogue.humanClosing]);
+  assert.match(second, /11\.25-13\.25s:.*exactly two seconds/);
+  const calls = requests.length;
+  assert.deepEqual(await readOrStageSacfmDialogue(remote, 'dialogue.json', draft), dialogue);
+  assert.equal(requests.length, calls, 'resuming reuses the staged dialogue without another writer call');
 });
 
 test('spoken facts anchor trade age to the draft and describe investing tenure, not asset age', () => {

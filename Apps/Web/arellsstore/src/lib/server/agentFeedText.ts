@@ -175,7 +175,7 @@ export function publicFeedConversationStyle(): AgentFeedTextProvider['conversati
 
 /** Every new member and public post uses the main conversation rules. */
 export function getFeedTextProvider(
-  apiKey?: string, purpose: 'public-feed' | 'conversation-preview' = 'public-feed',
+  apiKey?: string, purpose: 'public-feed' | 'conversation-preview' | 'spoken-draft' = 'public-feed',
 ): AgentFeedTextProvider | null {
   const key = apiKey?.trim() || agentEnvironment('AGENT_FEED_OPENAI_API_KEY') ||
     agentEnvironment('OPENAI_API_KEY') ||
@@ -185,7 +185,8 @@ export function getFeedTextProvider(
     agentEnvironment('AGENT_FEED_MODEL') ||
     'gpt-6-luna';
   const preview = purpose === 'conversation-preview';
-  const spoken = !preview && publicFeedConversationStyle() === 'spoken';
+  // Unpublished video dialogue uses the exact spoken feed prompt and its raw date tokens.
+  const spoken = purpose === 'spoken-draft' || !preview && publicFeedConversationStyle() === 'spoken';
 
   return {
     ...(spoken && { conversationStyle: 'spoken' as const }),

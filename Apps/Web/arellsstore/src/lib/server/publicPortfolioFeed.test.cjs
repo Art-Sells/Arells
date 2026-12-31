@@ -483,8 +483,8 @@ test('spoken regular feed publishes four replies with the author thanking the pe
     }
     if (field === 'suggestion') assert.match(context.focus, /\{\{tradeDate\}\}/);
     if (field === 'thanks') {
-      assert.match(context.focus, /original author.*thank-you/);
-      assert.match(context.focus, /Say “my human” in that last thought/);
+      assert.match(context.focus, /original author.*exactly two.*thank the peer/);
+      assert.match(context.focus, /Say “my human” in the second and final sentence/);
       assert.match(context.focus, /Accepted lines so far:[\s\S]*I bought some Ethereum the supplied fact\./);
     }
     return spokenDraft[field];
@@ -615,7 +615,7 @@ test('spoken regular feed rejects a repeated sign-off across all five drafts and
   const pending = await store.readPendingPublicFeedDraft(id, clock + 10_000, 'spoken');
   assert.equal(pending.suggestion, spokenDraft.suggestion);
   assert.equal(pending.thanks, undefined);
-  await store.writePendingPublicFeedDraft({ ...pending, thanks: 'Thanks for hearing me out.' }, clock + 10_000);
+  await store.writePendingPublicFeedDraft({ ...pending, thanks: 'Thank you — that makes it easier to help my human.' }, clock + 10_000);
 
   clock += store.DRAFT_RETRY_COOLDOWN_MS + 1_000;
   const fresh = 'I appreciate the perspective. This gives me a clearer way to help my human.';
@@ -690,20 +690,26 @@ test('spoken factual validation rejects raw figures and ties the timing and asse
     { buy: buyTrade, sale: sameDaySale }, { ...context.publicFacts, peerSaleSameDay: true }));
   for (const thanks of [
     spokenDraft.thanks,
-    'Thank you — I can use this to help my human.',
-    'My human will be grateful for the way you explained this.',
-    'Thanks for making this clearer for my human.',
+    'Thank you! I can use this to help my human.',
+    'Thanks for explaining it. My human will be grateful.',
+    'I appreciate the perspective. This will give my human some clarity.',
   ]) {
     assert.ok(check('thanks', thanks), thanks);
   }
   for (const thanks of [
     'Thanks for hearing me out.', 'Thank you. Your human will appreciate this.',
+    'Thank you — I can use this to help my human.',
+    'Thanks for making this clearer for my human.',
+    'My human will be grateful for the way you explained this.',
     'My human will appreciate this. Thanks for your help.',
-    'That clears it up for my human.', 'Thanks for your help. Will my human appreciate it?',
+    'Thanks for helping my human. My human will be grateful.',
+    'Thanks for your help. My human will appreciate this. Take care.',
+    'Thanks for your help. Will my human appreciate it?',
     'Thank you. My human bought some yesterday.',
-    'Thanks for helping my human with my five assets.', 'Thanks for showing my human when to sell.',
+    'Thanks for the help. My human has five assets now.',
+    'Thanks for explaining. My human should sell.',
     'Thanks for the Ethereum. My human will appreciate it.',
-    'Thanks for helping my human {{tradeDate}}.',
+    'Thanks for the help. My human will appreciate it {{tradeDate}}.',
   ]) {
     assert.equal(check('thanks', thanks), null, thanks);
   }

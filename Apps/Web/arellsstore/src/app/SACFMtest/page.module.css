@@ -1,3 +1,7 @@
+:global(body):has(.page) {
+  --app-bg: var(--night-bg) !important;
+}
+
 .page {
   --line: color-mix(in srgb, var(--myinv-accent-color) calc(100% * var(--myinv-asset-border-opacity, 0.3)), transparent);
   --muted: var(--night-muted);
