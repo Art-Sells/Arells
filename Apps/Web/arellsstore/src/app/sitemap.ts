@@ -6,8 +6,17 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const base = getSiteMetadataBase().origin;
   const now = new Date();
 
-  // Only pages meant for Google. About, Privacy, Terms, Contact and Vavity are `noindex`.
-  const staticPaths = ['', '/signin', '/signup', '/artificialintelligence'];
+  const staticPaths = [
+    '',
+    '/signin',
+    '/signup',
+    '/about',
+    '/artificialintelligence',
+    '/privacy',
+    '/terms',
+    '/contact',
+    '/vavity',
+  ];
 
   return [
     ...staticPaths.map((path) => ({
