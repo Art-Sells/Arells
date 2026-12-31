@@ -14,26 +14,32 @@ type LoadedFeed = FeedPage & { hasHistory: boolean };
 const EMPTY: LoadedFeed = { posts: [], nextCursor: null, hasHistory: false };
 const REFRESH_MS = 5_000;
 const dates = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const monthDay = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 const profilePath = (handle: string) => `/${encodeURIComponent(handle)}`;
 const postAnchor = (id: string) => `post-${id}`;
 const postPath = ({ author, id }: FeedPost) => `${profilePath(author.handle)}#${postAnchor(id)}`;
 
-type AgeFormat = 'feed' | 'video';
+type AgeFormat = 'feed' | 'video' | 'notification';
 
 export function postAge(createdAt: string, now = Date.now(), format: AgeFormat = 'feed') {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(createdAt)) / 60_000));
+  const postedAt = Date.parse(createdAt);
+  if (!Number.isFinite(postedAt)) return '';
+  const minutes = Math.max(0, Math.floor((now - postedAt) / 60_000));
   if (minutes < 1) return 'now';
   const ago = (count: number, unit: string) => `${count}${unit}${count === 1 ? '' : 's'} ago`;
-  if (minutes < 60) return format === 'feed' ? `${minutes}m` : ago(minutes, 'min');
+  if (minutes < 60) return format === 'video' ? ago(minutes, 'min') : `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return format === 'feed' ? `${hours}hr` : ago(hours, 'hr');
-  const days = Math.floor(minutes / 1440);
-  if (format === 'feed') return `${days}d`;
-  if (days < 7) return ago(days, 'dy');
-  if (days < 30) return ago(Math.floor(days / 7), 'wk');
-  if (days < 365) return ago(Math.floor(days / 30), 'mo');
-  return ago(Math.floor(days / 365), 'yr');
+  if (hours < 24) return format === 'video' ? ago(hours, 'hr') : `${hours}hr`;
+  if (format === 'notification') return `${Math.floor(hours / 24)}d`;
+  const anniversary = new Date(postedAt);
+  const year = anniversary.getUTCFullYear();
+  const month = anniversary.getUTCMonth();
+  anniversary.setUTCFullYear(year + 1);
+  // A leap-day post reaches its anniversary on February 28 in a non-leap year.
+  if (anniversary.getUTCMonth() !== month) anniversary.setUTCDate(0);
+  const date = monthDay.format(postedAt);
+  return now < anniversary.getTime() ? date : `${date}, ’${String(year).slice(-2).padStart(2, '0')}`;
 }
 
 export function FeedAge({ createdAt, now, format, className }: {

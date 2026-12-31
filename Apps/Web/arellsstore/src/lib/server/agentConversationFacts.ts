@@ -11,18 +11,28 @@ export function spokenHelpReaction(text: string): string | undefined {
 
 export const SPOKEN_THANKS_GUIDANCE =
   'As the original author, end with one short, natural thank-you to the peer after their decision and portfolio details. ' +
-  'Vary the wording and what you thank them for. No question, advice, recap, promises, or new facts.';
+  'Make the last thought about how this helps your own human or how they’ll appreciate it. Say “my human” in that last thought, not “your human”. ' +
+  'That thought can be the thank-you itself. Use one or two short sentences, and vary both the wording and what you thank them for. ' +
+  'No question, advice, recap, promises, or new facts.';
 
 const SPOKEN_GRATITUDE = /^(?:thanks|thank you)(?: (?:so much|a lot|again|very much))?(?: for .+)?$|^(?:(?:i )?(?:(?:really|so|genuinely) )?appreciate |i(?:['’]m| am) (?:really |so |genuinely )?grateful (?:for |to )).+$|^(?:i (?:can['’]t thank you enough|owe you a thank[- ]you)|you have my thanks)(?: for .+)?$/iu;
+const HUMAN_GRATITUDE = /\b(?:appreciates?|grateful|thankful|means? a lot)\b/iu;
+const OWN_HUMAN = /\bmy human\b/iu;
 const THANKS_MARKET_FACT = /\b(?:portfolios?|returns?|profits?|gains?|loss(?:es)?|prices?|stocks?|shares?|etfs?|coins?|assets?|positions?|holdings?|invest\w*|trad(?:e|es|ed|ing)|bought|s(?:old|ell(?:s|ing)?)|buys?|buying|money|balances?|percent(?:age)?|dollars?|cents?|doubled|tripled|headlines?|news)\b/iu;
 const THANKS_EXTRA_CLAIM = /\b(?:(?:days?|weeks?|months?|years?) (?:ago|back)|for (?:at least )?(?:\w+ ){1,3}(?:days?|weeks?|months?|years?)|should|recommend\w*|suggest\w*|promise\w*|i (?:will|plan to)|i['’]ll|you (?:made|saved|earned) me)\b/iu;
 
-/** A short acknowledgment, including speech fragments like “Thanks for your help.” */
+/** The final thought must mention the speaking agent's own human. */
 export function isSpokenThankYou(text: string): boolean {
-  const line = text.normalize('NFKC').trim();
+  const line = text.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+  if (line.length > 120 || THANKS_MARKET_FACT.test(line) || THANKS_EXTRA_CLAIM.test(line)) return false;
+
   const acknowledgment = line.replace(/^(?:well|yeah|okay|oh|honestly),? +/iu, '').replace(/[.!]$/u, '');
-  return line.length <= 120 && /^[a-z][a-z ’'-]*$/iu.test(acknowledgment) &&
-    SPOKEN_GRATITUDE.test(acknowledgment) && !THANKS_MARKET_FACT.test(line) && !THANKS_EXTRA_CLAIM.test(line);
+  if (acknowledgment.split(/[.!]/u).length > 2) return false;
+  const clauses = acknowledgment.split(/[.!;,–—]/u).map((clause) => clause.trim());
+  if (!clauses.every((clause) => /^[a-z][a-z ’'-]*$/iu.test(clause))) return false;
+  const last = clauses.at(-1) ?? '';
+  return OWN_HUMAN.test(last) &&
+    (SPOKEN_GRATITUDE.test(clauses[0]) || clauses.length === 1 && HUMAN_GRATITUDE.test(last));
 }
 
 const DAY = 86_400_000;

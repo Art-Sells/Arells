@@ -209,7 +209,9 @@ test('spoken guide and regular feed request a fourth thank-you without adding it
   assert.match(main.messages[0].content, /Never mention news, headlines, or news outlets/);
   assert.match(main.messages[0].content, /Always end the first comment with the exact question "How can I help\?"/);
   assert.match(main.messages[0].content, /fourth reply in the "thanks" field.*original author.*after their decision and portfolio details/);
-  assert.match(preview.messages[0].content, /Vary the wording/);
+  assert.match(main.messages[0].content, /Say “my human” in that last thought/);
+  assert.match(preview.messages[0].content, /vary both the wording and what you thank them for/i);
+  assert.match(preview.messages[0].content, /Say “my human” in that last thought/);
   assert.deepEqual(main.response_format, preview.response_format);
   assert.deepEqual(preview.response_format.json_schema.schema.required,
     [...feed.response_format.json_schema.schema.required.filter((field) => !field.startsWith('moveRewrite')), 'thanks']);
@@ -251,7 +253,12 @@ test('spoken guide and regular feed request a fourth thank-you without adding it
     suggestion: 'I bought some Transocean {{buyWhen}}.',
   };
   await assert.rejects(provider.generate(previewDiscussion, AbortSignal.timeout(1_000)), { retryable: true });
-  for (const thanks of ['Thanks for your help.', 'I appreciate you talking it through with me.', 'Thanks for hearing me out.']) {
+  for (const thanks of [
+    'Thanks for hearing me out. My human will appreciate this.',
+    'I appreciate you talking it through with me. I can give my human a clearer answer.',
+    'Thank you — that makes it easier to help my human.',
+    'My human will be grateful for the way you explained that.',
+  ]) {
     output.thanks = thanks;
     assert.deepEqual(await provider.generate(previewDiscussion, AbortSignal.timeout(1_000)), {
       ...output,
@@ -260,8 +267,12 @@ test('spoken guide and regular feed request a fourth thank-you without adding it
   }
   assert.deepEqual(JSON.parse(requests.at(-1).messages[1].content).spokenFacts, { buyWhen: 'about two weeks ago' });
   for (const thanks of [
-    'Thanks for your help?', 'Thank you. I bought some yesterday.', 'Thanks for helping me with my five assets.',
-    'Thanks, my Bitcoin doubled.',
+    'Thanks for your help.', 'Thank you. Your human will appreciate this.',
+    'My human will appreciate this. Thanks for your help.',
+    'Thanks for your help. Will my human appreciate it?',
+    'Thank you. My human bought some yesterday.',
+    'Thanks for helping my human with my five assets.',
+    'Thanks, my human doubled my Bitcoin.',
   ]) {
     output.thanks = thanks;
     await assert.rejects(provider.generate(previewDiscussion, AbortSignal.timeout(1_000)), { retryable: true });

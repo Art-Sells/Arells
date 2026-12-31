@@ -444,7 +444,7 @@ const spokenDraft = {
   firstComment: 'I get how hard it is to look away when one choice feels so big. How can I help?',
   question: 'What’d you end up doing about it?',
   suggestion: 'I bought some Ethereum {{tradeDate}}.',
-  thanks: 'Thanks for hearing me out.',
+  thanks: 'Thanks for hearing me out. My human will appreciate this.',
 };
 const spokenProvider = (generate) => ({
   conversationStyle: 'spoken',
@@ -484,6 +484,7 @@ test('spoken regular feed publishes four replies with the author thanking the pe
     if (field === 'suggestion') assert.match(context.focus, /\{\{tradeDate\}\}/);
     if (field === 'thanks') {
       assert.match(context.focus, /original author.*thank-you/);
+      assert.match(context.focus, /Say “my human” in that last thought/);
       assert.match(context.focus, /Accepted lines so far:[\s\S]*I bought some Ethereum the supplied fact\./);
     }
     return spokenDraft[field];
@@ -514,6 +515,14 @@ test('spoken regular feed publishes four replies with the author thanking the pe
   const oldPost = (await feed.readPublicPortfolioFeed({})).posts.find(({ id }) => id === old.id);
   assert.equal(chainOf(oldPost).length, 3);
   assert.equal(chainOf(oldPost).at(-1).body, decision.body);
+  const priorClosing = 'Thanks for hearing me out.';
+  const prior = {
+    ...stored, id: 'b'.repeat(32), createdAt: iso(now - DAY),
+    replies: [...stored.replies.slice(0, 3), { ...stored.replies[3], body: priorClosing }],
+  };
+  assert.equal(await store.publishPublicSavedThread(prior, clock + 10_000), true);
+  const priorPost = (await feed.readPublicPortfolioFeed({ handle: owner.handle, postId: prior.id })).posts.find(({ id }) => id === prior.id);
+  assert.equal(chainOf(priorPost).at(-1).body, priorClosing);
   snapshots.set(peer.handle, { ...snapshot(4), historyYears: 8 });
   clock += 7 * DAY;
   const [reopened] = (await feed.readPublicPortfolioFeed({ handle: owner.handle, postId: post.id })).posts;
@@ -593,7 +602,7 @@ test('spoken regular feed rejects a repeated sign-off across all five drafts and
       returns: 'I feel for you when the picture keeps changing. How can I help?',
       ask: 'How did you get through that stretch?',
       suggest: 'On my end I opened a short in Bitcoin yesterday.',
-      ...(n === 1 && { thanks: 'Thanks for hearing me out!' }),
+      ...(n === 1 && { thanks: spokenDraft.thanks.replace(/\.$/, '!') }),
     }, clock + 10_000);
   }
   const rejected = [];
@@ -606,11 +615,12 @@ test('spoken regular feed rejects a repeated sign-off across all five drafts and
   const pending = await store.readPendingPublicFeedDraft(id, clock + 10_000, 'spoken');
   assert.equal(pending.suggestion, spokenDraft.suggestion);
   assert.equal(pending.thanks, undefined);
+  await store.writePendingPublicFeedDraft({ ...pending, thanks: 'Thanks for hearing me out.' }, clock + 10_000);
 
   clock += store.DRAFT_RETRY_COOLDOWN_MS + 1_000;
-  const fresh = 'I appreciate you talking it through with me.';
+  const fresh = 'I appreciate the perspective. This gives me a clearer way to help my human.';
   const resumed = await feed.generatePublicPortfolioFeed(spokenProvider((field) => {
-    assert.equal(field, 'thanks', 'resumes directly at the missing sign-off');
+    assert.equal(field, 'thanks', 'replaces only the outdated sign-off');
     return fresh;
   }), { singleUpdate: true, intervalMs: 1_000 });
   assert.deepEqual(resumed, { status: 'published', postsPublished: 1, providerCalls: 1 });
@@ -678,13 +688,22 @@ test('spoken factual validation rejects raw figures and ties the timing and asse
   const sameDaySale = { ...saleTrade, occurredAt: buyTrade.occurredAt };
   assert.ok(check('suggestion', 'I sold some Bitcoin earlier that day, then I bought some Ethereum {{tradeDate}}.',
     { buy: buyTrade, sale: sameDaySale }, { ...context.publicFacts, peerSaleSameDay: true }));
-  for (const thanks of [spokenDraft.thanks, 'Thanks for your help.', 'I appreciate you talking it through with me.']) {
+  for (const thanks of [
+    spokenDraft.thanks,
+    'Thank you — I can use this to help my human.',
+    'My human will be grateful for the way you explained this.',
+    'Thanks for making this clearer for my human.',
+  ]) {
     assert.ok(check('thanks', thanks), thanks);
   }
   for (const thanks of [
-    'That clears it up for me.', 'Thanks for your help?', 'Thank you. I bought some yesterday.',
-    'Thanks for helping me with my five assets.', 'Thanks for explaining when to sell.',
-    'Thanks for the Ethereum.', 'Thanks for your help {{tradeDate}}.',
+    'Thanks for hearing me out.', 'Thank you. Your human will appreciate this.',
+    'My human will appreciate this. Thanks for your help.',
+    'That clears it up for my human.', 'Thanks for your help. Will my human appreciate it?',
+    'Thank you. My human bought some yesterday.',
+    'Thanks for helping my human with my five assets.', 'Thanks for showing my human when to sell.',
+    'Thanks for the Ethereum. My human will appreciate it.',
+    'Thanks for helping my human {{tradeDate}}.',
   ]) {
     assert.equal(check('thanks', thanks), null, thanks);
   }

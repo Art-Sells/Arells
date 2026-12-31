@@ -25,18 +25,31 @@ const titles = { date: ['Wednesday', '12/30/26'], time: '11:52pm', fadeSeconds: 
 const publishedTitle = { date: ['SEASON ONE'], time: '', fadeSeconds: 2, holdSeconds: .5 };
 const seasonTitle = playback.sacfmTitleCards(publishedTitle, seasonRevision);
 
-test('the video age adds “ago” and plural units, except for “now” or the Home format', () => {
+test('the video age is relative for 24 hours, then shows the UTC date and adds the year at the anniversary', () => {
   const { postAge } = load('components/Home/LiveAgentFeed.tsx');
-  const postedAt = '2026-12-30T00:00:00Z';
+  const postedAt = '2026-10-25T23:59:00Z';
   const start = Date.parse(postedAt);
+  const anniversary = Date.parse('2027-10-25T23:59:00Z');
   for (const [minutes, expected] of [[0, 'now'], [.5, 'now'], [1, '1min ago'], [2, '2mins ago'], [60, '1hr ago'],
-    [240, '4hrs ago'], [1440, '1dy ago'], [2880, '2dys ago'], [7 * 1440, '1wk ago'], [14 * 1440, '2wks ago'],
-    [30 * 1440, '1mo ago'], [365 * 1440, '1yr ago']]) {
+    [240, '4hrs ago'], [1439, '23hrs ago'], [1440, 'Oct 25'], [7 * 1440, 'Oct 25']]) {
     assert.equal(postAge(postedAt, start + minutes * 60_000, 'video'), expected);
   }
+  assert.equal(postAge(postedAt, anniversary - 1, 'video'), 'Oct 25');
+  assert.equal(postAge(postedAt, anniversary, 'video'), 'Oct 25, ’26');
+
+  const leapDay = '2024-02-29T12:00:00Z';
+  const leapAnniversary = Date.parse('2025-02-28T12:00:00Z');
+  assert.equal(postAge(leapDay, leapAnniversary - 1, 'video'), 'Feb 29');
+  assert.equal(postAge(leapDay, leapAnniversary, 'video'), 'Feb 29, ’24');
+
+  // Feeds keep compact labels for the first day and use the same date cutoffs as video.
   assert.equal(postAge(postedAt, start + 60_000), '1m');
   assert.equal(postAge(postedAt, start + 240 * 60_000), '4hr');
-  assert.equal(postAge(postedAt, start + 7 * 24 * 3_600_000), '7d');
+  assert.equal(postAge(postedAt, start + 24 * 3_600_000 - 1), '23hr');
+  assert.equal(postAge(postedAt, start + 24 * 3_600_000), 'Oct 25');
+  assert.equal(postAge(postedAt, anniversary - 1), 'Oct 25');
+  assert.equal(postAge(postedAt, anniversary), 'Oct 25, ’26');
+  assert.equal(postAge(postedAt, start + 7 * 24 * 3_600_000, 'notification'), '7d');
 });
 
 test('date and time fade in sequence on the media clock without overlapping', () => {

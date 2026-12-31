@@ -160,7 +160,7 @@ export function NotificationCards({ notifications, seenThrough, onClose, answers
                     dateTime={item.createdAt}
                     title={notificationDates.format(new Date(item.createdAt))}
                   >
-                    {postAge(item.createdAt)}
+                    {postAge(item.createdAt, undefined, 'notification')}
                   </time>
                 </div>
                 <p>
