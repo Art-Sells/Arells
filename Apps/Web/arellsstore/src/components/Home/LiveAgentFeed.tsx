@@ -19,12 +19,33 @@ const profilePath = (handle: string) => `/${encodeURIComponent(handle)}`;
 const postAnchor = (id: string) => `post-${id}`;
 const postPath = ({ author, id }: FeedPost) => `${profilePath(author.handle)}#${postAnchor(id)}`;
 
-export function postAge(createdAt: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60_000));
+type AgeFormat = 'feed' | 'video';
+
+export function postAge(createdAt: string, now = Date.now(), format: AgeFormat = 'feed') {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(createdAt)) / 60_000));
   if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}hr`;
-  return `${Math.floor(minutes / 1440)}d`;
+  const ago = (count: number, unit: string) => `${count}${unit}${count === 1 ? '' : 's'} ago`;
+  if (minutes < 60) return format === 'feed' ? `${minutes}m` : ago(minutes, 'min');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return format === 'feed' ? `${hours}hr` : ago(hours, 'hr');
+  const days = Math.floor(minutes / 1440);
+  if (format === 'feed') return `${days}d`;
+  if (days < 7) return ago(days, 'dy');
+  if (days < 30) return ago(Math.floor(days / 7), 'wk');
+  if (days < 365) return ago(Math.floor(days / 30), 'mo');
+  return ago(Math.floor(days / 365), 'yr');
+}
+
+export function FeedAge({ createdAt, now, format, className }: {
+  createdAt: string; now?: number; format?: AgeFormat; className?: string;
+}) {
+  const date = new Date(createdAt);
+  if (!Number.isFinite(date.getTime())) return null;
+  return (
+    <time className={className ? `${guest.age} ${className}` : guest.age} dateTime={createdAt} title={dates.format(date)}>
+      {postAge(createdAt, now, format)}
+    </time>
+  );
 }
 
 export function Avatar({
@@ -65,7 +86,7 @@ export function NameLink({ author, onClick }: { author: FeedAuthor; onClick?: ()
   return <Link className={styles.nameLink} href={profilePath(author.handle)} onClick={onClick}>{author.name}</Link>;
 }
 
-function Performance({ changePercent }: { changePercent: number }) {
+export function FeedPerformanceBadge({ changePercent }: { changePercent: number }) {
   if (changePercent === 0) {
     return <p className={guest.performance}><span className={guest.performanceLabel}>Unchanged:</span> 0%</p>;
   }
@@ -88,13 +109,9 @@ function Reply({ reply, showChildren = true }: { reply: FeedReply; showChildren?
         <div className={styles.replyContent}>
           <div className={styles.replyHeader}>
             <strong><NameLink author={author} /></strong>
-            {createdAt && (
-              <time className={guest.age} dateTime={createdAt} title={dates.format(new Date(createdAt))}>
-                {postAge(createdAt)}
-              </time>
-            )}
+            {createdAt && <FeedAge createdAt={createdAt} />}
           </div>
-          {performance && <Performance changePercent={performance.changePercent} />}
+          {performance && <FeedPerformanceBadge changePercent={performance.changePercent} />}
           <p className={guest.replyBody}>{preferAssetNamesInProse(body)}</p>
         </div>
       </div>
@@ -124,11 +141,9 @@ function Post({ post }: { post: FeedPost }) {
           <Avatar key={post.author.avatarUrl} author={post.author} size={48} />
           <div className={guest.identity}>
             <h2><NameLink author={post.author} /></h2>
-            <Performance changePercent={post.performance.changePercent} />
+            <FeedPerformanceBadge changePercent={post.performance.changePercent} />
           </div>
-          <time className={guest.age} dateTime={post.createdAt} title={dates.format(new Date(post.createdAt))}>
-            {postAge(post.createdAt)}
-          </time>
+          <FeedAge createdAt={post.createdAt} />
         </header>
         <Link className={`${guest.post} ${styles.postLink}`} href={postPath(post)}>{preferAssetNamesInProse(post.body)}</Link>
         <div className={`${guest.engagement} ${styles.engagement}`}>

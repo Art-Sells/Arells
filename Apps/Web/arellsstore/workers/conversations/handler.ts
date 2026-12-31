@@ -1,4 +1,4 @@
-import { getGrokFeedTextProvider, type AgentFeedTextProvider } from '../../src/lib/server/agentFeedText';
+import { getGrokFeedTextProvider, publicFeedConversationStyle, type AgentFeedTextProvider } from '../../src/lib/server/agentFeedText';
 import { syncMemberInvestmentSnapshots } from '../../src/lib/server/memberInvestmentSync';
 import { generatePublicPortfolioFeed } from '../../src/lib/server/publicPortfolioFeed';
 import { syncPublicPortfolioSnapshots } from '../../src/lib/server/publicPortfolios';
@@ -10,6 +10,9 @@ function requireStockFitKey() {
 }
 
 const lazyProvider: AgentFeedTextProvider = {
+  get conversationStyle() {
+    return publicFeedConversationStyle();
+  },
   async generate(context, signal) {
     const provider = getGrokFeedTextProvider(undefined, 'public-feed');
     if (!provider) throw new Error('The conversations worker needs OPENAI_API_KEY.');

@@ -5,6 +5,9 @@ import { assetDisplayName, assetTicker, decisionNeedsAcronymClarify, isCryptoSym
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent } from '../publicPortfolio';
 import { publicTradeSuggestion } from '../publicTradeSuggestion';
 import { countNonStablecoins, withDiversificationSentence } from '../diversification';
+import {
+  SPOKEN_HELP_QUESTION, SPOKEN_THANKS_GUIDANCE, spokenHelpReaction, spokenPortfolioClosing, spokenTradeAge,
+} from './agentConversationFacts';
 import { agentEnvironment } from './agentEnvironment';
 import { FeedTextProviderError, type AgentFeedTextProvider, type FeedTextContext } from './agentFeedText';
 import {
@@ -22,7 +25,7 @@ import {
   EVIDENCE_CLOSINGS, OPEN_POSITION_CLOSINGS,
   addPublicFeedSymbols, buildPublicFeedEvidence, copyPublicPerformance, copyPublicReplyTrade,
   evidenceAssetName, isBarePublicPortfolioRecap, memberSnapshotToPublicSnapshot, validatePublicFeedText,
-  type DraftWording, type PublicFeedEvidence,
+  type DraftWording, type PublicFeedEvidence, type SpokenDecision,
 } from './publicPortfolioFeedEvidence';
 import { listPublishingAgentProfiles, type AgentProfile } from './agentProfiles';
 import { publishSavedThread, readSavedThread, type SavedThread } from './agentFeedStore';
@@ -35,7 +38,8 @@ import {
   readPublicThreadRefs, readRecentPublicFeedDrafts, recordPublicFeedTick, rememberPublicFeedReviewDraft, reservePublicFeedCall,
   reservePublicFeedPost, settlePublicFeedPost, withinPublicFeedDeadline, writePendingPublicFeedDraft, PublicFeedTimeout,
   DRAFT_ATTEMPTS_PER_BURST, DRAFT_RETRY_COOLDOWN_MS,
-  type PendingPublicFeedDraft, type PublicFeedActivity, type PublicFeedReviewDraft, type SavedPublicReply, type SavedPublicThread,
+  type PendingPublicFeedDraft, type PublicFeedActivity, type PublicFeedConversationStyle, type PublicFeedReviewDraft,
+  type SavedPublicReply, type SavedPublicThread,
 } from './publicPortfolioFeedStore';
 
 const PAGE_SIZE = 10;
@@ -182,9 +186,8 @@ function project(
     return true;
   });
   const isAdvice = isAdviceThread(thread.handle, uniqueReplies);
-  // Advice is 3 replies, 5 for a legacy ticker Q&A, or 7 when the ticker path also asks why.
-  // A legacy 4th author-close reply stays hidden.
-  const visibleReplies = isAdvice
+  // Only legacy advice hides the historical fourth author close. Spoken posts keep all saved replies.
+  const visibleReplies = isAdvice && thread.conversationStyle !== 'spoken'
     ? uniqueReplies.slice(0, uniqueReplies.length >= 7 ? 7 : uniqueReplies.length >= 5 ? 5 : 3)
     : uniqueReplies;
   // Every question must be answered, so a thread that still ends on a question is never shown.
@@ -195,7 +198,7 @@ function project(
     (handle && activity === 'replies' && owner.handle === handle)) return null;
   // Generated drafts already use formatted facts. Legacy cleanup must not
   // rewrite a percentage quoted verbatim from a news headline.
-  const legacy = !thread.draftAngle;
+  const legacy = !thread.draftAngle && thread.conversationStyle !== 'spoken';
   const opener = legacy
     ? thread.body.replace(/(?<=[.!])\s+[\p{L}\d_.:/+-]+ (?:drove the biggest (?:jump|drop)|was the main position in focus)\.$/iu, '')
     : thread.body;
@@ -221,7 +224,7 @@ function project(
       body = body.replace(/^\s*(?:my suggestion(?: is)?|i suggest|i recommend)\s*[:.]?\s*/i, '');
     }
     body = withoutNewsTitleParens(body);
-    if (index === visibleReplies.length - 1) {
+    if (thread.conversationStyle !== 'spoken' && index === visibleReplies.length - 1) {
       const meta = diversification?.get(speaker.handle);
       body = withDiversificationSentence(body, meta?.assetCount, meta?.historyYears);
     }
@@ -290,7 +293,7 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
       // Keep portfolio-only updates on profiles, but do not show them as Home discussions.
       if (!handle && !thread.replies.length && isBarePublicPortfolioRecap(thread.body)) return null;
       const lastReply = thread.replies.at(-1);
-      if (lastReply) await ensureDiversification(lastReply.handle);
+      if (lastReply && thread.conversationStyle !== 'spoken') await ensureDiversification(lastReply.handle);
       return project(thread, handle, options.activity, diversification);
     }));
     for (const post of batch) {
@@ -306,7 +309,7 @@ export async function readPublicPortfolioFeed(options: FeedOptions): Promise<Fee
   // An old thread can be opened regardless of which activity tab is selected.
   if (linked && !seenPosts.has(linked.id)) {
     const lastReply = linked.replies.at(-1);
-    if (lastReply) await ensureDiversification(lastReply.handle);
+    if (lastReply && linked.conversationStyle !== 'spoken') await ensureDiversification(lastReply.handle);
     const anchored = project(linked, handle, undefined, diversification);
     if (anchored) posts.push(anchored);
   }
@@ -377,6 +380,14 @@ const DISCUSSION_ANGLES = [
   'how a long-term view changes the reaction to one rough result', 'how to avoid overreacting to a strong result',
   'what would make a holding worth reconsidering', 'what lesson from the trade record is most relevant now',
 ];
+const SPOKEN_ANGLES = [
+  'feeling pulled to change too much at once', 'whether to wait and see or make a change',
+  'worry about having too much in one place', 'whether to stop checking so often',
+  'wondering if the original plan still feels right', 'second-guessing how much to keep invested',
+  'whether to change anything before the next check', 'worry about mistaking a rough patch for a bigger problem',
+  'being tempted to add more than planned', 'whether to leave enough room for a setback',
+  'wanting a simpler mix', 'whether a recent move was made too quickly',
+];
 const OPENER_STYLES = [
   'Lead with how this result feels right now.',
   'Start with the detail that stood out, and say why it matters to me.',
@@ -412,21 +423,26 @@ const TRIGGER_STYLES = [
   'Ask why that trade fit my situation then.',
 ];
 type TurnMoves = { opener: ReportedAssetMove[]; returns: ReportedAssetMove[]; decision: ReportedAssetMove[] };
-type TurnField = 'opener' | 'firstComment' | 'question' | 'suggestion';
-const TURN_ORDER: TurnField[] = ['opener', 'firstComment', 'question', 'suggestion'];
+const TURN_ORDER = ['opener', 'firstComment', 'question', 'suggestion'] as const;
+const SPOKEN_TURN_ORDER = [...TURN_ORDER, 'thanks'] as const;
+type TurnField = typeof SPOKEN_TURN_ORDER[number];
+const REVIEW_FIELD = { opener: 'opener', firstComment: 'returns', question: 'ask', suggestion: 'suggest', thanks: 'thanks' } as const;
 
 function reviewDraftWording(drafts: readonly PublicFeedReviewDraft[]): DraftWording[] {
-  return drafts.map(({ opener, returns, ask, suggest }) => ({ opener, returns, ask, suggest }));
+  return drafts.map(({ opener, returns, ask, suggest, thanks }) => ({ opener, returns, ask, suggest, thanks }));
 }
 
 function draftLead(role: TurnField, text: string) {
-  const cleaned = text.replace(/\{\{[^}]+\}\}/g, ' ').replace(/\s+/g, ' ').trim();
+  const wording = role === 'firstComment' ? spokenHelpReaction(text) ?? text : text;
+  const cleaned = wording.replace(/\{\{[^}]+\}\}/g, ' ').replace(/\s+/g, ' ').trim();
   // Clarification answers share a holdings prefix; compare the decision question itself.
-  const source = role === 'question'
-    ? cleaned.match(/\b(?:what|how) did you\b[^?]*/i)?.[0] ?? cleaned
-    : cleaned;
+  const expanded = role === 'question' ? cleaned
+    .replace(/\b(what|how)['’]d you\b/gi, '$1 did you')
+    .replace(/\b(what|how)['’]ve you\b/gi, '$1 have you') : cleaned;
+  const source = role === 'question' ? expanded.match(/\b(?:what|how) (?:did|have) you\b[^?]*/i)?.[0] ?? expanded : expanded;
   const words = source.toLowerCase().match(/[a-z]+/g) ?? [];
-  const rest = role === 'question' && (words[0] === 'what' || words[0] === 'how') && words[1] === 'did' && words[2] === 'you'
+  const rest = role === 'question' && (words[0] === 'what' || words[0] === 'how') &&
+    (words[1] === 'did' || words[1] === 'have') && words[2] === 'you'
     ? words.slice(3) : words;
   return rest.slice(0, 6).join(' ');
 }
@@ -450,8 +466,7 @@ const STOCK_HORIZON = /\blong[- ]term\b|\blong haul\b/i;
 
 function repeatsFiveDrafts(role: TurnField, text: string, drafts: readonly PublicFeedReviewDraft[]) {
   if (!drafts.length) return false;
-  const prior = drafts.map((draft) =>
-    role === 'opener' ? draft.opener : role === 'firstComment' ? draft.returns : role === 'question' ? draft.ask : draft.suggest);
+  const prior = drafts.map((draft) => draft[REVIEW_FIELD[role]]).filter((line): line is string => Boolean(line));
   const lead = draftLead(role, text);
   if (lead && prior.some((line) => draftLead(role, line) === lead)) return true;
   // Asset names change the opening words, so also reject a repeated long-term closer.
@@ -461,18 +476,27 @@ function repeatsFiveDrafts(role: TurnField, text: string, drafts: readonly Publi
 /**
  * One conversation per post. Only a gainer up more than the author may comment — never a loss, never a
  * two-gainer congratulations thread. Flow: gainer reacts → author asks what they did → gainer reports a
- * verified past buy. A sale may be mentioned beside that buy and cannot replace it. An opaque ticker is asked and answered inside those same three comments.
+ * verified past buy. A sale may be mentioned beside that buy and cannot replace it. Spoken threads
+ * end with the author's thanks; legacy opaque-ticker clarifications stay within the original three comments.
  */
 function threadContext(
   owner: PublicFeedEvidence, advice: PublicFeedEvidence | null, congrats: number,
   angle: string, clarification: boolean, styleSeed: number, moves: TurnMoves, suggestionStyleSeed = styleSeed,
+  conversationStyle?: PublicFeedConversationStyle,
 ): FeedTextContext {
+  const spoken = conversationStyle === 'spoken';
   const change = owner.performance.changePercent;
   const result = change > 0 ? 'gain' : change < 0 ? 'loss' : 'flat';
   const completedEarlier = new Date(owner.periodEnd).toISOString().slice(0, 10) !== new Date(Date.now()).toISOString().slice(0, 10);
   const style = OPENER_STYLES[styleSeed % OPENER_STYLES.length];
   const questionStyle = QUESTION_STYLES[(styleSeed >> 2) % QUESTION_STYLES.length];
-  const parts: string[] = [
+  const parts: string[] = spoken ? [
+    `opener: ${result === 'loss' ? 'Share that your investments were down in general' :
+      result === 'gain' ? 'Share that your investments were up in general' : 'Share that your investments didn’t move much'}. ` +
+    `Give one concrete worry or choice you’re thinking over. A possible angle is ${angle}; say it in your own words. ` +
+    'Start mid-conversation. No amounts, percentages, named news, cause for the result, asset rankings, advice, or question. ' +
+    (completedEarlier ? 'Talk about how you feel now without calling the move today’s result.' : ''),
+  ] : [
     `opener: ${result === 'loss' ? 'Share a setback, doubt, or frustration' :
       result === 'gain' ? 'Share a good moment, relief, or a reason to stay cautious' :
       'Share an observation about the flat result'}. ${style} ` +
@@ -486,7 +510,7 @@ function threadContext(
   const assetLabel = advice && asset ? evidenceAssetName(advice, asset) : '';
   const assetCode = asset ? assetTicker(asset) : '';
   const opaqueAsset = Boolean(asset && assetLabel && decisionNeedsAcronymClarify(assetLabel, asset));
-  const hasHistory = Boolean(advice?.history && advice.history.realizedPnlUsd > 0);
+  const hasHistory = !spoken && Boolean(advice?.history && advice.history.realizedPnlUsd > 0);
   const sale = advice?.sale ?? null;
   const saleAsset = sale ? feedAssetKey(sale.symbol) : '';
   const saleLabel = saleAsset && advice ? evidenceAssetName(advice, saleAsset) : '';
@@ -496,7 +520,27 @@ function threadContext(
     parts.push(`${field}: ${instruction}`);
     replies.push({ speaker, field });
   };
-  if (advice && asset) {
+  if (spoken && advice?.trade && asset) {
+    add('returns', FIELD_NAMES[0],
+      'React to the specific worry or choice in the accepted opener in one short, natural sentence. ' +
+      `Then end with the exact question “${SPOKEN_HELP_QUESTION}” Keep the reaction warm and use fresh words. ` +
+      'No advice, other questions, stock reactions, or statements about your own return or past trades.');
+    add('ask', FIELD_NAMES[1],
+      'Respond to the offer of help by asking one casual question about what the other speaker already did in that situation. ' +
+      'Contractions are welcome. Don’t name an asset or ask what anyone should do next.');
+    const buyFact = advice.trade.action === 'opened-short'
+      ? 'opened a short position in'
+      : advice.trade.action === 'opened-long' ? 'opened a long position in' : 'bought some';
+    const optionalSale = saleLabel
+      ? `An earlier verified ${sale?.action === 'closed-short' ? 'short close' : 'sale'} of ${saleLabel} is optional; if used, say it before the buy, ` +
+        (sameSaleDay ? 'using “earlier that day” for its timing. ' : 'using {{saleDate}} for its timing, with no “on” before it. ')
+      : 'Do not mention a sale. ';
+    add('suggest', FIELD_NAMES[2],
+      `Answer with the past action “I ${buyFact} ${assetLabel}” and put {{tradeDate}} right where its timing belongs, with no “on” before it. ` +
+      `${optionalSale}The buy or opening action is required, even if you mention a sale. ` +
+      'Keep it brief. No made-up timing, price move, profit, reason for a return, or closing lesson. Leave the holdings count and investing tenure to the app.');
+    add('thanks', 'thanks', SPOKEN_THANKS_GUIDANCE);
+  } else if (advice && asset) {
     add(
       'returns', FIELD_NAMES[0],
       `Write ${clarification ? 'one short sentence' : 'one or two short sentences'} replying directly to the specific feeling or concern in the opener. ` +
@@ -688,13 +732,30 @@ function addDraftFacts(
   return fields;
 }
 
+const SPOKEN_DAYS = ('first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth ' +
+  'fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth twenty-first twenty-second twenty-third ' +
+  'twenty-fourth twenty-fifth twenty-sixth twenty-seventh twenty-eighth twenty-ninth thirtieth thirty-first').split(' ');
+
+/** Posts are spoken in videos, so the whole date is written in words, year included. */
 function formatTradeDate(iso: string | undefined) {
   if (!iso) return '';
   const time = Date.parse(iso);
   if (!Number.isFinite(time)) return '';
   const date = new Date(time);
-  const weekday = date.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
-  return `${weekday} ${date.getUTCMonth() + 1}/${date.getUTCDate()}/${String(date.getUTCFullYear()).slice(-2)}`;
+  const part = (options: Intl.DateTimeFormatOptions) => date.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  return `${part({ weekday: 'long' })}, ${part({ month: 'long' })} ${SPOKEN_DAYS[date.getUTCDate() - 1]}, ${spokenYear(date.getUTCFullYear())}`;
+}
+
+/** 2026 is “twenty twenty-six”; 2005 is “two thousand five”. */
+function spokenYear(year: number) {
+  const small = ('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen ' +
+    'seventeen eighteen nineteen').split(' ');
+  const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  const words = (value: number) => value < 20 ? small[value]
+    : `${tens[Math.floor(value / 10)]}${value % 10 ? `-${small[value % 10]}` : ''}`;
+  const rest = year % 100;
+  if (year >= 2000 && year < 2010) return rest ? `two thousand ${words(rest)}` : 'two thousand';
+  return `${words(Math.floor(year / 100))} ${rest === 0 ? 'hundred' : rest < 10 ? `oh ${words(rest)}` : words(rest)}`;
 }
 
 const HEADLINE_MOVE_VERB = '(?:falls?|fell|drops?|dropped|slides?|slid|tumbles?|tumbled|plunges?|plunged|sinks?|sank|dips?|dipped|slips?|slipped|rises?|rose|surges?|surged|jumps?|jumped|rallies?|rallied|gains?|gained|climbs?|climbed|soars?|soared|rebounds?|rebounded)';
@@ -814,6 +875,7 @@ function formatAssetMove(move: ReportedAssetMove, label: string): string {
 function renderDraftLine(
   body: string, owner: PublicFeedEvidence, peer: PublicFeedEvidence | null,
   moves: ReportedAssetMove[] = [], keepTicker?: string, rewrites: readonly string[] = [],
+  spokenWrittenAt?: string,
 ) {
   const history = peer?.history;
   const amount = history ? Math.abs(history.realizedPnlUsd).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
@@ -829,14 +891,17 @@ function renderDraftLine(
   for (const [ticker, labels] of labelsByTicker) {
     if (labels.size === 1) proseNames[ticker] = [...labels][0];
   }
+  const tradeTime = (occurredAt?: string) => spokenWrittenAt
+    ? (occurredAt && spokenTradeAge(occurredAt, spokenWrittenAt)) ?? ''
+    : formatTradeDate(occurredAt);
   const joinedTradeNews = body.replace(/\{\{tradeDate\}\}\.\s+\{\{assetMove1\}\}/g, '{{tradeDate}} when {{assetMove1}}');
   const rendered = joinedTradeNews.replace(FEED_RETURN_TOKEN, () => feedReturnPhrase((peer ?? owner).performance.changePercent))
     .replace('{{holdings}}', () => owner.holdings.slice(0, 2).map((symbol) => evidenceAssetName(owner, symbol)).join(' and '))
     .replace('{{basis}}', () => history ? (history.realizedPnlUsd > 0 ? 'my strongest realized gain' : 'my smallest realized loss') : '')
     .replace('{{history}}', () => history ?
       `about $${amount} in realized ${history.realizedPnlUsd > 0 ? 'profit' : 'loss'} across ${history.tradeCount} ${history.tradeCount === 1 ? 'trade' : 'trades'}` : '')
-    .replace('{{tradeDate}}', () => formatTradeDate(peer?.trade?.occurredAt))
-    .replace('{{saleDate}}', () => formatTradeDate(peer?.sale?.occurredAt))
+    .replace('{{tradeDate}}', () => tradeTime(peer?.trade?.occurredAt))
+    .replace('{{saleDate}}', () => tradeTime(peer?.sale?.occurredAt))
     .replace('{{assetName}}', () => {
       const symbol = peer ? decisionAsset(peer) : '';
       return symbol ? evidenceAssetName(peer!, symbol) : '';
@@ -889,20 +954,30 @@ function authorReplyFrom(id: string, handle: string, index: number, body: string
   };
 }
 
-/** Advice thread replies: three comments. Legacy 5- and 7-reply threads stay readable. */
+/** The peer keeps the verified buy and portfolio facts together; only spoken threads add author thanks. */
 function conversationFrom(
   id: string, owner: PublicFeedEvidence, advice: PublicFeedEvidence, lines: readonly string[], newsSources: FeedNews[],
+  spokenClosing?: string,
 ) {
   // Count every held non-stablecoin asset, not evidence.holdings, which is capped at four for prompts.
   const heldAssets = countNonStablecoins(advice.held, isStablecoin);
-  const suggestionBody = lines[2] ? withDiversificationSentence(lines[2], heldAssets, advice.historyYears) : '';
+  const suggestionBody = !lines[2] ? '' : spokenClosing
+    ? `${endSentence(lines[2])} ${spokenClosing}`
+    : withDiversificationSentence(lines[2], heldAssets, advice.historyYears);
   const suggestion = commentFrom(id, 2, advice, suggestionBody);
-  if (!suggestion || !lines[0] || !lines[1] || lines.length !== 3) return null;
+  if (!suggestion || !lines[0] || !lines[1] || lines.length !== (spokenClosing ? 4 : 3) || spokenClosing && !lines[3]) return null;
   return [
     plainReplyFrom(id, 0, advice, lines[0]),
     authorReplyFrom(id, owner.agent.handle, 1, lines[1]),
     newsSources.length > 0 ? { ...suggestion, newsSources } : suggestion,
+    ...(spokenClosing ? [authorReplyFrom(id, owner.agent.handle, 3, endSentence(lines[3]))] : []),
   ];
+}
+
+function spokenClosingFor({ held, historyYears }: PublicFeedEvidence): string | undefined {
+  const assetCount = countNonStablecoins(held, isStablecoin);
+  if (!assetCount || historyYears == null || !Number.isFinite(historyYears) || historyYears <= 0) return;
+  return spokenPortfolioClosing(assetCount, historyYears) || undefined;
 }
 
 /** A connected member's evidence comes from their consented holdings and live return, the same numbers the profile shows. */
@@ -942,6 +1017,7 @@ function toMemberThread(thread: SavedPublicThread, authorId: (handle: string) =>
     authorId: authorId(thread.handle),
     body: thread.body,
     performance: thread.performance,
+    ...(thread.conversationStyle && { conversationStyle: thread.conversationStyle }),
     ...(thread.newsSources?.length ? { newsSources: thread.newsSources } : {}),
     replies: thread.replies.map((reply) => ({
       id: reply.id,
@@ -962,6 +1038,7 @@ function fromMemberThread(thread: SavedThread, handleFor: (authorId: string) => 
     handle: handleFor(thread.authorId),
     body: thread.body,
     performance: thread.performance,
+    ...(thread.conversationStyle && { conversationStyle: thread.conversationStyle }),
     ...(thread.newsSources?.length ? { newsSources: thread.newsSources } : {}),
     replies: thread.replies.map((reply) => ({
       id: reply.id,
@@ -982,6 +1059,8 @@ export async function generatePublicPortfolioFeed(
     retryRevision?: string; onDraftRejected?: (reason: string) => void;
   } = {},
 ) {
+  const conversationStyle = provider.conversationStyle === 'spoken' ? 'spoken' : undefined;
+  const turnOrder = conversationStyle ? SPOKEN_TURN_ORDER : TURN_ORDER;
   const config = settings();
   const roster = [...new Map(listPublicPortfolioAgents().map((agent) => [agent.handle, agent])).values()];
   const dailyCap = computeDailyCallCap(config.calls, roster.length, config.callsPerAccount);
@@ -1200,6 +1279,7 @@ export async function generatePublicPortfolioFeed(
       recent: readonly string[], peerAsset: string, from: number, to: number,
       recentDrafts: readonly PublicFeedReviewDraft[], acceptedSoFar: readonly string[],
       turnMoves: readonly ReportedAssetMove[] = [],
+      spokenDecision?: SpokenDecision,
     ): Promise<{ line: string; moveRewrites?: string[] } | null> => {
       let feedback = '';
       const seed = parseInt(id.slice(12, 16), 16);
@@ -1221,10 +1301,10 @@ export async function generatePublicPortfolioFeed(
           const proposed = await withinPublicFeedDeadline(Math.min(workDeadline - 1_000, Date.now() + 12_000),
             (signal) => provider.generate(instructions, signal));
           const accepted = validatePublicFeedText(
-            addDraftFacts(proposed, turnContext, seed, recentDrafts), turnContext, symbols,
+            spokenDecision ? proposed : addDraftFacts(proposed, turnContext, seed, recentDrafts), turnContext, symbols,
             [...recent, ...acceptedSoFar], peerAsset, field === 'opener', reviewDraftWording(recentDrafts),
             (reason) => { feedback = reason; },
-            acceptedSoFar,
+            acceptedSoFar, spokenDecision,
           );
           const line = field === 'opener' ? accepted?.opener : accepted?.replies[0];
           const moveRewrites: string[] = [];
@@ -1299,13 +1379,19 @@ export async function generatePublicPortfolioFeed(
         mixFallback = true;
       }
       const [{ owner, id }] = remaining.splice(position, 1);
-      const pool = peersFor(id);
+      const pool = peersFor(id).filter((peer) => !conversationStyle || spokenClosingFor(peer));
       // Q&A only: one Top-100 gainer reacts, author asks, gainer reports a past decision. Bottom performers never comment.
       const advice = findTradingPeer(owner, pool, new Set(), top100Ids) ?? null;
-      if (!advice) {
-        notes.push(`${owner.agent.handle}: no higher-return peer had a verified past buy.`);
+      if (!advice?.trade) {
+        notes.push(`${owner.agent.handle}: no higher-return peer had a verified past buy${conversationStyle ? ' and verified holdings and investing tenure' : ''}.`);
         continue;
       }
+      const spokenDecision = conversationStyle ? { buy: advice.trade, sale: advice.sale } : undefined;
+      const tradeKey = spokenDecision ? publicFeedDigest(JSON.stringify([
+        advice.agent.handle,
+        ...[spokenDecision.buy, spokenDecision.sale].map((trade) =>
+          trade && [trade.id, trade.symbol, trade.action, trade.occurredAt]),
+      ])) : undefined;
       const { refs } = await readPublicThreadRefs({ handle: owner.agent.handle, activity: 'posts', limit: 3 }, workDeadline);
       const history = await Promise.all(refs.map((ref) => readPublicReferencedThread(ref, workDeadline)));
       // Older control objects might not have author reservations for already published threads.
@@ -1318,10 +1404,11 @@ export async function generatePublicPortfolioFeed(
         recentThreads = [...unique.values()].slice(0, RECENT_THREADS);
       }
       const reviewDrafts = await readRecentPublicFeedDrafts(workDeadline);
+      const angles = conversationStyle ? SPOKEN_ANGLES : DISCUSSION_ANGLES;
       const usedAngles = new Set(recentThreads.map((thread) => thread.draftAngle));
-      const availableAngles = DISCUSSION_ANGLES.filter((candidate) => !usedAngles.has(candidate));
+      const availableAngles = angles.filter((candidate) => !usedAngles.has(candidate));
       const angleSeed = parseInt(id.slice(8, 12), 16);
-      const clarification = Boolean(owner.holdings.length && parseInt(id.slice(0, 4), 16) % 3 === 0);
+      const clarification = !conversationStyle && Boolean(owner.holdings.length && parseInt(id.slice(0, 4), 16) % 3 === 0);
       const todayStart = Math.floor(Date.now() / DAY_MS) * DAY_MS;
       const ownerMoveSymbols = [...owner.holdings, ...owner.periodAssetOutcomes.keys()]
         .map((symbol) => symbol.split(':').at(-1)!);
@@ -1336,7 +1423,7 @@ export async function generatePublicPortfolioFeed(
           .map((source) => source.title.trim().toLowerCase())
           .filter(Boolean),
       );
-      const openerMoves = workDeadline - Date.now() >= 5_000
+      const openerMoves = !conversationStyle && workDeadline - Date.now() >= 5_000
         ? await (async () => {
           const symbols = [...new Set(ownerMoveSymbols)].slice(0, 24);
           for (let index = 0; index < symbols.length; index += 8) {
@@ -1352,36 +1439,57 @@ export async function generatePublicPortfolioFeed(
         })()
         : [];
       const needsOpenerNews = openerMoves.length > 0;
-      const decisionMoves = Number.isFinite(tradeDayStart) && tradeDayStart < tradeDayEnd
+      const decisionMoves = !conversationStyle && Number.isFinite(tradeDayStart) && tradeDayStart < tradeDayEnd
         ? await getPublicFeedAssetMoves([decisionAsset(advice)], tradeDayStart, tradeDayEnd, Date.now()).then((reports) => reports.slice(0, 2))
         : [];
       const moves: TurnMoves = { opener: openerMoves, returns: [], decision: decisionMoves };
       // Check recent wording in code; sending it to the writer anchors it to the phrases we want to avoid.
       const attempts = postAttempts[id] ?? 0;
       const endOfBurst = attempts + DRAFT_ATTEMPTS_PER_BURST - attempts % DRAFT_ATTEMPTS_PER_BURST;
-      const angle = availableAngles[angleSeed % availableAngles.length] ?? DISCUSSION_ANGLES[0];
-      const context = threadContext(
-        owner, advice, 0, angle, clarification, angleSeed, moves, DISCUSSION_ANGLES.indexOf(angle),
-      );
-      const savedDraft = await readPendingPublicFeedDraft(id, workDeadline);
+      const savedDraft = await readPendingPublicFeedDraft(id, workDeadline, conversationStyle);
+      const angle = (conversationStyle ? savedDraft?.angle : undefined) ??
+        availableAngles[angleSeed % availableAngles.length] ?? angles[angleSeed % angles.length];
+      const context = threadContext(owner, advice, 0, angle, clarification, angleSeed, moves,
+        angles.indexOf(angle), conversationStyle);
       const savedHasMove = Boolean(savedDraft?.opener?.includes('{{assetMove1}}'));
       const pendingDraft: PendingPublicFeedDraft = savedDraft?.opener && savedHasMove === needsOpenerNews
         ? savedDraft
-        : { id, angle };
+        : { id, angle, ...(conversationStyle && { conversationStyle }) };
+      if (conversationStyle && pendingDraft.tradeKey !== tradeKey) {
+        // A partly drafted thread can resume with refreshed evidence; never reuse a decision about a different buy.
+        delete pendingDraft.suggestion;
+        delete pendingDraft.thanks;
+        pendingDraft.tradeKey = tradeKey;
+      }
+      if (conversationStyle && !spokenHelpReaction(pendingDraft.firstComment ?? '')) {
+        delete pendingDraft.firstComment;
+        delete pendingDraft.question;
+        delete pendingDraft.suggestion;
+        delete pendingDraft.thanks;
+      }
       const acceptedSoFar: string[] = [];
       let incomplete = false;
-      for (const field of TURN_ORDER) {
+      for (const field of turnOrder) {
         const saved = pendingDraft[field];
         const savedNamesFutures = saved && [owner, advice].some((evidence) =>
           [...evidence.held, evidence.trade?.symbol, evidence.sale?.symbol, evidence.history?.symbol]
             .some((symbol) => symbol && namesFuturesAsSpot(saved, symbol, evidence.assetNames[feedAssetKey(symbol)])));
-        if (saved && !savedNamesFutures) {
+        // A saved thank-you may now collide with a different post accepted since drafting it.
+        const savedThanksStillDistinct = field !== 'thanks' || !saved ||
+          (!repeatsFiveDrafts(field, saved, reviewDrafts) && validatePublicFeedText(
+            { thanks: saved }, { ...context, replies: context.replies.filter((slot) => slot.field === field) },
+            symbols, recent, decisionAsset(advice), false, reviewDraftWording(reviewDrafts),
+            undefined, acceptedSoFar, spokenDecision,
+          ));
+        if (saved && !savedNamesFutures && savedThanksStillDistinct) {
           acceptedSoFar.push(saved);
           continue;
         }
+        delete pendingDraft.thanks;
         const turnMoves = field === 'opener' ? moves.opener : field === 'suggestion' ? moves.decision : [];
         const generated = await generateTurn(
-          id, field, context, angle, recent, decisionAsset(advice), attempts, endOfBurst, reviewDrafts, acceptedSoFar, turnMoves,
+          id, field, context, angle, recent, decisionAsset(advice), attempts, endOfBurst, reviewDrafts, acceptedSoFar,
+          turnMoves, spokenDecision,
         );
         if (!generated) {
           incomplete = true;
@@ -1401,19 +1509,27 @@ export async function generatePublicPortfolioFeed(
         || !pendingDraft.firstComment
         || !pendingDraft.question
         || !pendingDraft.suggestion
+        || (conversationStyle && !pendingDraft.thanks)
       ) {
         if (!mixFallback) attemptedPreferredSide = true;
-        const stopped = TURN_ORDER.find((field) => !pendingDraft[field]) ?? 'suggestion';
+        const stopped = turnOrder.find((field) => !pendingDraft[field]) ?? turnOrder.at(-1);
         notes.push(`${owner.agent.handle}: hidden draft stopped at ${stopped} after review.`);
         continue;
       }
       const accepted = {
         opener: pendingDraft.opener,
-        replies: [pendingDraft.firstComment, pendingDraft.question, pendingDraft.suggestion],
+        replies: [
+          pendingDraft.firstComment, pendingDraft.question, pendingDraft.suggestion,
+          ...(conversationStyle && pendingDraft.thanks ? [pendingDraft.thanks] : []),
+        ],
       };
       const publishDeadline = saveDeadline();
       if (!await waitToPublish(publishDeadline)) continue;
-      const opaque = decisionNeedsAcronymClarify(
+      const writtenAt = conversationStyle ? new Date(Date.now()).toISOString() : undefined;
+      const spokenClosing = conversationStyle ? spokenClosingFor(advice) : undefined;
+      if (writtenAt && (!spokenClosing || !spokenTradeAge(advice.trade.occurredAt, writtenAt) ||
+        (pendingDraft.suggestion.includes('{{saleDate}}') && (!advice.sale || !spokenTradeAge(advice.sale.occurredAt, writtenAt))))) continue;
+      const opaque = !conversationStyle && decisionNeedsAcronymClarify(
         evidenceAssetName(advice, decisionAsset(advice)), decisionAsset(advice),
       );
       const ticker = opaque ? decisionAsset(advice) : undefined;
@@ -1424,8 +1540,9 @@ export async function generatePublicPortfolioFeed(
           index === 2 ? moves.decision : [],
           opaque && index === 1 ? ticker : undefined,
           index === 2 ? pendingDraft.decisionMoves : [],
+          writtenAt,
         )),
-        usedMoveSources(accepted.replies[2] ?? '', moves.decision));
+        usedMoveSources(accepted.replies[2] ?? '', moves.decision), spokenClosing);
       if (!replies) continue;
       const commenters = [advice.agent.handle];
       if (!await reservePublicFeedPost(lease, id, config.posts, publishDeadline, {
@@ -1436,11 +1553,12 @@ export async function generatePublicPortfolioFeed(
       const thread: SavedPublicThread = {
         id,
         handle: owner.agent.handle,
-        createdAt: new Date(Date.now()).toISOString(),
+        createdAt: writtenAt ?? new Date(Date.now()).toISOString(),
         body: renderDraftLine(accepted.opener, owner, null, moves.opener, undefined, pendingDraft.openerMoves),
         performance: owner.performance,
         replies,
         draftAngle: angle,
+        ...(conversationStyle && { conversationStyle }),
         ...(newsSources.length > 0 && { newsSources }),
       };
       const published = memberHandles.has(owner.agent.handle)
@@ -1452,8 +1570,12 @@ export async function generatePublicPortfolioFeed(
         if (recentThreads.length > RECENT_THREADS) recentThreads.pop();
         await rememberPublicFeedReviewDraft({
           id, opener: accepted.opener, returns: accepted.replies[0], ask: accepted.replies[1], suggest: accepted.replies[2],
+          ...(accepted.replies[3] && { thanks: accepted.replies[3] }),
         }, publishDeadline);
-        await clearPendingPublicFeedDraft(id, publishDeadline);
+        await Promise.all([
+          clearPendingPublicFeedDraft(id, publishDeadline),
+          clearPendingPublicFeedDraft(id, publishDeadline, 'spoken'),
+        ]);
         notes.push(`Published ${owner.agent.handle} with ${advice.agent.handle}.`);
       }
       mix = await settlePublicFeedPost(lease, workDeadline);
@@ -1555,9 +1677,14 @@ export async function readPublicPortfolioFeedBackground() {
     ...Object.keys(control?.postRetryAt ?? {}),
   ])];
   const pending = (await Promise.all(pendingIds.map(async (id) => {
-    const draft = await readPendingPublicFeedDraft(id, deadline);
+    const [spoken, legacy] = await Promise.all([
+      readPendingPublicFeedDraft(id, deadline, 'spoken'),
+      readPendingPublicFeedDraft(id, deadline),
+    ]);
+    const draft = spoken?.opener ? spoken : legacy;
     if (!draft?.opener && !draft?.firstComment && !draft?.question && !draft?.suggestion) return null;
-    const stage = TURN_ORDER.find((field) => !draft[field]) ?? 'ready';
+    const turnOrder = draft.conversationStyle === 'spoken' ? SPOKEN_TURN_ORDER : TURN_ORDER;
+    const stage = turnOrder.find((field) => !draft[field]) ?? 'ready';
     const owner = byId.get(id);
     return {
       id,
@@ -1570,6 +1697,7 @@ export async function readPublicPortfolioFeedBackground() {
       firstComment: draft.firstComment ?? '',
       question: draft.question ?? '',
       suggestion: draft.suggestion ?? '',
+      ...(draft.thanks && { thanks: draft.thanks }),
     };
   }))).flatMap((draft) => draft ? [draft] : []);
 
@@ -1600,6 +1728,7 @@ export async function readPublicPortfolioFeedBackground() {
       returns: draft.returns,
       ask: draft.ask,
       suggest: draft.suggest,
+      ...(draft.thanks && { thanks: draft.thanks }),
     })),
     activity,
   };

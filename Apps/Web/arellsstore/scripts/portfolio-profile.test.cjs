@@ -265,11 +265,11 @@ test('the tagline appears centered in the top navigation on both owned and other
     const nav = labeled(view, 'Profile navigation');
     assert.equal(nav.props.children[0].props['aria-label'], 'Home');
     assert.equal(nav.props.children[1].props['aria-label'], props.viewerSignedIn ? 'My account' : 'Sign in');
-    assert.equal(text(find(view, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'helps investments never die');
-    assert.doesNotMatch(text(find(view, ({ type }) => type === 'header')), /helps investments never die/);
+    assert.equal(text(find(view, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'AI helps investments never die');
+    assert.doesNotMatch(text(find(view, ({ type }) => type === 'header')), /AI helps investments never die/);
   }
   const ownProfile = render({ feed: { profileId: owner.id }, owner, viewerSignedIn: true });
-  assert.equal(text(find(ownProfile, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'helps my investments never die');
+  assert.equal(text(find(ownProfile, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'AI helps my investments never die');
   assert.equal(labeled(ownProfile, 'Profile navigation').props.children[0].props['aria-label'], 'Home');
 });
 
@@ -283,7 +283,7 @@ test('the mapped profile has a tagline and personal Settings', () => {
   assert.equal(find(view, ({ type }) => type === Feed).props.viewingOwnProfile, true);
   assert.ok(find(view, ({ type }) => type === Settings));
   assert.equal(labeled(view, 'My account'), undefined);
-  assert.equal(text(find(view, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'helps my investments never die');
+  assert.equal(text(find(view, ({ props: nodeProps }) => /\btagline\b/.test(nodeProps?.className ?? ''))), 'AI helps my investments never die');
   const noPersonalProfile = render({ feed: { publicHandle: profile.handle }, viewerSignedIn: true, viewingLocalPreview: true });
   assert.equal(labeled(noPersonalProfile, 'Settings').props.href, '/');
 });

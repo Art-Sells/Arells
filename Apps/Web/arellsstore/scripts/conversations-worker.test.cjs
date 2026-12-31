@@ -23,6 +23,7 @@ function worker({
   const env = { OPENAI_API_KEY: openaiKey, STOCKFIT_API_KEY: stockFitKey };
   const deps = {
     '../../src/lib/server/agentFeedText': {
+      publicFeedConversationStyle: () => 'spoken',
       getGrokFeedTextProvider(key, purpose) {
         calls.push(['provider', key ?? null, purpose, env.OPENAI_API_KEY]);
         if (!env.OPENAI_API_KEY?.trim()) return null;
@@ -41,6 +42,7 @@ function worker({
     },
     '../../src/lib/server/publicPortfolioFeed': {
       async generatePublicPortfolioFeed(provider) {
+        assert.equal(provider.conversationStyle, 'spoken');
         calls.push('publish');
         if (needsModel) await provider.generate({}, new AbortController().signal);
         return publication;

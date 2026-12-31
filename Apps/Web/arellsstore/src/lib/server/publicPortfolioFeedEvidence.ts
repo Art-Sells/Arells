@@ -2,6 +2,7 @@ import type { FeedPerformance, FeedReplyTrade } from '../agentFeed';
 import { assetAliases, assetDisplayName, assetTicker, isStablecoin, namesFuturesAsSpot, textMentionsAsset } from '../assetDisplayName';
 import { FEED_RETURN_TOKEN } from '../feedReturn';
 import { DISCUSSION_SAMPLE_TOLERANCE_MS, feedAssetKey, type PublicPortfolioAgent, type PublicPortfolioSnapshot, type PublicPortfolioTrade } from '../publicPortfolio';
+import { isSpokenThankYou, SPOKEN_HELP_QUESTION, SPOKEN_THANKS_GUIDANCE, spokenHelpReaction } from './agentConversationFacts';
 import type { FeedTextContext } from './agentFeedText';
 import { mentionsMarketAsset } from './publicPortfolioFeedNews';
 
@@ -548,7 +549,7 @@ function normalizeWording(text: string, symbols: ReadonlySet<string>) {
     .replace(/\bthat was on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+number(?:\s*\/\s*number){0,2})?\.?/gi, '');
 }
 
-export type DraftWording = AdviceWording & Partial<Record<'opener' | 'returns' | 'congrats' | 'secondCongrats', string>>;
+export type DraftWording = AdviceWording & Partial<Record<'opener' | 'returns' | 'thanks' | 'congrats' | 'secondCongrats', string>>;
 const FIELD_TOKEN = /\{\{(?:return|holdings|history|basis|assetName|tradeDate|saleDate|assetMove[12])\}\}/g;
 const ASKS_TRIGGER = /\b(?:what|why|how)\b/i;
 const CLARIFIES_HOLDINGS = /\b(?:what|which)\b[^?]{0,100}\b(?:holdings?|hold|holding|held|own(?:ed|ing)?|positions?|assets?|invested in)\b/i;
@@ -563,16 +564,68 @@ const RAW_NEWS = /\b(?:earnings (?:report|release)|(?:reported|announced|posted|
 const RAW_HISTORY = /\b(?:my (?:past |earlier |previous )?(?:trade (?:log|record|history)|trades?|record) (?:show(?:ed|s)?|prove(?:d|s)?|tell(?:s)?|taught|reveal(?:ed|s)?|confirm(?:ed|s)?)|(?:cost|made) me (?:more|money))\b/i;
 const WRONG_RETURN_WINDOW = /(?:\{\{return\}\}|\b(?:portfolio|account|return|holdings)[^.!?]{0,40}\b(?:up|down|gain|loss|fell|rose|finished|ended))[^.!?]{0,24}\b(?:(?:this|the|last) (?:week|month|year)|(?:past|last) few days)\b/i;
 
-function factsAccept(text: string, role: string, context: FeedTextContext, peerAsset?: string) {
+export type SpokenDecision = { buy: FeedReplyTrade; sale: FeedReplyTrade | null };
+const SPOKEN_QUESTION = /\b(?:(?:what|how)(?: (?:did|have)|['’](?:d|ve)) you|did you)\b/i;
+const SPOKEN_STOCK_REACTION = /^(?:(?:well|yeah|oh|okay)[,.]?\s+)?(?:i['’]m sorry|i (?:can see why|understand|hear you)|that (?:sounds hard|must be)|same here|oh cool)\b/i;
+const SPOKEN_OWN_RETURN = /\b(?:my (?:own )?(?:portfolio|holdings|investments|account|return|result|numbers?)|i (?:was|am|ended|finished)|i['’]m)\s+(?:(?:also|still|was|were|is|are|went|ended|finished|came in)\s+)?(?:up|down|flat|unchanged|rose|fell|gained|lost|(?:took|taking) a hit|(?:in the|turned) (?:red|green))\b|\bi (?:(?:also |already )?(?:gained|lost|profited|made money)|had (?:a gain|a loss))\b/i;
+const SPOKEN_COMPARABLE_EXPERIENCE = /\b(?:i['’]ve|i have|i['’]d|i) (?:been (?:there|through (?:that|this))|felt the same|went through (?:that|this)|had the same|ran into that)\b/i;
+const SPOKEN_UNVERIFIED_TIMING = /\b(?:yesterday|today|tomorrow|recently|(?:a while|a bit|days?|weeks?|months?|years?) (?:ago|back)|(?:this|last) (?:morning|afternoon|evening|night|week|month|year)|(?:on|in) (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December))\b/i;
+const SPOKEN_NEWS = /\b(?:headlines?|news(?: reports?| outlets?)?|press release)\b/i;
+const SPOKEN_LEDGER = /\b(?:ledger|fills?|realized (?:gain|loss|profit)|on my books|on (?:file|record)|long[- ]term health|long haul)\b/i;
+const SPOKEN_FIGURE = /[%$\d]|\b(?:percent(?:age)?|dollars?|cents?|basis points?|hundred|thousand|million|billion|trillion)\b/i;
+const SPOKEN_RANK = /\b(?:biggest loss|worst performer|lost the most|lost more than any other)\b/i;
+const SPOKEN_RECAP = /^(?:my (?:investments|balances?) (?:are|were|went) (?:up|down|flat)|i(?:['’]m| was) (?:up|down|flat))(?: overall| today)?[.!]?$/i;
+const SPOKEN_TOTAL_RESULT = /\b(?:my|your|our|whole|overall) (?:whole |overall )?(?:investments|balances?|money)\b|\bi(?:['’]m| was| finished| ended) (?:up|down|flat)\b/i;
+const SPOKEN_DIRECT_RESULT = /\b(?:my (?:investments|balances?|money)\s+(?:(?:was|were|are|is|ended|finished|went|came in)\s+)?|i(?:['’]m| was| finished| ended)\s+)(up|down|flat|unchanged|rose|fell|gained|lost|slipped|dipped|dropped)\b/i;
+
+/** Match each timing token and asset to the specific verified past action it describes. */
+function acceptsSpokenDecision(text: string, { buy, sale }: SpokenDecision, names: Record<string, string>) {
+  if (/\bon\s+\{\{(?:tradeDate|saleDate)\}\}/i.test(text) || SPOKEN_UNVERIFIED_TIMING.test(text) ||
+    SPOKEN_LEDGER.test(text) || ATTRIBUTION.test(text) || SPOKEN_OWN_RETURN.test(text) || RAW_HISTORY.test(text)) return false;
+  const buyPattern = buy.action === 'opened-short' ? /\bopened (?:a |my )?short\b/i :
+    buy.action === 'opened-long' ? /\bopened (?:a |my )?(?:long\b|position\b(?!\s+short\b))/i : /\bbought some\b/i;
+  const buyIndex = buyPattern.exec(text)?.index ?? -1;
+  const tradeDateIndex = text.indexOf('{{tradeDate}}');
+  if (buyIndex < 0 || tradeDateIndex < 0 || /[.!?]/.test(text.slice(Math.min(buyIndex, tradeDateIndex), Math.max(buyIndex, tradeDateIndex)))) return false;
+  const buyClause = text.slice(buyIndex).split(/[.!?](?:\s+|$)/, 1)[0];
+  const buyAsset = feedAssetKey(buy.symbol);
+  const saleAsset = sale && feedAssetKey(sale.symbol);
+  const sameAsset = saleAsset === buyAsset;
+  const mentionsOtherAsset = (clause: string, asset: string) => mentionsMarketAsset(
+    assetAliases(asset, names[asset]).reduce((line, alias) =>
+      line.replace(new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi'), ' '), clause),
+  );
+  const actions = text.match(/\b(?:bought|opened|sold|closed|trimmed|exited|switched)\b/gi) ?? [];
+  const statesSale = STATES_SALE.test(text);
+  const relativeSameDay = /\bearlier that day\b/i;
+  if (actions.length !== (statesSale ? 2 : 1)) return false;
+  if (!textMentionsAsset(buyClause, buyAsset, names[buyAsset]) &&
+    !(statesSale && sameAsset && /\bbought some back\b/i.test(buyClause))) return false;
+  if (mentionsOtherAsset(buyClause, buyAsset)) return false;
+  if (!statesSale) return !text.includes('{{saleDate}}') && !relativeSameDay.test(text);
+  if (!sale || !saleAsset) return false;
+  const salePattern = sale.action === 'closed-short' ? /\bclosed (?:a |my )?short\b/i :
+    /\b(?:sold some|closed (?:a |my )?(?:long|position)\b)/i;
+  const saleIndex = salePattern.exec(text)?.index ?? -1;
+  if (saleIndex < 0 || saleIndex >= buyIndex || saleIndex >= tradeDateIndex) return false;
+  const saleClause = text.slice(0, Math.min(buyIndex, tradeDateIndex)).split(/[.!?](?:\s+|$)/)
+    .find((clause) => salePattern.test(clause)) ?? '';
+  if (!textMentionsAsset(saleClause, saleAsset, names[saleAsset]) || mentionsOtherAsset(saleClause, saleAsset)) return false;
+  const sameDay = Math.floor(Date.parse(sale.occurredAt) / DAY) === Math.floor(Date.parse(buy.occurredAt) / DAY);
+  return sameDay ? relativeSameDay.test(saleClause) && !text.includes('{{saleDate}}') :
+    saleClause.includes('{{saleDate}}') && !relativeSameDay.test(text);
+}
+
+function factsAccept(text: string, role: string, context: FeedTextContext, peerAsset?: string, spoken?: SpokenDecision) {
   const facts = context.publicFacts;
   if (!facts) return true;
   const allowedTokens = new Set<string>();
   const requiredTokens = new Set<string>();
-  if (role === 'opener' || role === 'returns') allowedTokens.add(FEED_RETURN_TOKEN);
-  if (role === 'returns') requiredTokens.add(FEED_RETURN_TOKEN);
+  if (!spoken && (role === 'opener' || role === 'returns')) allowedTokens.add(FEED_RETURN_TOKEN);
+  if (!spoken && role === 'returns') requiredTokens.add(FEED_RETURN_TOKEN);
   const lastComment = facts.tickerFollowUp ? role === 'triggerAnswer' : role === 'suggest';
   const moveRole = role === 'opener' ? 'opener' : lastComment ? 'decision' : role === 'returns' ? 'returns' : '';
-  const moves = moveRole ? facts.moves?.[moveRole] ?? [] : [];
+  const moves = !spoken && moveRole ? facts.moves?.[moveRole] ?? [] : [];
   moves.slice(0, 2).forEach((_, index) => allowedTokens.add(`{{assetMove${index + 1}}}`));
   if (role === 'opener' && moves.length) requiredTokens.add('{{assetMove1}}');
   if (lastComment && moves.length) requiredTokens.add('{{assetMove1}}');
@@ -580,7 +633,7 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
     allowedTokens.add('{{tradeDate}}');
     if (role === 'suggest') requiredTokens.add('{{tradeDate}}');
   }
-  if (role === 'suggest' && facts.peerSaleSymbol && !(facts.peerSaleSameAsset && facts.peerSaleSameDay)) {
+  if (role === 'suggest' && facts.peerSaleSymbol && !(facts.peerSaleSameDay && (spoken || facts.peerSaleSameAsset))) {
     allowedTokens.add('{{saleDate}}');
   }
   if (role === 'ask' && facts.clarification) requiredTokens.add('{{holdings}}');
@@ -589,7 +642,9 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
     const needsName = Boolean(peerAsset && peerLabel && peerLabel.toUpperCase() !== assetTicker(peerAsset).toUpperCase());
     if (needsName) requiredTokens.add('{{assetName}}');
   }
-  if (role === 'suggest') {
+  if (role === 'suggest' && spoken) {
+    if (!acceptsSpokenDecision(text, spoken, facts.assetNames ?? {})) return false;
+  } else if (role === 'suggest') {
     if (/\bbought\b/i.test(text) && !/\bbought some\b/i.test(text)) return false;
     if (/\bsold\b/i.test(text) && !/\bsold some\b/i.test(text)) return false;
     if (STATES_SALE.test(text) || text.includes('{{saleDate}}')) {
@@ -644,12 +699,17 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
   if (tickers.some((ticker) => !allowed.has(ticker) && !['AI', 'ETF', 'ETFs', 'IPO', 'USD', 'UTC'].includes(ticker))) return false;
   const prose = text.replace(FIELD_TOKEN, '').replace(wordsAndTickers, (word) => allowed.has(word) ? '' : word);
   if (/[%$\d]|\bpercent(?:age)?\b|[{}]/i.test(prose)) return false;
-  const statedDirection = DIRECT_RESULT.exec(text)?.[1]?.toLowerCase() as keyof typeof RESULT_DIRECTIONS | undefined;
+  if (spoken && (SPOKEN_NEWS.test(text) || SPOKEN_FIGURE.test(role === 'opener' ? text : prose) ||
+    role === 'opener' && (SPOKEN_RANK.test(text) || SPOKEN_RECAP.test(text)) ||
+    role === 'returns' && (SPOKEN_OWN_RETURN.test(text) || SPOKEN_COMPARABLE_EXPERIENCE.test(text)))) return false;
+  const spokenDirection = spoken ? SPOKEN_DIRECT_RESULT.exec(text)?.[1]?.toLowerCase() : undefined;
+  const statedDirection = (spokenDirection && /^(?:slipped|dipped|dropped)$/.test(spokenDirection)
+    ? 'down' : spokenDirection ?? DIRECT_RESULT.exec(text)?.[1]?.toLowerCase()) as keyof typeof RESULT_DIRECTIONS | undefined;
   if (statedDirection && (role === 'opener' || role === 'returns') &&
     RESULT_DIRECTIONS[statedDirection] !== (role === 'returns' ? 'gain' : context.result)) return false;
   if ((role === 'opener' || role === 'returns') && (ATTRIBUTION.test(text) ||
     WRONG_RETURN_WINDOW.test(text) || /\{\{return\}\}\s+(?:on|from|because of)\b/i.test(text))) return false;
-  if (role === 'returns' && (!/[\p{L}][^.!?,;]{5,}[.!?,;]\s+\S/u.test(text.split(FEED_RETURN_TOKEN)[0]) ||
+  if (!spoken && role === 'returns' && (!/[\p{L}][^.!?,;]{5,}[.!?,;]\s+\S/u.test(text.split(FEED_RETURN_TOKEN)[0]) ||
     (context.result !== 'gain' && /\{\{return\}\}\s+(?:too|as well)\b/i.test(text)))) return false;
   for (const rawSentence of text.split(/[.!?]\s+/)) {
     let sentence = rawSentence;
@@ -668,7 +728,8 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
     if (role !== 'suggest' && role !== 'triggerAnswer' && CLAIMED_TRADE.test(sentence)) return false;
     const asset = SINGULAR_ASSET.test(sentence) || mentionsMarketAsset(sentence) ||
       allowedSymbols.some((symbol) => symbol && textMentionsAsset(sentence, symbol, names[symbol]));
-    if (RAW_NEWS.test(sentence) || MOVEMENT.test(sentence) && (asset || !TOTAL_RESULT.test(sentence)) ||
+    if (RAW_NEWS.test(sentence) || MOVEMENT.test(sentence) &&
+      (asset || !(TOTAL_RESULT.test(sentence) || spoken && SPOKEN_TOTAL_RESULT.test(sentence))) ||
       asset && DIRECTION_OR_OUTCOME.test(sentence)) return false;
   }
   if (text.includes('{{holdings}}') && !/^[^.!?]*\b(?:holding|held|own(?:ed|ing)?|had|holdings (?:are|were)|included)\b[^.!?]*\{\{holdings\}\}/i.test(text)) return false;
@@ -677,8 +738,9 @@ function factsAccept(text: string, role: string, context: FeedTextContext, peerA
 }
 
 /** Past-tense decision question at the end; an optional earlier “What is XE?” acronym ask is allowed. */
-function isPastDecisionQuestion(text: string) {
+function isPastDecisionQuestion(text: string, spoken = false) {
   if (!text.endsWith('?') || STOCK_ASK.test(text) || ADVISORY.test(text) || THIRD_PERSON.test(text)) return false;
+  if (spoken) return text.indexOf('?') === text.length - 1 && SPOKEN_QUESTION.test(text);
   const chunks = text.match(/[^.!?]+[.!?]/g)?.map((chunk) => chunk.trim()).filter(Boolean) ?? [text];
   const question = chunks.at(-1) ?? text;
   if (!ASKS_WHAT_THEY_DID.test(question)) return false;
@@ -718,7 +780,13 @@ function slotAccepts(
   speaker: FeedTextContext['replies'][number]['speaker'], text: string, result: FeedTextContext['result'], peerAsset?: string,
   clarification = false,
   assetNames?: Record<string, string>,
+  spoken = false,
 ): boolean {
+  if (spoken && speaker === 'returns') {
+    const reaction = spokenHelpReaction(text);
+    return !!reaction && !SPOKEN_STOCK_REACTION.test(reaction) && isOwnLine(reaction) &&
+      !UNSOLICITED_ADVICE.test(reaction) && !ADVISORY.test(reaction);
+  }
   if (text.includes('?') && speaker !== 'ask' && speaker !== 'acronymAsk' && speaker !== 'triggerAsk' &&
     !(speaker === 'returns' && (clarification || isAcronymQuestion(text)))) return false;
   switch (speaker) {
@@ -731,7 +799,10 @@ function slotAccepts(
             !ADVISORY.test(text.split(/[.!]\s+/).at(-1) ?? text)
           : !text.includes('?') || isAcronymQuestion(text));
     case 'ask':
-      return isPastDecisionQuestion(text);
+      return isPastDecisionQuestion(text, spoken);
+    case 'thanks':
+      return spoken && isSpokenThankYou(text) && !THIRD_PERSON.test(text) && !ADVISORY.test(text) &&
+        !UNSOLICITED_ADVICE.test(text) && !PREDICTION.test(text) && !PAST_DECISION.test(text) && !TRADE.test(text);
     case 'suggest':
       // Peer describes their own past decision on the named asset — never advice for the reader.
       return !STOCK_REACTION.test(text) && isOwnLine(text) && !ADVISORY.test(text) && !PREDICTION.test(text) &&
@@ -778,6 +849,7 @@ export function validatePublicFeedText(
   recentAdvice: readonly DraftWording[] = [],
   onReject?: (reason: string) => void,
   sameThread: readonly string[] = [],
+  spoken?: SpokenDecision,
 ): { opener: string; replies: string[] } | null {
   const reject = (reason: string) => { onReject?.(reason); return null; };
   if (!output || typeof output !== 'object' || Array.isArray(output)) return reject('Return the requested JSON fields.');
@@ -787,7 +859,7 @@ export function validatePublicFeedText(
   if (requireOpener) {
     const text = cleanPublicProse(fields.opener, 360, 15, 4);
     if (!text || !isOwnLine(text) || text.includes('?') ||
-      (context.publicFacts ? !factsAccept(text, 'opener', context) || UNSOLICITED_ADVICE.test(text) || CLAIMED_TRADE.test(text) :
+      (context.publicFacts ? !factsAccept(text, 'opener', context, undefined, spoken) || UNSOLICITED_ADVICE.test(text) || CLAIMED_TRADE.test(text) :
         !reportsReturn(text) || (text.match(wordsAndTickers) ?? []).some((word) => isTicker(word, symbols))) ||
       isBarePublicPortfolioRecap(text.replace(FEED_RETURN_TOKEN, 'down').replace(/\{\{assetMove[12]\}\}\.?/g, '').replace(/\s+/g, ' ').trim()) ||
       ATTRIBUTION.test(text) || repeatsPublicText(text, recent) ||
@@ -807,15 +879,18 @@ export function validatePublicFeedText(
   const replies: string[] = [];
   for (const slot of context.replies) {
     if (!slot.field) return reject('Fill all requested fields.');
-    // “What is XE?” is intentionally short; keep the usual floor for every other turn.
     const lastRole = slot.speaker === 'suggest' || slot.speaker === 'triggerAnswer';
+    const shortRole = slot.speaker === 'acronymAsk' || spoken && (slot.speaker === 'ask' || slot.speaker === 'thanks');
     const reply = cleanPublicProse(
-      fields[slot.field], lastRole ? 360 : 240, slot.speaker === 'acronymAsk' ? 8 : 15, lastRole ? 7 : 3,
+      fields[slot.field], lastRole ? 360 : 240, shortRole ? 8 : 15,
+      spoken ? 2 : lastRole ? 7 : 3,
     );
     if (!reply) {
-      problems.push(`${slot.field}: fill this field in one to three short sentences.`);
+      problems.push(`${slot.field}: ${slot.speaker === 'thanks' ? SPOKEN_THANKS_GUIDANCE : 'fill this field in one to three short sentences.'}`);
       continue;
     }
+    // The final question is identical by design; compare the actual wording of the reaction.
+    const uniqueWording = (line: string) => spoken ? spokenHelpReaction(line) ?? line : line;
     const names = context.publicFacts?.assetNames ?? {};
     const peerHeld = context.publicFacts?.peerHoldings ?? context.publicFacts?.peerSymbols ?? [];
     const named = [...new Set([
@@ -843,9 +918,17 @@ export function validatePublicFeedText(
         continue;
       }
     }
-    if ((slot.speaker !== 'returns' && (reply.includes(FEED_RETURN_TOKEN) || /%|\bpercent(?:age)?\b/i.test(reply))) ||
-      !factsAccept(reply, slot.speaker, context, peerAsset)) {
-      problems.push(slot.speaker === 'returns' ?
+    if (slot.speaker === 'thanks' && (mentionsMarketAsset(reply) ||
+      named.some((symbol) => symbol && textMentionsAsset(reply, symbol, names[symbol])))) {
+      problems.push(`${slot.field}: ${SPOKEN_THANKS_GUIDANCE}`);
+    } else if ((slot.speaker !== 'returns' && (reply.includes(FEED_RETURN_TOKEN) || /%|\bpercent(?:age)?\b/i.test(reply))) ||
+      !factsAccept(reply, slot.speaker, context, peerAsset, spoken)) {
+      problems.push(slot.speaker === 'thanks' ? `${slot.field}: ${SPOKEN_THANKS_GUIDANCE}` : spoken ? slot.speaker === 'returns' ?
+        `${slot.field}: react to the opener’s specific concern with no return, trade, news, or figures of your own.` :
+        slot.speaker === 'suggest' ?
+          `${slot.field}: state only the verified past action with {{tradeDate}} and, if used, the verified earlier sale and its supplied timing. Don’t supply your own timing or add a closing.` :
+          `${slot.field}: use only the supplied facts, no figures or headlines.` :
+        slot.speaker === 'returns' ?
         `${slot.field}: react to the opener in a separate sentence. Leave your own portfolio return to the app and do not claim a trade caused it.` :
         slot.speaker === 'ask' && context.publicFacts?.clarification ?
           `${slot.field}: give only the question about your own decision. Leave the holdings answer to the app.` :
@@ -855,35 +938,39 @@ export function validatePublicFeedText(
             : `${slot.field}: state the verified buy of ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'} using “bought some” if you use “bought”; if you mention an earlier verified sale, put it first (“sold some … and bought some${context.publicFacts?.peerSaleSameAsset ? (context.publicFacts?.peerSaleSameDay ? ' back on the same day' : ' back') : ''}”); leave the closing sentence to the app and use no dollar figures, trade counts, or market claims.`) :
           `${slot.field}: copy required tokens literally. Use only assets verified for this speaker and no raw numbers.`);
     } else if (!slotAccepts(
-      slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification, context.publicFacts?.assetNames,
-    ) || (slot.speaker === 'suggest' && STATES_SALE.test(reply) && !(
+      slot.speaker, reply, context.result, peerAsset, context.publicFacts?.clarification, context.publicFacts?.assetNames, Boolean(spoken),
+    ) || (!spoken && slot.speaker === 'suggest' && STATES_SALE.test(reply) && !(
       context.publicFacts?.peerSaleSymbol &&
       sentences(reply).some((sentence) =>
         STATES_SALE.test(sentence) &&
         textMentionsAsset(sentence, context.publicFacts!.peerSaleSymbol!, context.publicFacts?.assetNames?.[context.publicFacts.peerSaleSymbol!]))
     ))) {
-      const correction = slot.speaker === 'ask' ? 'ask what they already did with “What did you” or “How did you”.' :
+      const correction = slot.speaker === 'ask' ? (spoken
+        ? 'ask one casual question about what they already did, not what they would do or advise.'
+        : 'ask what they already did with “What did you” or “How did you”.') :
         slot.speaker === 'suggest' ? `state the verified past buy you already made involving ${peerAsset ? assetDisplayName(peerAsset) : 'the verified asset'}. A sale may be added only when that sale is verified, and a sale cannot replace the buy — no suggest, recommend, or consider.` :
         slot.speaker === 'acronymAsk' ? `ask only what ${peerAsset ? assetDisplayName(peerAsset) : 'the opaque label'} is (e.g. “What is XE?”).` :
         slot.speaker === 'acronymAnswer' ? `say what ${peerAsset ? assetDisplayName(peerAsset) : 'it'} is in plain English, with no question or trade decision.` :
         slot.speaker === 'triggerAsk' ? 'ask a varied past-tense question about what led to that already-named decision, with no advice.' :
         slot.speaker === 'triggerAnswer' ? 'explain why you already made that decision and cite only a supplied trade-date news token.' :
+        slot.speaker === 'thanks' ? SPOKEN_THANKS_GUIDANCE :
+        slot.speaker === 'returns' && spoken ? `react to the specific concern in your own words, then end with “${SPOKEN_HELP_QUESTION}” as the only question.` :
         slot.speaker === 'returns' && context.publicFacts?.clarification ? 'end with a factual question like “What were you holding?”' :
         'write in first person, without advice or a question.';
       problems.push(`${slot.field}: ${correction}`);
     } else if (repeatsSameThread(
-      normalizeWording(reply, symbols),
-      [opener, ...replies, ...sameThread].filter(Boolean).map((line) => normalizeWording(line, symbols)),
+      normalizeWording(uniqueWording(reply), symbols),
+      [opener, ...replies, ...sameThread].filter(Boolean).map((line) => normalizeWording(uniqueWording(line), symbols)),
     )) {
       problems.push(`${slot.field}: reply directly to the prior turn in your own words without repeating the opener or an earlier comment.`);
-    } else if (repeatsPublicText(reply, [opener, ...replies, ...recent].filter(Boolean))) {
+    } else if (repeatsPublicText(uniqueWording(reply), [opener, ...replies, ...recent].filter(Boolean).map(uniqueWording))) {
       problems.push(`${slot.field}: use a different wording and angle.`);
     }
     const role = slot.speaker;
     const normalizeRole = (line: string) => normalizeWording(
-      role === 'ask' ? line.split(/[.!]\s+/).at(-1) ?? line : line, symbols,
+      role === 'ask' ? line.split(/[.!]\s+/).at(-1) ?? line : uniqueWording(line), symbols,
     );
-    if ((role === 'ask' || role === 'suggest' ||
+    if ((role === 'ask' || role === 'suggest' || role === 'thanks' ||
       (context.publicFacts && (role === 'returns' || role === 'congrats'))) &&
       repeatsRole(normalizeRole(reply),
         recentAdvice.flatMap((lines) => (role === 'congrats' ? [lines.congrats, lines.secondCongrats] : [lines[role]])

@@ -37,9 +37,9 @@ type Status = {
   };
   pending: {
     id: string; handle: string; changePercent: number | null; stage: string; attempts: number; retryInMs: number;
-    opener: string; firstComment: string; question: string; suggestion: string;
+    opener: string; firstComment: string; question: string; suggestion: string; thanks?: string;
   }[];
-  recentDrafts: { id: string; opener: string; returns: string; ask: string; suggest: string }[];
+  recentDrafts: { id: string; opener: string; returns: string; ask: string; suggest: string; thanks?: string }[];
   activity: {
     lastCheckedAt: string;
     lastStatus: string;
@@ -210,6 +210,7 @@ export default function FeedStatusClient() {
                 {draft.firstComment && <div>Comment 1: {draft.firstComment}</div>}
                 {draft.question && <div>Comment 2: {draft.question}</div>}
                 {draft.suggestion && <div>Comment 3: {draft.suggestion}</div>}
+                {draft.thanks && <div>Comment 4: {draft.thanks}</div>}
               </article>
             ))}
           </section>
@@ -249,6 +250,7 @@ export default function FeedStatusClient() {
                 <div>{draft.returns}</div>
                 <div>{draft.ask}</div>
                 <div>{draft.suggest}</div>
+                {draft.thanks && <div>{draft.thanks}</div>}
               </article>
             ))}
           </section>

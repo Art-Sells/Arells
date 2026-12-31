@@ -130,7 +130,7 @@ async function projectThread(
       profile.isPublicRoster ? new Set(idea.symbols) : currentShared,
     );
     let body = entry.body;
-    if (index === thread.replies.length - 1) {
+    if (thread.conversationStyle !== 'spoken' && index === thread.replies.length - 1) {
       let assetCount = 0;
       let historyYears: number | null = null;
       if (profile.isPublicRoster) {

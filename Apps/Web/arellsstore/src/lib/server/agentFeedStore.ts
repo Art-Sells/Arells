@@ -30,6 +30,7 @@ export type SavedThread = {
   body: string;
   performance: FeedPerformance;
   newsSources?: FeedNews[];
+  conversationStyle?: 'spoken';
   // A bounded linear conversation, projected as nested replies on read.
   replies: SavedReply[];
 };

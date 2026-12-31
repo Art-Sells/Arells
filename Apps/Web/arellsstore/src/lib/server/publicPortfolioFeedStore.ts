@@ -7,6 +7,7 @@ import { publicPortfolioStoragePrefix } from './publicPortfolioStorage';
 import { s3BucketNameOrThrow } from './s3Bucket';
 
 const PREFIX = publicPortfolioStoragePrefix('public-agent-feed');
+const PUBLISHED_PREFIX = publicPortfolioStoragePrefix('public-agent-feed', 'published');
 const CONTROL = `${PREFIX}control.json`;
 const TIME_CEILING = 9_999_999_999_999;
 const LEASE_MS = 80_000;
@@ -20,6 +21,7 @@ export const PUBLIC_POST_ID = /^[a-f0-9]{32}$/;
 export const PUBLIC_FEED_CURSOR = /^\d{13}-[a-f0-9]{32}$/;
 
 export type PublicFeedActivity = 'posts' | 'replies';
+export type PublicFeedConversationStyle = 'spoken';
 export type SavedPublicReply = {
   id: string;
   handle: string;
@@ -38,6 +40,7 @@ export type SavedPublicThread = {
   news?: FeedNews;
   newsSources?: FeedNews[];
   draftAngle?: string;
+  conversationStyle?: PublicFeedConversationStyle;
   replies: SavedPublicReply[];
 };
 type Lease = { token: string; slot: number };
@@ -78,7 +81,8 @@ export const publicFeedDigest = (value: string) => createHash('sha256').update(v
 const dayAt = (time: number) => new Date(time).toISOString().slice(0, 10);
 const threadKey = (id: string) => `${PREFIX}threads/${id}.json`;
 const recentDraftsKey = `${PREFIX}drafts/recent.json`;
-const pendingDraftKey = (id: string) => `${PREFIX}drafts/pending/${id}.json`;
+const pendingDraftKey = (id: string, style?: PublicFeedConversationStyle) =>
+  `${PREFIX}drafts/pending/${style === 'spoken' ? 'spoken/' : ''}${id}.json`;
 const activityKey = `${PREFIX}drafts/activity.json`;
 const ACTIVITY_TICKS = 24;
 const ACTIVITY_REJECTIONS = 36;
@@ -89,6 +93,7 @@ export type PublicFeedReviewDraft = {
   returns: string;
   ask: string;
   suggest: string;
+  thanks?: string;
 };
 export type PendingPublicFeedDraft = {
   id: string;
@@ -97,8 +102,11 @@ export type PendingPublicFeedDraft = {
   firstComment?: string;
   question?: string;
   suggestion?: string;
+  thanks?: string;
   decisionMoves?: string[];
   angle?: string;
+  conversationStyle?: PublicFeedConversationStyle;
+  tradeKey?: string;
 };
 const latestIndex = `${PREFIX}latest/`;
 const profileIndex = (handle: string, activity?: PublicFeedActivity) =>
@@ -380,10 +388,15 @@ export function finishPublicFeedLease(lease: Lease, completed: boolean, deadline
   });
 }
 
-export async function readPublicSavedThread(id: string, deadline: number): Promise<SavedPublicThread | null> {
+export async function readPublicSavedThread(
+  id: string, deadline: number, { fallbackToPublished = false } = {},
+): Promise<SavedPublicThread | null> {
   if (!PUBLIC_POST_ID.test(id)) return null;
   const thread = (await getJson<ThreadObject>(threadKey(id), deadline))?.value;
-  return thread?.id === id ? thread : null;
+  if (thread?.id === id) return thread;
+  if (!fallbackToPublished || PREFIX === PUBLISHED_PREFIX) return null;
+  const published = (await getJson<ThreadObject>(`${PUBLISHED_PREFIX}threads/${id}.json`, deadline))?.value;
+  return published?.id === id ? published : null;
 }
 
 function peerIndexes(handle: string) {
@@ -466,22 +479,27 @@ export async function rememberPublicFeedReviewDraft(draft: PublicFeedReviewDraft
   await putDraftJson(recentDraftsKey, next.length > DRAFT_WINDOW ? next.slice(-DRAFT_WINDOW) : next, deadline);
 }
 
-export async function readPendingPublicFeedDraft(id: string, deadline: number): Promise<PendingPublicFeedDraft | null> {
+export async function readPendingPublicFeedDraft(
+  id: string, deadline: number, style?: PublicFeedConversationStyle,
+): Promise<PendingPublicFeedDraft | null> {
   if (!PUBLIC_POST_ID.test(id)) return null;
-  const draft = (await getJson<PendingPublicFeedDraft>(pendingDraftKey(id), deadline))?.value;
+  const draft = (await getJson<PendingPublicFeedDraft>(pendingDraftKey(id, style), deadline))?.value;
   return draft?.id === id ? draft : null;
 }
 
 export async function writePendingPublicFeedDraft(draft: PendingPublicFeedDraft, deadline: number): Promise<void> {
   if (!PUBLIC_POST_ID.test(draft.id)) throw new Error('Invalid public portfolio feed draft');
-  await putDraftJson(pendingDraftKey(draft.id), draft, deadline);
+  await putDraftJson(pendingDraftKey(draft.id, draft.conversationStyle), draft, deadline);
 }
 
-export async function clearPendingPublicFeedDraft(id: string, deadline: number): Promise<void> {
+export async function clearPendingPublicFeedDraft(
+  id: string, deadline: number, style?: PublicFeedConversationStyle,
+): Promise<void> {
   if (!PUBLIC_POST_ID.test(id)) return;
-  const current = await getJson<PendingPublicFeedDraft>(pendingDraftKey(id), deadline);
+  const key = pendingDraftKey(id, style);
+  const current = await getJson<PendingPublicFeedDraft>(key, deadline);
   if (!current) return;
-  await putJson(pendingDraftKey(id), { id, opener: '' }, deadline, current.etag);
+  await putJson(key, { id, opener: '' }, deadline, current.etag);
 }
 
 export type PublicFeedControlView = {
