@@ -60,7 +60,9 @@ const AuthPageShell: React.FC<AuthPageShellProps> = ({
   }, []);
 
   return (
+    // data-nosnippet: Google was quoting the buttons in search results instead of the page's description.
     <div
+      data-nosnippet=""
       className={`auth-page myinv-page myinv-page--accent${wide ? ' auth-page--wide' : ''}${
         rootClassName ? ` ${rootClassName}` : ''
       }`}
