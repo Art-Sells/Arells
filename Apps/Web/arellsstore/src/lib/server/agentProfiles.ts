@@ -51,7 +51,7 @@ const RESERVED_HANDLES = new Set([
   'earn-money-weekly', 'favicon', 'feed-status', 'forgot-password', 'home', 'images', 'index', 'login', 'logout', 'metrics',
   'my-account', 'my-character', 'my-characters', 'my-financial-benefits', 'my-investments', 'my-portfolio',
   'my-portfolio-preview', 'my-weekly-earnings', 'privacy', 'contact',
-  'reset-password', 'robots', 'settings', 'signin', 'signup', 'sitemap', 'terms', 'thebitcoinalienrace',
+  'reset-password', 'robots', 'scafmtest', 'settings', 'signin', 'signup', 'sitemap', 'terms', 'thebitcoinalienrace',
   'vavity', 'verify', 'bitcoin', 'bitcoin-cash', 'ethereum', 'bnb', 'solana', 'tron', 'cardano',
   'stellar', 'chainlink', 'dogecoin', 'xrp', 'amazon', 'alphabet', 'apple', 'microsoft', 'nvidia',
   'spacex',
