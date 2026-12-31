@@ -43,7 +43,7 @@
   }
   
   #back-to-home {
-  background: black;
+  background: var(--night-surface, #141414);
   text-decoration: none;
   color: white;
   font-weight: 200;
