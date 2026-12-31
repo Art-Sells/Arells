@@ -11,7 +11,7 @@ function returnPage(result: string, targetOrigin: string) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Connection</title></head>
-<body style="background:#0a0a0a;color:#fff;font-family:Arial,sans-serif;">
+<body style="background:#141414;color:#fff;font-family:Arial,sans-serif;">
 <script>
 (function () {
   var result = ${JSON.stringify(result)};

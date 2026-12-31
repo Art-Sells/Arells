@@ -107,7 +107,7 @@ body {
 :root {
 	color-scheme: dark;
 	--night-bg: var(--night-surface);
-	--night-surface: #0a0a0a;
+	--night-surface: #141414;
 	--night-text: #ffffff;
 	--night-muted: #c0c0c0;
 	--night-subtle: #a0a0a0;
@@ -249,7 +249,7 @@ body {
 	width: 56px;
 	height: 56px;
 	border-radius: 10px;
-	background: rgba(0, 0, 0, 0.4) !important;
+	background: color-mix(in srgb, var(--night-surface) 40%, transparent) !important;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -268,7 +268,7 @@ body {
 .about-icon-button:visited {
 	outline: none;
 	box-shadow: none;
-	background: rgba(0, 0, 0, 0.95) !important;
+	background: color-mix(in srgb, var(--night-surface) 95%, transparent) !important;
 	color: inherit !important;
 }
 
@@ -3725,12 +3725,12 @@ a.asset-alien-photo-hit {
 	border-radius: 200px;
 	padding: 6px 10px;
 	border: 1px solid #333;
-	background: #202020;
+	background: var(--night-surface);
 	color: #f5f5f5;
 	text-decoration: none;
 	font-size: 12px;
 	font-weight: 400;
-	/* No transition on background/color/border: avoids production FOUC easing from base #202020 into accents. */
+	/* No transition on background/color/border: avoid easing from the neutral fill into accents on load. */
 	transition: opacity 0.5s ease, transform 0.5s ease;
 }
 
@@ -5093,7 +5093,7 @@ a.asset-action-button--myinv-asset-link {
 	border-radius: 6px;
 	padding: 6px 10px;
 	border: 1px solid #333;
-	background: #202020;
+	background: var(--night-surface);
 	color: #f5f5f5;
 	box-shadow: none;
 	font-size: 12px;
@@ -6323,7 +6323,7 @@ a.asset-action-button--myinv-asset-link {
 }
 
 .arells-signin-confirm {
-	background: rgba(0, 0, 0, 0.82);
+	background: color-mix(in srgb, var(--night-surface) 82%, transparent);
 	color: #fff;
 	border-color: rgba(0, 0, 0, 0.28);
 }
@@ -11713,7 +11713,7 @@ a.myinv-about-button:focus-visible {
 	box-sizing: border-box;
 	flex-shrink: 0;
 	border-radius: 5px;
-	background: rgba(0, 0, 0, 0.4) !important;
+	background: color-mix(in srgb, var(--night-surface) 40%, transparent) !important;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -11732,7 +11732,7 @@ a.myinv-about-button:focus-visible {
 .growth-metrics-home-button:visited {
 	outline: none;
 	box-shadow: none;
-	background: rgba(0, 0, 0, 0.95) !important;
+	background: color-mix(in srgb, var(--night-surface) 95%, transparent) !important;
 	color: inherit !important;
 }
 

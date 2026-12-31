@@ -97,7 +97,7 @@ function Card({ card, photo }: { card: ShareCard; photo: string }) {
     }}>
       <div style={{
         display: 'flex', flexShrink: 0, width: PHOTO, height: PHOTO, borderRadius: '50%',
-        border: `${RING}px solid #404040`, overflow: 'hidden', background: '#0a0a0a',
+        border: `${RING}px solid #404040`, overflow: 'hidden', background: '#141414',
       }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- drawn into the PNG, never sent to a browser */}
         <img src={photo} alt="" width={PHOTO - RING * 2} height={PHOTO - RING * 2}
