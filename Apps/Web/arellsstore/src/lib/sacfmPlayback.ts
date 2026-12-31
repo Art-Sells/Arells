@@ -59,12 +59,12 @@ const ORIGINAL_PREVIEW_REVISIONS = new Set([
 
 // The same footage now starts 4.5 seconds earlier. Keep centisecond precision at cue boundaries.
 const shiftToSeasonOne = (time: number) => (Math.round(time * 100) - 450) / 100;
-const SEASON_ONE_CUES = PREVIEW_CUES.map(({ start, end, wordStarts, ...cue }) => ({
-  ...cue,
-  start: shiftToSeasonOne(start),
-  end: shiftToSeasonOne(end),
-  wordStarts: wordStarts.map(shiftToSeasonOne),
-}));
+const SEASON_ONE_CUES = PREVIEW_CUES.map(({ start, end, wordStarts, ...cue }, index) =>
+  index === 0
+    // The opening sigh and breath aren't dialogue. “My” begins at 6.24s on this cut.
+    ? { ...cue, start: 6.24, end: 7.72, wordStarts: [6.24, 6.46, 7.12, 7.33, 7.43] }
+    : { ...cue, start: shiftToSeasonOne(start), end: shiftToSeasonOne(end), wordStarts: wordStarts.map(shiftToSeasonOne) },
+);
 
 /** Cues are cut-specific: never show the wrong speaker for an unreviewed video. */
 export function sacfmDialogueCues(id: string, revision?: string): readonly DialogueCue[] {

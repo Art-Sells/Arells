@@ -6,6 +6,7 @@
  *   node scripts/make-sacfm-video.cjs publish    serves the staged S3 video on /SACFMtest
  *   node scripts/make-sacfm-video.cjs score <soundtrack.wav> [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]   adds titles and music without AI
  *   node scripts/make-sacfm-video.cjs publish-score [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]            serves the corresponding finished cut on /SACFMtest
+ *   node scripts/make-sacfm-video.cjs smooth | publish-smooth  stages or serves the audio-only repair of the reviewed Season One cut
  * No clips, output videos, or render job files are written to local disk.
  */
 const { randomUUID } = require('node:crypto');
@@ -18,6 +19,7 @@ const { verifiedSacfmFacts, draftSacfmDialogue, readOrStageSacfmDialogue } = req
 const { phoneCallPrompts } = require('./sacfm-phone-prompt.cjs');
 const { joinPhoneClips } = require('./sacfm-video-stream.cjs');
 const { finishSacfmVideo, inspectVideo } = require('./sacfm-video-finish.cjs');
+const { smoothSacfmAudio } = require('./sacfm-video-smooth.cjs');
 
 const API = 'https://genmagic.co/api/v1/videos';
 const MODEL = 'bytedance/seedance-2.0-mini';
@@ -38,6 +40,16 @@ const sourceRevisionFor = (option) => {
 const scoredRevision = (sourceRevision) => `${sourceRevision}-season-one-score-v1`;
 // Both v4 and v5 have speech-free handles at the file join. This is separate from the pause rendered inside v5.
 const JOIN_REACTION_BEAT = { tailStart: 14.75, headLength: 0.25, extraSeconds: 0.25 };
+const REVIEWED_SCORE = scoredRevision(CLOSING_ONLY_REVISION);
+const ROOM_TONE_MIX = 'room-tone-v1';
+const ROOM_TONE_STAGE = `${REVIEWED_SCORE}-${ROOM_TONE_MIX}`;
+// Reviewed against the finished cut: three in-clip cuts and the padded join around 19.92s.
+const ROOM_TONE_SEAMS = [
+  { start: 12.09, end: 12.24, handle: .065 },
+  { start: 19.57, end: 20.23, handle: .16 },
+  { start: 22.30, end: 22.44, handle: .04 },
+  { start: 31.13, end: 31.29, handle: .065 },
+];
 
 const agent = (id, name) => ({
   id, author: { handle: `market-${id}`, name, avatarUrl: `/api/public-portfolio-avatar?id=${id}&v=2` },
@@ -230,6 +242,26 @@ async function score(server, soundtrackPath, sourceRevision) {
   console.log(`Staged the ${actual.toFixed(2)}s cut with separate titles and music in private S3. No new AI render.`);
 }
 
+async function smooth(server) {
+  const remote = remoteFiles(server);
+  const [source, metadata] = await Promise.all([
+    remote.read(staging('video.mp4', REVIEWED_SCORE)),
+    remote.read(staging('conversation.json', REVIEWED_SCORE)),
+  ]);
+  const original = parse(metadata);
+  if (!source?.length || original?.revision !== REVIEWED_SCORE || original.id !== CONVERSATION.id) {
+    throw new Error('The reviewed Season One cut is not available in S3.');
+  }
+  const video = await smoothSacfmAudio(source, ROOM_TONE_SEAMS);
+  validateCut(video, original.finishing?.duration);
+  await remote.put(staging('video.mp4', ROOM_TONE_STAGE), video);
+  await remote.put(staging('conversation.json', ROOM_TONE_STAGE), JSON.stringify({
+    ...original,
+    finishing: { ...original.finishing, audioMix: ROOM_TONE_MIX },
+  }, null, 2));
+  console.log('Staged the audio-only room-tone mix in private S3. The video frames and timecodes are unchanged.');
+}
+
 function validateCut(video, expectedDuration) {
   const { picture, sound, duration } = inspectVideo(video);
   const complete = (stream) => Math.abs(Number(stream?.duration) - expectedDuration) <= 0.6;
@@ -240,15 +272,20 @@ function validateCut(video, expectedDuration) {
   return duration;
 }
 
-async function publish(server, revision = REVISION) {
+async function publish(server, revision = REVISION, audioMix) {
   const remote = remoteFiles(server);
+  const rendered = audioMix ? `${revision}-${audioMix}` : revision;
   const [video, metadata] = await Promise.all([
-    remote.read(staging('video.mp4', revision)),
-    remote.read(staging('conversation.json', revision)),
+    remote.read(staging('video.mp4', rendered)),
+    remote.read(staging('conversation.json', rendered)),
   ]);
   if (!video?.length || !metadata?.length) throw new Error('No new video is ready in S3.');
   const expected = parse(metadata);
   if (expected?.revision !== revision || expected.id !== CONVERSATION.id) throw new Error('Unexpected staged transcript.');
+  if (audioMix && (expected.finishing?.audioMix !== audioMix ||
+      parse(await remote.read('conversation.json'))?.revision !== revision)) {
+    throw new Error('The audio-only repair does not match the currently published cut.');
+  }
   const duration = validateCut(video, revision === REVISION ? 2 * CLIP_SECONDS : expected.finishing?.duration);
   // The page finds videos by conversation.json, so the video goes first.
   await remote.put('video.mp4', video);
@@ -292,7 +329,9 @@ async function main() {
   if (process.argv[2] === 'publish-score' && process.argv.length <= 4 && sourceRevisionFor(process.argv[3])) {
     return publish(loadServer(), scoredRevision(sourceRevisionFor(process.argv[3])));
   }
-  throw new Error('Use "check", "draft", "make", "publish", "score <soundtrack.wav> [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]" or "publish-score [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]".');
+  if (process.argv.length === 3 && process.argv[2] === 'smooth') return smooth(loadServer());
+  if (process.argv.length === 3 && process.argv[2] === 'publish-smooth') return publish(loadServer(), REVIEWED_SCORE, ROOM_TONE_MIX);
+  throw new Error('Use "check", "draft", "make", "publish", "score <soundtrack.wav> [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]", "publish-score [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]", "smooth" or "publish-smooth".');
 }
 
 main().catch((error) => {

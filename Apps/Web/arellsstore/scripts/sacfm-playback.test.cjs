@@ -60,7 +60,7 @@ test('date and time fade in sequence on the media clock without overlapping', ()
   }
 });
 
-test('the single Season One title is gone at 4.5s, and cues move up by the same amount', () => {
+test('the single Season One title is gone at 4.5s, without changing later cue offsets', () => {
   assert.equal(playback.sacfmTitleCards(titles, revision), titles);
   assert.equal(playback.sacfmTitleCards(undefined, seasonRevision), undefined);
   for (const [time, opacity] of [[0, 0], [1, .5], [2, 1], [2.5, 1], [3.5, .5], [4.5, 0], [5.5, 0]]) {
@@ -68,7 +68,7 @@ test('the single Season One title is gone at 4.5s, and cues move up by the same 
   }
   const shifted = playback.sacfmDialogueCues(id, seasonRevision);
   assert.equal(shifted.length, cues.length);
-  for (const [index, original] of cues.entries()) {
+  for (const [index, original] of [...cues.entries()].slice(1)) {
     const cue = shifted[index];
     assert.equal(cue.speaker, original.speaker);
     assert.equal(cue.text, original.text);
@@ -77,9 +77,16 @@ test('the single Season One title is gone at 4.5s, and cues move up by the same 
     assert.equal(cue.end, shift(original.end));
     assert.deepEqual(Array.from(cue.wordStarts), Array.from(original.wordStarts, shift));
   }
-  assert.equal(playback.visibleDialogueAt(shifted, 4.81), null);
-  assert.equal(playback.visibleDialogueAt(shifted, 4.82).text, 'My');
   assert.equal(playback.visibleDialogueAt(shifted, 32.55).text, 'Thanks for talking it');
+});
+
+test('the opening sigh stays caption-free, then the words appear as spoken', () => {
+  const seasonCues = playback.sacfmDialogueCues(id, seasonRevision);
+  for (const [time, text] of [[4.5, null], [4.82, null], [5.75, null], [6.23, null],
+    [6.24, 'My'], [6.45, 'My'], [6.46, 'My investment'], [7.12, 'My investment took'],
+    [7.33, 'My investment took a'], [7.43, 'My investment took a hit.'], [7.72, null]]) {
+    assert.equal(playback.visibleDialogueAt(seasonCues, time)?.text ?? null, text, `dialogue at ${time}s`);
+  }
 });
 
 test('only the measured cut trims ten source pixels off each side', () => {
