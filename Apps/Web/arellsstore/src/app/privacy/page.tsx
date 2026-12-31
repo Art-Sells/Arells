@@ -8,7 +8,7 @@ const description =
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description,
-  robots: { index: true, follow: true },
+  robots: { index: false, follow: true },
   alternates: {
     canonical: '/privacy',
   },

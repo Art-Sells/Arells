@@ -7,7 +7,7 @@ const description = 'Contact Arells — questions or concerns about the platform
 export const metadata: Metadata = {
   title: 'Contact',
   description,
-  robots: { index: true, follow: true },
+  robots: { index: false, follow: true },
   alternates: {
     canonical: '/contact',
   },

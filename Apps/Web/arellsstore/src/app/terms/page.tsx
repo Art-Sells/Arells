@@ -8,7 +8,7 @@ const description =
 export const metadata: Metadata = {
   title: 'Terms of Use',
   description,
-  robots: { index: true, follow: true },
+  robots: { index: false, follow: true },
   alternates: {
     canonical: '/terms',
   },

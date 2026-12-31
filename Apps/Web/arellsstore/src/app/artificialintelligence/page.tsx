@@ -9,6 +9,7 @@ const description = 'Watch Artificial Intelligence: Season One by Arells on YouT
 export const metadata: Metadata = {
   title,
   description,
+  robots: { index: true, follow: true },
   alternates: { canonical: '/artificialintelligence' },
   openGraph: {
     title,
