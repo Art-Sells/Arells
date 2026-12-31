@@ -43,7 +43,7 @@ const ContactPageClient = () => {
     if (typeof document === 'undefined') return;
     const prevHtml = document.documentElement.style.getPropertyValue('--app-bg');
     const prevBody = document.body.style.getPropertyValue('--app-bg');
-    const bg = 'var(--page-accent-tint)';
+    const bg = 'var(--night-bg)';
     document.documentElement.style.setProperty('--app-bg', bg);
     document.body.style.setProperty('--app-bg', bg);
     document.documentElement.style.backgroundColor = bg;

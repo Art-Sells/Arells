@@ -24,6 +24,7 @@
 - https://arells.com/about
 - https://arells.com/vavity
 - https://arells.com/blog
+- https://arells.com/blog/ai-scared-the-market-in-2026
 - https://arells.com/blog/why-we-fear-ai-with-our-money
 
 ## Machine-readable discovery
