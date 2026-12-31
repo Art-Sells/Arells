@@ -4,8 +4,8 @@
  *   node scripts/make-sacfm-video.cjs draft      generates and stages only the unpublished agent dialogue
  *   node scripts/make-sacfm-video.cjs make       uses that dialogue (drafting it if needed) and renders to private S3
  *   node scripts/make-sacfm-video.cjs publish    serves the staged S3 video on /SACFMtest
- *   node scripts/make-sacfm-video.cjs score <soundtrack.wav> [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]   adds titles and music without AI
- *   node scripts/make-sacfm-video.cjs publish-score [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]            serves the corresponding finished cut on /SACFMtest
+ *   node scripts/make-sacfm-video.cjs score <soundtrack.wav> [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7|--reuse-v8]   adds titles and music without AI
+ *   node scripts/make-sacfm-video.cjs publish-score [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7|--reuse-v8]            serves the corresponding finished cut on /SACFMtest
  *   node scripts/make-sacfm-video.cjs smooth | publish-smooth  stages or serves the audio-only repair of the reviewed Season One cut
  * No clips, output videos, or render job files are written to local disk.
  */
@@ -28,7 +28,8 @@ const POLL_LIMIT_MS = 15 * 60_000;
 const LEGACY_REVISION = 'phone-conversation-v3';
 const OPENING_REVISION = 'phone-conversation-v4';
 const CLOSING_ONLY_REVISION = 'phone-conversation-v5';
-const REVISION = 'phone-conversation-v8';
+const LAST_PHONE_REVISION = 'phone-conversation-v8';
+const REVISION = 'screen-conversation-v9';
 const sourceRevisionFor = (option) => {
   if (option === undefined) return REVISION;
   if (option === '--reuse-v3') return LEGACY_REVISION;
@@ -36,6 +37,7 @@ const sourceRevisionFor = (option) => {
   if (option === '--reuse-v5') return CLOSING_ONLY_REVISION;
   if (option === '--reuse-v6') return 'phone-conversation-v6';
   if (option === '--reuse-v7') return 'phone-conversation-v7';
+  if (option === '--reuse-v8') return LAST_PHONE_REVISION;
 };
 const scoredRevision = (sourceRevision) => `${sourceRevision}-season-one-score-v1`;
 // Both v4 and v5 have speech-free handles at the file join. This is separate from the pause rendered inside v5.
@@ -61,7 +63,7 @@ const CONVERSATION = {
   id: 'fa9c5148de48554b2e7f88524ff80b37',
   poster: A.author,
   responder: B.author,
-  setting: 'Phone call: outside a school, and on old stone steps',
+  setting: 'Conversation: outside a school, and on old stone steps',
 };
 
 function loadServer() {
@@ -196,8 +198,9 @@ async function readVerifiedFacts(server) {
   return verifiedSacfmFacts(server, thread, A.author.handle, B.author.handle);
 }
 
+// The staging change only affects the visuals. Keep the same validated dialogue across both render revisions.
 const stageDialogue = (server, remote, facts) =>
-  readOrStageSacfmDialogue(remote, staging('dialogue.json'), () => draftSacfmDialogue(server, facts));
+  readOrStageSacfmDialogue(remote, staging('dialogue.json', LAST_PHONE_REVISION), () => draftSacfmDialogue(server, facts));
 
 async function make(server) {
   const remote = remoteFiles(server);
@@ -331,7 +334,7 @@ async function main() {
   }
   if (process.argv.length === 3 && process.argv[2] === 'smooth') return smooth(loadServer());
   if (process.argv.length === 3 && process.argv[2] === 'publish-smooth') return publish(loadServer(), REVIEWED_SCORE, ROOM_TONE_MIX);
-  throw new Error('Use "check", "draft", "make", "publish", "score <soundtrack.wav> [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]", "publish-score [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7]", "smooth" or "publish-smooth".');
+  throw new Error('Use "check", "draft", "make", "publish", "score <soundtrack.wav> [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7|--reuse-v8]", "publish-score [--reuse-v3|--reuse-v4|--reuse-v5|--reuse-v6|--reuse-v7|--reuse-v8]", "smooth" or "publish-smooth".');
 }
 
 main().catch((error) => {

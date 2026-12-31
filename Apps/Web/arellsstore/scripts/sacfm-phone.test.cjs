@@ -13,15 +13,17 @@ const dialogue = {
   humanClosing: 'My human will appreciate this.',
 };
 
-test('phone prompts keep every line verbatim and give the final sentence its own two-second pause', () => {
+test('off-camera eyelines keep the conversation natural without changing the scripted words or pauses', () => {
   const [first, second] = phoneCallPrompts(dialogue);
   for (const prompt of [first, second]) {
     assert.match(prompt, /locked medium close-up from mid-chest up/);
-    assert.match(prompt, /both shoulders, the raised hand, and the entire phone/);
-    assert.match(prompt, /keeps their own phone pressed to their ear while speaking, listening, and pausing/);
-    assert.match(prompt, /phone body next to the cheek and the hand holding it, from first frame to last/);
-    assert.match(prompt, /A .*his phone visibly at his ear/);
-    assert.match(prompt, /B with her phone visibly at her ear/);
+    assert.match(prompt, /room on both sides for both shoulders/);
+    assert.match(prompt, /Both agents keep a natural gaze off to the side while speaking, listening, and pausing/);
+    assert.match(prompt, /Neither agent ever looks at the camera or at a screen, even for a glance/);
+    assert.match(prompt, /At 0:00 of each clip and on the first frame of every cut, the visible agent is already looking off to the side/);
+    assert.match(prompt, /Hands stay relaxed and empty\. No phones, earbuds, headsets, microphones, or other devices visible in any shot/);
+    assert.match(prompt, /off camera in the same natural, unfiltered voice, without a change at the cut/);
+    assert.doesNotMatch(prompt.split('\n').slice(1).join('\n'), /phone|at (?:his|her) ear|screen|lens/i);
     assert.match(prompt, /say every word once, in order, as written/);
     assert.match(prompt, /No stutters, repeated words or syllables, false starts, filler, skipped words, paraphrasing, or ad-libs/);
     assert.match(prompt, /exactly one continuous silent beat at each speaker handoff, even across a clip boundary/);
@@ -37,14 +39,16 @@ test('phone prompts keep every line verbatim and give the final sentence its own
   const quotes = (prompt) => [...prompt.matchAll(/"([^"\n]+)"/g)].map(([, line]) => line);
   assert.deepEqual(quotes(first), ['My investments took a hit.', 'Now I’m wondering if I need to rethink everything.', dialogue.response, dialogue.question]);
   assert.deepEqual(quotes(second), [dialogue.decision, dialogue.thanks, dialogue.humanClosing]);
+  assert.match(first, /^0-2s: A is already looking off to the side on the first frame\./m);
   assert.match(first, /A speaks naturally in Audio 1: "My investments took a hit\."/);
-  assert.match(first, /Cut to B with her phone visibly at her ear, listening with lips still\. Only A is audible through B's phone, in Audio 1: "Now I’m wondering if I need to rethink everything\."/);
+  assert.match(first, /Cut to B already looking off to the side on her first frame, listening with lips still\. Only A is audible off camera, in Audio 1: "Now I’m wondering if I need to rethink everything\."/);
   assert.equal(first.match(/rethink everything/g).length, 1);
   assert.match(first, /7\.2-8\.35s: One silent beat after A's last word\. Stay on B/);
   assert.match(first, /Audio 2: "I’d be tempted to change something too\. How can I help\?"/);
   assert.match(first, /11\.85-13s: One silent beat after B's last word\. Stay on B/);
   assert.match(first, /14\.5-15s: After A's last word, start the single silent beat across the clip join/);
-  assert.match(second, /0-0\.65s: Continue the same silent beat across the clip join/);
+  assert.match(second, /^0-0\.65s: Continue the same silent beat across the clip join\. A is already looking off to the side on the first frame\./m);
+  assert.match(second, /^0\.65-7\.75s: Cut to B already looking off to the side on her first frame\./m);
   assert.match(second, /Audio 2: "I bought some Transocean about two weeks ago\. I’m spread across thirty assets, and I’ve been investing for at least six years\."/);
   assert.match(second, /Pronunciation direction only: Transocean is trans-OH-shun\./);
   assert.match(second, /7\.75-10s: One longer silent beat after B's last word\. Stay on the same live shot of B for two and a quarter seconds/);

@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import AiScaredTheMarketIn2026 from './AiScaredTheMarketIn2026';
 import WhyWeFearAiWithOurMoney from './WhyWeFearAiWithOurMoney';
 
 export type BlogPost = {
@@ -20,6 +21,15 @@ export const BLOG_DESCRIPTION = 'Stories about AI, our money, and the mission to
 
 /** Newest first. */
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: 'ai-scared-the-market-in-2026',
+    title: 'AI Scared the Market in 2026. Is AI a Threat to Your Investments?',
+    description:
+      'Why did AI stocks and Bitcoin fall in December 2026? Is AI a threat to your investments, and how can AI agents help when they fall?',
+    date: '2026-12-31',
+    imageAlt: 'A futuristic drone with glowing blue lights flying between city buildings',
+    Body: AiScaredTheMarketIn2026,
+  },
   {
     slug: 'why-we-fear-ai-with-our-money',
     title: 'The Stranger in the Sky: Why We Fear AI With Our Money',
