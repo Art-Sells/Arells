@@ -1,6 +1,7 @@
-/* Home is plain black, signed in or out, including behind overscroll. !important beats the inline
-   tint pages set on body, and stops applying on leaving Home so other pages keep their color. */
-body:has(#overlayy) {
+/* Home and feed status use the off-black base even behind overscroll. Override the inline tint
+   other pages set on body only while one of these pages is active. */
+body:has(#overlayy),
+body:has(.feed-status-page) {
 	--app-bg: var(--night-bg) !important;
 }
 
@@ -105,7 +106,7 @@ body {
 /* Permanent night mode: every page reads these; there is no light theme. */
 :root {
 	color-scheme: dark;
-	--night-bg: #000000;
+	--night-bg: var(--night-surface);
 	--night-surface: #0a0a0a;
 	--night-text: #ffffff;
 	--night-muted: #c0c0c0;
@@ -115,7 +116,7 @@ body {
 	--night-loss: #ff6b6b;
 	--myinv-asset-border-opacity: 0.3;
 	--about-card-opacity: 0.8;
-	--page-accent-tint: color-mix(in srgb, var(--myinv-accent-color) 14%, var(--night-bg));
+	--page-accent-tint: color-mix(in srgb, var(--myinv-accent-color) 14%, #000);
 	--button-border-gradient: conic-gradient(
 		from 0deg at 50% 50%,
 		rgba(255, 0, 120, 0.95),
@@ -218,7 +219,7 @@ body {
 	padding-top: 15px;
 }
 
-/* About only: full black like the page behind it, with words the color of Home's posts. Buttons keep the accent. */
+/* About only: match the off-black page behind it. Words and buttons keep their existing colors. */
 .about-page:not(.privacy-page) .about-card {
 	background: var(--night-bg);
 }
