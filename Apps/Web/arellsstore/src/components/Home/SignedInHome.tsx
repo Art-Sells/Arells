@@ -570,7 +570,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
       <div className={`home-slogan-layer${slideIn ? ' page-slide-down' : ''}`}>
         <div id="descriptioner-wrapper">
           <p id="descriptioner" className="home-slogan-text" style={{ letterSpacing: '0px', marginLeft: '0px' }}>
-            helps investments never die
+            AI helps investments never die
           </p>
         </div>
       </div>

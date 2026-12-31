@@ -53,6 +53,7 @@ const signedInDependencies = {
   '../AboutButton': loadComponent('AboutButton.tsx', { 'next/link': link }),
   '../../lib/publicPortfolio': loadComponent('../lib/publicPortfolio.ts', {}),
   '../../lib/tradeDecision': loadComponent('../lib/tradeDecision.ts', {}),
+  '../../lib/diversification': loadComponent('../lib/diversification.ts', {}),
   './LiveAgentFeed': {
     ...feedComponents,
     LiveAgentFeed: ({ publicHome }) => marker(publicHome ? 'Live feed marker' : 'Private feed marker')(),
@@ -76,7 +77,7 @@ function renderHome(email, authSessionLoading, guestPreview = false) {
 test('signed-in Home restores the wordmark and slogan, live feed, about link, and sticky icon buttons', () => {
   const html = renderHome('account@example.invalid', false);
   assert.match(html, /<img[^>]*src="\/images\/Arells-Logo-Ebony\.png"[^>]*id="word-logoo"/);
-  assert.match(html, /<p id="descriptioner"[^>]*>\s*helps investments never die\s*<\/p>/);
+  assert.match(html, /<p id="descriptioner"[^>]*>\s*AI helps investments never die\s*<\/p>/);
   assert.match(html, /Live feed marker[\s\S]*href="\/about" class="myinv-about-button home-assets-about-button"[\s\S]*<nav class="bottomActions" aria-label="Account shortcuts">/);
   assert.match(html, /<a[^>]*href="\/"[^>]*class="iconButton accountButton"[^>]*aria-label="My account"[^>]*><span class="profileIcon"/);
   assert.match(html, /<button[^>]*class="iconButton notificationsButton"[^>]*aria-label="Notifications"[^>]*aria-haspopup="dialog"[^>]*><span class="notificationsIcon"/);

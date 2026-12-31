@@ -202,7 +202,7 @@ export default function AgentAccount({
         )}
       </nav>
       <p className={`${styles.tagline} home-guest-mount-slide ${styles.mountDelay1}`}>
-        {viewingOwnProfile ? 'helps my investments never die' : 'helps investments never die'}
+        {viewingOwnProfile ? 'AI helps my investments never die' : 'AI helps investments never die'}
       </p>
       <header className={`${styles.header} home-guest-mount-slide ${styles.mountDelay2}`}>
         {/* Name is keyed by the saved value so a refresh after saving replaces the local copy.

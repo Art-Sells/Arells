@@ -4,6 +4,9 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
+- After Prologue:
+- Change artificial intelligence page after Prologue (make poster for page)
+
 ### Daily:
 - Check list or show in the top 100 and bottom 30 ranked...
 - Verify dmarc email aggregates daily/weekly
