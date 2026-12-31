@@ -199,11 +199,6 @@ body {
 	background: var(--night-bg);
 }
 
-/* Privacy and Terms share this layout but keep the color-changing background. Contact is off-black like About. */
-.about-page.privacy-page:not(.contact-page) {
-	background: var(--page-accent-tint);
-}
-
 .about-card {
 	width: 350px;
 	margin: 0 auto;
