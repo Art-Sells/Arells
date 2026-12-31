@@ -1,6 +1,15 @@
-/* Same color-changing background as Home, including behind overscroll. */
+/* Stories keep the color-changing background, including behind overscroll. */
 :global(body):has(.page) {
   --app-bg: var(--page-accent-tint);
+}
+
+/* The blog list is off-black like Home and About. The second rule matches the icon button's fill to it. */
+:global(body):has(.frame) {
+  --app-bg: var(--night-bg) !important;
+}
+
+.page:has(.frame) {
+  --page-accent-tint: var(--night-bg);
 }
 
 .page {

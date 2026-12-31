@@ -199,11 +199,6 @@ body {
 	background: var(--night-bg);
 }
 
-/* Privacy, Terms and Contact share this layout but keep the color-changing background. */
-.about-page.privacy-page {
-	background: var(--page-accent-tint);
-}
-
 .about-card {
 	width: 350px;
 	margin: 0 auto;
@@ -738,7 +733,7 @@ body {
 }
 
 .home-loader-overlay.home-loader-overlay--about {
-	background: rgba(0, 0, 0, 0.98);
+	background: var(--night-bg);
 }
 
 .home-loader-overlay--about .home-loader-ring::before {

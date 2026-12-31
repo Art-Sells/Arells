@@ -8,6 +8,7 @@ import {
 import { buildWebPageJsonLd } from '../../lib/pageWebPageJsonLd';
 import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 import BlogStories from './BlogStories';
+import TopOnReload from './TopOnReload';
 import styles from './blog.module.css';
 
 const title = `${BLOG_TITLE} | Arells`;
@@ -26,6 +27,7 @@ export const metadata: Metadata = {
 export default function BlogPage() {
   return (
     <div className={styles.page}>
+      <TopOnReload />
       <Link href="/" className={`${styles.icon} page-slide-in`} aria-label="Arells home" />
       <main className={`${styles.content} ${styles.frame} page-slide-in`}>
         <h1 className={styles.blogTitle}>{BLOG_TITLE}</h1>

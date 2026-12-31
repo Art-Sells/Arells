@@ -8,6 +8,7 @@ import {
 } from '../../../content/blog';
 import { pageCanonicalUrl } from '../../../lib/pageWebPageJsonLd';
 import { getSiteMetadataBase } from '../../../lib/siteMetadataBase';
+import TopOnReload from '../TopOnReload';
 import styles from '../blog.module.css';
 
 type Props = { params: { slug: string } };
@@ -65,6 +66,7 @@ export default function BlogPostPage({ params }: Props) {
   const { Body } = post;
   return (
     <div className={styles.page}>
+      <TopOnReload />
       <Link href="/" className={`${styles.icon} page-slide-in`} aria-label="Arells home" />
       <main className={`${styles.content} page-slide-in`}>
         <article>
