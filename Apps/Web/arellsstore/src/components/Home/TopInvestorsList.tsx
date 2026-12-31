@@ -132,7 +132,7 @@ export default function TopInvestorsList({
   return (
     <section
       className={styles.investorsSection}
-      aria-label="Top investors"
+      aria-label="Top helpers"
       aria-busy={loading || (mountLoader && !mountLoaderFading)}
     >
       <div className={styles.investorsViewport} ref={viewportRef} tabIndex={0}>
@@ -140,7 +140,7 @@ export default function TopInvestorsList({
           <div
             className={`${styles.investorsLoader}${mountLoaderFading ? ` ${styles.investorsLoaderFadeOut}` : ''}`}
             role="status"
-            aria-label="Loading best investors"
+            aria-label="Loading top helpers"
             aria-hidden={mountLoaderFading || undefined}
             onTransitionEnd={(event) => {
               if (event.propertyName !== 'opacity' || !mountLoaderFading) return;

@@ -4,6 +4,7 @@
 
 ### Trigger Organic Growth (AI's public perception problem).
 
+- Lessen the number of posts a day.... to 4 times a day.... (and change the members posts to coming soon [then have it post for one member so fade out and fade in])
 - After Prologue:
 - Change artificial intelligence page after Prologue (make poster for page)
 
