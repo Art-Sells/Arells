@@ -501,7 +501,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
   const { unreadCount, onInboxViewed } = useAgentNotificationBadge(notificationsOpen);
   const connectionReturn = useRef<string | null | undefined>(undefined);
 
-  // When switching between HELPS and BEST INVESTORS, finish heighting up before expanding again.
+  // When switching sections, finish collapsing before expanding again.
   useEffect(() => {
     if (sectionCollapseDone) return;
     const t = window.setTimeout(() => setSectionCollapseDone(true), 750);
@@ -589,7 +589,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
         >
           {([
             { id: 'news', label: 'HELPS' },
-            { id: 'investors', label: 'BEST INVESTORS' },
+            { id: 'investors', label: 'TOP HELPERS' },
           ] as const).map((option) => (
             <button
               key={option.id}
