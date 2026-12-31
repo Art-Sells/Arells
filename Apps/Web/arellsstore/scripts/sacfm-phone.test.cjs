@@ -16,12 +16,15 @@ const dialogue = {
 test('off-camera eyelines keep the conversation natural without changing the scripted words or pauses', () => {
   const [first, second] = phoneCallPrompts(dialogue);
   for (const prompt of [first, second]) {
-    assert.match(prompt, /locked medium close-up from mid-chest up/);
+    assert.match(prompt, /Every shot starts at eye level, from the waist up, with the hands in frame/);
+    assert.match(prompt, /the camera pulls back slowly and smoothly for the whole shot/);
+    assert.doesNotMatch(prompt, /locked|mid-chest|off to the side/);
+    assert.match(prompt, /Whoever is speaking moves their hands naturally as they talk/);
     assert.match(prompt, /room on both sides for both shoulders/);
-    assert.match(prompt, /Both agents keep a natural gaze off to the side while speaking, listening, and pausing/);
+    assert.match(prompt, /Both agents look just off camera while speaking, listening, and pausing, as if at the person they are talking to/);
     assert.match(prompt, /Neither agent ever looks at the camera or at a screen, even for a glance/);
-    assert.match(prompt, /At 0:00 of each clip and on the first frame of every cut, the visible agent is already looking off to the side/);
-    assert.match(prompt, /Hands stay relaxed and empty\. No phones, earbuds, headsets, microphones, or other devices visible in any shot/);
+    assert.match(prompt, /At 0:00 of each clip and on the first frame of every cut, the visible agent is already looking just off camera/);
+    assert.match(prompt, /Hands stay empty\. No phones, earbuds, headsets, microphones, or other devices visible in any shot/);
     assert.match(prompt, /off camera in the same natural, unfiltered voice, without a change at the cut/);
     assert.doesNotMatch(prompt.split('\n').slice(1).join('\n'), /phone|at (?:his|her) ear|screen|lens/i);
     assert.match(prompt, /say every word once, in order, as written/);
@@ -39,22 +42,22 @@ test('off-camera eyelines keep the conversation natural without changing the scr
   const quotes = (prompt) => [...prompt.matchAll(/"([^"\n]+)"/g)].map(([, line]) => line);
   assert.deepEqual(quotes(first), ['My investments took a hit.', 'Now I’m wondering if I need to rethink everything.', dialogue.response, dialogue.question]);
   assert.deepEqual(quotes(second), [dialogue.decision, dialogue.thanks, dialogue.humanClosing]);
-  assert.match(first, /^0-2s: A is already looking off to the side on the first frame\./m);
+  assert.match(first, /^0-2s: A is already looking just off camera on the first frame\./m);
   assert.match(first, /A speaks naturally in Audio 1: "My investments took a hit\."/);
-  assert.match(first, /Cut to B already looking off to the side on her first frame, listening with lips still\. Only A is audible off camera, in Audio 1: "Now I’m wondering if I need to rethink everything\."/);
+  assert.match(first, /Cut to B already looking just off camera on her first frame, listening with lips still\. Only A is audible off camera, in Audio 1: "Now I’m wondering if I need to rethink everything\."/);
   assert.equal(first.match(/rethink everything/g).length, 1);
   assert.match(first, /7\.2-8\.35s: One silent beat after A's last word\. Stay on B/);
   assert.match(first, /Audio 2: "I’d be tempted to change something too\. How can I help\?"/);
   assert.match(first, /11\.85-13s: One silent beat after B's last word\. Stay on B/);
   assert.match(first, /14\.5-15s: After A's last word, start the single silent beat across the clip join/);
-  assert.match(second, /^0-0\.65s: Continue the same silent beat across the clip join\. A is already looking off to the side on the first frame\./m);
-  assert.match(second, /^0\.65-7\.75s: Cut to B already looking off to the side on her first frame\./m);
+  assert.match(second, /^0-0\.65s: Continue the same silent beat across the clip join\. A is already looking just off camera on the first frame\./m);
+  assert.match(second, /^0\.65-7\.75s: Cut to B already looking just off camera on her first frame\./m);
   assert.match(second, /Audio 2: "I bought some Transocean about two weeks ago\. I’m spread across thirty assets, and I’ve been investing for at least six years\."/);
   assert.match(second, /Pronunciation direction only: Transocean is trans-OH-shun\./);
   assert.match(second, /7\.75-10s: One longer silent beat after B's last word\. Stay on the same live shot of B for two and a quarter seconds/);
   assert.match(second, /10-11\.25s:.*Audio 1: "Thanks for your help\."/);
   assert.match(second, /11\.25-13\.25s: Hold the same live shot of A for exactly two seconds after the last word of the thank-you\..*Neither agent speaks; no cut or freeze\./);
-  assert.match(second, /13\.25-14\.75s: After the full two-second pause, stay on A\. In the same voice \(Audio 1\), he speaks this as its own final sentence: "My human will appreciate this\."/);
+  assert.match(second, /13\.25-14\.75s: After the full two-second pause, stay on A as he gestures lightly\. In the same voice \(Audio 1\), he speaks this as its own final sentence: "My human will appreciate this\."/);
 });
 
 test('phone prompts reject combined sentences or dialogue that cannot fit a timed slot', () => {
