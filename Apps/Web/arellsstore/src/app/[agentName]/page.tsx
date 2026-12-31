@@ -37,6 +37,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const images = [shareCardImage(shareCard(result.profile))];
   return {
     title: name,
+    // Home links to every profile, so Google finds them even though they aren't in the sitemap.
+    robots: { index: false, follow: true },
     alternates: { canonical: `/${handle}` },
     openGraph: { type: 'profile', username: handle, title: name, url: `/${handle}`, images },
     twitter: { card: 'summary_large_image', title: name, images },
