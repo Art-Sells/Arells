@@ -5,7 +5,7 @@ import { HOME_OG_IMAGE } from '../../lib/siteMetaDescriptions';
 
 const title = 'Sign in';
 const description =
-  'Sign in to help your investments never die.';
+  'Sign in to help your investments never die. Arells is on a mission to help investments never die. We are currently in Phase One of our mission.';
 
 export const metadata: Metadata = {
   title,
