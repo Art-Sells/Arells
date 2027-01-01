@@ -9,7 +9,7 @@ import { HOME_OG_IMAGE } from '../lib/siteMetaDescriptions';
 
 const title = 'Arells';
 const description =
-  'AI helps your investments never die. Powered by Vavity. Now in Phase One of the mission.';
+  'AI helps your investments never die. Arells is on a mission to help investments never die. We are currently in Phase One of our mission.';
 
 export const metadata: Metadata = {
   title,
@@ -37,7 +37,8 @@ const Home = async () => {
   return (
     <div id="overlayy">
       <main>
-        <div className="server-seo-summary">
+        {/* data-nosnippet: Google joined this hidden copy with the visible slogan, so results said it twice. */}
+        <div className="server-seo-summary" data-nosnippet="">
           <h1>{title}</h1>
           <p>{description}</p>
         </div>
