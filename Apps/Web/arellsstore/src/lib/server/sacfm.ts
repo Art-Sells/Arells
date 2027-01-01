@@ -1,5 +1,5 @@
 import type { FeedAuthor, FeedPerformance } from '../agentFeed';
-import type { TitleCards } from '../sacfmPlayback';
+import type { DialogueCue, TitleCards } from '../sacfmPlayback';
 import { getServerS3, getServerS3SignedGetUrl } from './awsS3';
 import { readPublicSavedThread } from './publicPortfolioFeedStore';
 import { s3BucketNameOrThrow } from './s3Bucket';
@@ -18,6 +18,7 @@ export type SacfmConversation = {
   lines: { handle: string; text: string }[];
   costCents: number;
   revision?: string;
+  dialogueCues?: readonly DialogueCue[];
   finishing?: { titleCards?: TitleCards };
 };
 export type SacfmVideo = SacfmConversation & { videoUrl: string };

@@ -84,14 +84,16 @@ test('the opening sigh stays caption-free, then the words appear as spoken', () 
   const seasonCues = playback.sacfmDialogueCues(id, seasonRevision);
   for (const [time, text] of [[4.5, null], [4.82, null], [5.75, null], [6.23, null],
     [6.24, 'My'], [6.45, 'My'], [6.46, 'My investment'], [7.12, 'My investment took'],
-    [7.33, 'My investment took a'], [7.43, 'My investment took a hit.'], [7.72, null]]) {
+    [7.33, 'My investment took a'], [7.43, 'My investment took a hit.'], [7.72, 'My investment took a hit.']]) {
     assert.equal(playback.visibleDialogueAt(seasonCues, time)?.text ?? null, text, `dialogue at ${time}s`);
   }
 });
 
-test('only the measured cut trims ten source pixels off each side', () => {
-  const scale = playback.sacfmPictureScale(id, seasonRevision);
-  assert.ok(Math.abs(864 / scale - 844) < 0.0001);
+test('only the measured cuts trim ten source pixels off each side', () => {
+  for (const cut of [seasonRevision, 'phone-conversation-v13-seedance-join-v1-season-one-score-v1']) {
+    const scale = playback.sacfmPictureScale(id, cut);
+    assert.ok(Math.abs(864 / scale - 844) < 0.0001);
+  }
   assert.equal(playback.sacfmPictureScale(id, revision), undefined);
   assert.equal(playback.sacfmPictureScale('unknown', seasonRevision), undefined);
 });
@@ -116,20 +118,84 @@ test('captions follow the audible speaker, including during listener shots', () 
 test('captions reveal individual words at their times without showing the rest of the line', () => {
   for (const [time, text] of [[9.31, null], [9.32, 'My'], [9.51, 'My'], [9.52, 'My investment'],
     [10.79, 'My investment took'], [11.39, 'My investment took a'], [11.54, 'My investment took a hit.'],
-    [12.14, null], [23.48, 'How can I help?'], [37.05, 'Thanks for talking it']]) {
+    [12.14, 'My investment took a hit.'], [23.48, 'How can I help?'], [37.05, 'Thanks for talking it']]) {
     assert.equal(playback.visibleDialogueAt(cues, time)?.text ?? null, text, `dialogue at ${time}s`);
   }
 });
 
+test('each speaker’s line stays until that speaker’s next first word', () => {
+  const timed = [
+    { start: 1, end: 2, speaker: 'poster', text: 'My loss.', wordStarts: [1, 1.15] },
+    { start: 3, end: 4, speaker: 'responder', text: 'I heard.', wordStarts: [3.1, 3.2] },
+    { start: 5, end: 6, speaker: 'poster', text: 'Thanks again.', wordStarts: [5.1, 5.25] },
+  ];
+  const text = (time, speaker) => playback.visibleDialogueAt(timed, time, speaker)?.text ?? null;
+  assert.equal(text(.99, 'poster'), null);
+  for (const time of [2, 2.5, 3, 3.1, 4, 5.099]) {
+    assert.equal(text(time, 'poster'), 'My loss.');
+  }
+  assert.equal(text(3.099, 'responder'), null);
+  assert.equal(text(3.1, 'responder'), 'I');
+  assert.equal(text(5.1, 'poster'), 'Thanks');
+  assert.equal(text(5.1, 'responder'), 'I heard.');
+  assert.equal(text(9, 'poster'), 'Thanks again.');
+  assert.equal(text(9, 'responder'), 'I heard.');
+});
+
+test('new render revisions use their own reviewed word timings and reject mismatched data', () => {
+  const reviewed = [
+    { start: 1, end: 2, speaker: 'poster', text: 'My loss.', wordStarts: [1, 1.15] },
+    { start: 3, end: 4, speaker: 'responder', text: 'I heard.', wordStarts: [3, 3.08] },
+  ];
+  assert.equal(playback.sacfmDialogueCues(id, 'new-cut', reviewed), reviewed);
+  assert.equal(playback.visibleDialogueAt(reviewed, 0.99), null);
+  assert.equal(playback.visibleDialogueAt(reviewed, 1.10).text, 'My');
+  assert.equal(playback.visibleDialogueAt(reviewed, 3.10).text, 'I heard.');
+  assert.equal(playback.validSacfmDialogueCues(reviewed, 3.98), false);
+  for (const bad of [[reviewed[0]], [...reviewed].reverse(),
+    [reviewed[0], { ...reviewed[1], wordStarts: [2.95, 4] }],
+    [reviewed[0], { ...reviewed[1], wordStarts: [3] }]]) {
+    assert.equal(playback.sacfmDialogueCues(id, 'new-cut', bad).length, 0);
+  }
+});
+
+test('the repaired Seedance cut keeps the opening sigh clear and holds the last words across the join', () => {
+  const cut = 'phone-conversation-v13-seedance-join-v1';
+  const reviewed = require(`./sacfm-cues/${cut}.json`);
+  assert.ok(playback.validSacfmDialogueCues(reviewed, 29.69));
+  const cues = playback.sacfmDialogueCues(id, cut, reviewed);
+  assert.equal(playback.visibleDialogueAt(cues, .8), null);
+  assert.equal(playback.visibleDialogueAt(cues, 1.07).text, 'My');
+  assert.equal(playback.visibleDialogueAt(cues, 14.6).text, 'What’d you already do?');
+  assert.equal(playback.visibleDialogueAt(cues, 14.8).speaker, 'responder');
+  assert.equal(playback.visibleDialogueAt(cues, 26.4).text, 'Thanks for sharing.');
+  assert.equal(playback.visibleDialogueAt(cues, 26.6).text, 'My human');
+});
+
+test('adding the Season One intro shifts the repaired cut’s dialogue and keeps its silent beats', () => {
+  const cut = 'phone-conversation-v13-seedance-join-v1';
+  const raw = require(`./sacfm-cues/${cut}.json`);
+  const scored = playback.offsetSacfmDialogueCues(raw, 4.5);
+  const revision = `${cut}-season-one-score-v1`;
+  const cues = playback.sacfmDialogueCues(id, revision, scored);
+  const intro = playback.sacfmTitleCards(publishedTitle, revision);
+  assert.equal(intro.date[0], 'SEASON ONE');
+  assert.equal(playback.titleOpacity(intro, 0, 4.5), 0);
+  assert.equal(playback.visibleDialogueAt(cues, 5.55), null);
+  assert.equal(playback.visibleDialogueAt(cues, 5.56).text, 'My');
+  assert.equal(playback.visibleDialogueAt(cues, 19.1).text, 'What’d you already do?');
+  assert.equal(playback.visibleDialogueAt(cues, 19.3).speaker, 'responder');
+  assert.equal(playback.visibleDialogueAt(cues, 30.9).text, 'Thanks for sharing.');
+  assert.equal(playback.visibleDialogueAt(cues, 31.1).text, 'My human');
+});
+
 test('dialogue follows the player and uses invisible phrases to reserve space as words appear', () => {
-  const states = [];
   const stateValues = [];
   const refs = [];
   const frames = new Map();
   let nextId = 0;
   let refIndex = 0;
   let stateIndex = 0;
-  let shown = null;
   let dispose;
   const element = (type, props) => ({ type, props });
   const { default: Player } = load('app/SACFMtest/ConversationPlayer.tsx', {
@@ -137,10 +203,7 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
       useState: (initial) => {
         const index = stateIndex++;
         if (!(index in stateValues)) stateValues[index] = initial;
-        return [stateValues[index], (value) => {
-          stateValues[index] = value;
-          if (index === 0) { shown = value; states.push(value?.text ?? null); }
-        }];
+        return [stateValues[index], (value) => { stateValues[index] = value; }];
       },
       useRef: (initial) => refs[refIndex++] ?? (refs[refIndex - 1] = { current: initial }),
       useEffect: (mount) => { const cleanup = mount(); if (cleanup) dispose = cleanup; },
@@ -156,10 +219,10 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
     cancelAnimationFrame: (key) => frames.delete(key),
   });
   const postedAt = '2026-12-30T20:00:00Z';
-  const renderPlayer = (titleCards = titles, pictureScale) => {
+  const renderPlayer = (titleCards = titles, pictureScale, playerCues = cues) => {
     refIndex = 0;
     stateIndex = 0;
-    return Player({ poster: { name: 'Poster' }, responder: { name: 'Reply' }, cues, titles: titleCards, postedAt, pictureScale });
+    return Player({ poster: { name: 'Poster' }, responder: { name: 'Reply' }, cues: playerCues, titles: titleCards, postedAt, pictureScale });
   };
   const scale = playback.sacfmPictureScale(id, seasonRevision);
   const [seasonVideo, seasonOverlay] = renderPlayer(seasonTitle, scale).props.children[0].props.children[0].props.children;
@@ -177,12 +240,14 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
     return slot;
   });
   const getDialogueBoxes = (profiles) => getDialogueSlots(profiles).map((slot) => slot.props.children[2]);
-  const assertDialogueLine = (profiles, playing) => {
+  const assertDialogueText = (posterText, replyText, profiles = renderPlayer().props.children[1]) =>
+    assert.deepEqual(Array.from(getDialogueBoxes(profiles), (node) => node.props.children), [posterText, replyText]);
+  const assertDialogueLine = (profiles, hidden) => {
     for (const slot of getDialogueSlots(profiles)) {
       const marker = slot.props.children[1];
       assert.equal(marker.props.className, 'dialoguePlaceholder');
       assert.equal(marker.props['aria-hidden'], 'true');
-      assert.equal(marker.props['data-playing'], playing);
+      assert.equal(marker.props['data-hidden'], hidden);
     }
   };
   assert.equal(initialProfiles.type, 'section');
@@ -202,13 +267,30 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
   assert.ok(initialProfiles.props.children.every((person) => person.props.children.every((node) => node?.type !== 'age')));
   assert.equal(props.controls, undefined);
   assert.equal(props.style, undefined);
+  assert.equal(props.autoPlay, true);
+  assert.equal(props.muted, true);
   assert.equal(props.playsInline, true);
   assert.equal(props.disablePictureInPicture, true);
   const cards = overlay.props.children;
   for (const card of cards) card.props.ref.current = { style: {} };
-  const video = { currentTime: 0, duration: 44, paused: false, seeking: false, ended: false, readyState: 4 };
+  const video = { currentTime: 0, duration: 44, muted: true, paused: true, seeking: false, ended: false, readyState: 4 };
   const event = { currentTarget: video };
+  video.pause = () => { video.paused = true; props.onPause(event); };
+  video.play = async () => {
+    if (video.ended) {
+      video.ended = false;
+      video.currentTime = 0;
+    }
+    video.paused = false;
+    props.onPlay(event);
+    props.onPlaying(event);
+  };
   props.ref.current = video;
+  const getControls = () => renderPlayer().props.children[0].props.children[1].props.children;
+  assert.equal(controls.props.children[0].props['aria-label'], 'Play', 'the fallback stays usable if autoplay is blocked');
+  assert.equal(controls.props.children[3].props['aria-label'], 'Unmute');
+  assert.equal(controls.props.children[3].props.children.type, 'svg');
+  assert.equal(controls.props.children[3].props.children.props['aria-hidden'], 'true');
   const seek = controls.props.children[1];
   assert.equal(seek.props.disabled, true);
   assert.equal(seek.props.style['--seek-progress'], '0%');
@@ -227,46 +309,75 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
     frames.delete(frame);
     call();
   };
-  props.onPlaying(event);
+  video.paused = false;
+  props.onTimeUpdate(event); // Autoplay can begin before React sees the play event.
+  const [pause, , , unmute] = getControls();
+  assert.equal(pause.props['aria-label'], 'Pause');
+  assert.equal(pause.props.children.type, 'svg');
+  unmute.props.onClick();
+  assert.equal(video.muted, false);
+  assert.equal(video.paused, false);
+  assert.equal(video.currentTime, 9.5);
+  props.onVolumeChange(event);
+  const mute = getControls()[3];
+  assert.equal(mute.props['aria-label'], 'Mute');
+  mute.props.onClick();
+  assert.equal(video.muted, true);
+  props.onVolumeChange(event);
   assertDialogueLine(renderPlayer().props.children[1], true);
   tickAt(9.6);
+  tickAt(12.5);
+  assert.equal(getDialogueBoxes(renderPlayer().props.children[1])[0].props.children, cues[0].text);
   tickAt(14);
   tickAt(21);
+  assertDialogueText(cues[1].text, 'I’d be tempted');
+  tickAt(22.93);
+  assertDialogueText(cues[1].text, 'How');
   props.onSeeking();
   assert.equal(frames.size, 0);
-  assertDialogueLine(renderPlayer().props.children[1], false);
+  assertDialogueLine(renderPlayer().props.children[1], true);
   video.currentTime = 26;
   props.onSeeked(event);
   assertDialogueLine(renderPlayer().props.children[1], true);
   props.onWaiting();
-  assertDialogueLine(renderPlayer().props.children[1], false);
+  const [, waitingProfiles] = renderPlayer().props.children;
+  assertDialogueLine(waitingProfiles, true);
+  assertDialogueText('What’d you do when that', cues[3].text, waitingProfiles);
   video.currentTime = 32;
   props.onPlaying(event);
-  video.paused = true;
-  props.onPause(event);
-  assert.equal(shown.text, 'and I’ve been investing for');
+  getControls()[0].props.onClick();
+  assert.equal(frames.size, 0);
+  assert.equal(getControls()[0].props['aria-label'], 'Play');
   const [, pausedProfiles] = renderPlayer().props.children;
-  assertDialogueLine(pausedProfiles, false);
-  assert.ok(getDialogueBoxes(pausedProfiles).every((node) => node.props.children === ''));
+  assertDialogueLine(pausedProfiles, true);
+  assertDialogueText(cues[4].text, 'and I’ve been investing for', pausedProfiles);
   video.currentTime = 30;
   props.onSeeked(event);
-  assert.equal(shown.text, 'I’m spread across');
+  assertDialogueText(cues[4].text, 'I’m spread across');
   assert.equal(frames.size, 0);
-  video.paused = false;
-  video.currentTime = 37;
-  props.onPlaying(event);
+  getControls()[0].props.onClick();
+  assert.equal(getControls()[0].props['aria-label'], 'Pause');
+  tickAt(37);
+  assertDialogueText('Thanks for talking', cues[7].text);
+  video.currentTime = video.duration;
+  video.ended = true;
   props.onEnded(event);
-  assertDialogueLine(renderPlayer().props.children[1], false);
-  assert.deepEqual(states, ['My', 'My investment', 'Now, now I’m wondering', 'I’d be tempted',
-    'What’d you do when that', 'and I’ve been investing for', 'I’m spread across', 'Thanks for talking', null]);
-  video.currentTime = 37.6;
-  props.onPlaying(event);
+  const [, endedProfiles] = renderPlayer().props.children;
+  assertDialogueLine(endedProfiles, true);
+  assertDialogueText(cues[8].text, cues[7].text, endedProfiles);
+  getControls()[0].props.onClick();
+  assert.equal(video.currentTime, 0);
+  assertDialogueText('', '');
+  tickAt(9.6);
   dispose();
   assert.equal(frames.size, 0);
   const updated = renderPlayer();
   const [, profiles] = updated.props.children;
   assertDialogueLine(profiles, true);
   const [poster, reply] = getDialogueBoxes(profiles);
-  assert.equal(poster.props.children, cues[8].text);
+  assert.equal(poster.props.children, 'My investment');
   assert.equal(reply.props.children, '');
+  const uncuedProfiles = renderPlayer(titles, undefined, []).props.children[1];
+  assertDialogueLine(uncuedProfiles, false);
+  assert.ok(getDialogueSlots(uncuedProfiles).every((slot) => slot.props.children[0].length === 0));
 });

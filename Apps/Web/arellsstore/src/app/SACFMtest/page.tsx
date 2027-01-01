@@ -19,12 +19,12 @@ export default async function SacfmTestPage() {
   return (
     <main className={styles.page}>
       {entries.length === 0 && <p className={styles.empty}>No videos yet.</p>}
-      {entries.map(({ video: { id, poster, responder, videoUrl, revision, finishing }, profiles }) => (
+      {entries.map(({ video: { id, poster, responder, videoUrl, revision, dialogueCues, finishing }, profiles }) => (
         <article key={id} className={styles.card}>
           <ConversationPlayer key={revision} videoUrl={videoUrl} pictureScale={sacfmPictureScale(id, revision)}
             poster={{ ...poster, changePercent: profiles.poster.changePercent }}
             responder={{ ...responder, changePercent: profiles.responder.changePercent }}
-            postedAt={profiles.poster.createdAt} now={now} cues={sacfmDialogueCues(id, revision)}
+            postedAt={profiles.poster.createdAt} now={now} cues={sacfmDialogueCues(id, revision, dialogueCues)}
             titles={sacfmTitleCards(finishing?.titleCards, revision)}
           />
         </article>

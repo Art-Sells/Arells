@@ -7,6 +7,7 @@ const FPS = 24;
 const FADE = 2;
 const HOLD = 0.5;
 const INTRO = FADE + HOLD + FADE;
+const SEASON_ONE_MUSIC_SECONDS = INTRO + FADE;
 const SAMPLE_RATE = 48000;
 const MIX_GAIN_DB = 13;
 const PEAK_LIMIT = 0.7943; // -2 dBFS leaves headroom for AAC overshoot.
@@ -36,19 +37,22 @@ async function finishSacfmVideo(video, soundtrack) {
   const fadeFrames = FADE * FPS;
   if (sceneFrames < fadeFrames * 2 + 1) throw new Error('The scene is too short for both fades.');
   const end = INTRO + sceneFrames / FPS;
+  const fadeOutFrame = sceneFrames - 1 - fadeFrames;
+  const fadeOutStart = INTRO + fadeOutFrame / FPS;
   const audioFormat = `aformat=sample_rates=${SAMPLE_RATE}:channel_layouts=stereo`;
   const graph = [
     '[1:v]format=yuv420p,setsar=1[intro]',
     `[0:v]setpts=PTS-STARTPTS,fps=${FPS},scale=${WIDTH}:${HEIGHT},setsar=1,format=yuv420p,` +
       `trim=end_frame=${sceneFrames},fade=t=in:n=${fadeFrames},` +
-      `fade=t=out:s=${sceneFrames - 1 - fadeFrames}:n=${fadeFrames}[scene]`,
+      `fade=t=out:s=${fadeOutFrame}:n=${fadeFrames}[scene]`,
     '[intro][scene]concat=n=2:v=1:a=0[picture]',
     `[0:a]${audioFormat},asetpts=PTS-STARTPTS,adelay=${INTRO * 1000}:all=1,` +
       `apad=whole_dur=${end.toFixed(7)},atrim=duration=${end.toFixed(7)}[speech]`,
-    `[2:a]${audioFormat},asetpts=PTS-STARTPTS,atrim=duration=${INTRO + FADE},` +
+    `[2:a]${audioFormat},asetpts=PTS-STARTPTS,atrim=duration=${SEASON_ONE_MUSIC_SECONDS},` +
       `afade=t=in:d=${FADE},afade=t=out:st=${INTRO}:d=${FADE},volume=0.52[music]`,
     `[speech][music]amix=inputs=2:duration=first:normalize=0,volume=${MIX_GAIN_DB}dB,` +
-      `alimiter=limit=${PEAK_LIMIT}:level=0:latency=1[sound]`,
+      `alimiter=limit=${PEAK_LIMIT}:level=0:latency=1,` +
+      `afade=t=out:st=${fadeOutStart.toFixed(7)}:d=${FADE}:curve=qsin[sound]`,
   ].join(';');
 
   const inputs = [
@@ -59,7 +63,8 @@ async function finishSacfmVideo(video, soundtrack) {
   const child = spawn('ffmpeg', [
     '-hide_banner', '-v', 'error', '-xerror', ...inputs, '-filter_complex', graph,
     '-map', '[picture]', '-map', '[sound]', '-c:v', 'libx264', '-preset', 'fast', '-crf', '19', '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac', '-b:a', '160k', '-movflags', '+empty_moov+default_base_moof+frag_keyframe', '-f', 'mp4', 'pipe:1',
+    // Let the MP4 carry the AAC priming edit so byte-range playback uses the same clock as a pipe.
+    '-c:a', 'aac', '-b:a', '160k', '-movflags', '+delay_moov+default_base_moof+frag_keyframe', '-f', 'mp4', 'pipe:1',
   ], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'], timeout: 120_000 });
 
   const chunks = [];
@@ -85,7 +90,7 @@ async function finishSacfmVideo(video, soundtrack) {
   }
   // Keep the existing metadata keys so older page builds can read the same S3 cut.
   const titleCards = { ...seasonOneTitle, fadeSeconds: FADE, holdSeconds: HOLD };
-  return { video: await output, duration: end, titleCards, audioGainDb: MIX_GAIN_DB };
+  return { video: await output, duration: end, introSeconds: INTRO, titleCards, audioGainDb: MIX_GAIN_DB };
 }
 
-module.exports = { finishSacfmVideo, inspectVideo };
+module.exports = { finishSacfmVideo, inspectVideo, SEASON_ONE_MUSIC_SECONDS };

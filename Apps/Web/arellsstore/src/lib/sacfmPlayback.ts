@@ -2,6 +2,10 @@ import seasonOneTitle from './sacfmSeasonOneTitle.json';
 
 const PREVIEW_ID = 'fa9c5148de48554b2e7f88524ff80b37';
 const SEASON_ONE_REVISION = 'phone-conversation-v5-season-one-score-v1';
+const PADDED_PREVIEW_REVISIONS = new Set([
+  SEASON_ONE_REVISION,
+  'phone-conversation-v13-seedance-join-v1-season-one-score-v1',
+]);
 
 export type SpeakerRole = 'poster' | 'responder';
 export type DialogueCue = Readonly<{
@@ -24,8 +28,8 @@ export function titleOpacity(cards: TitleCards, index: 0 | 1, time: number) {
 }
 
 export function sacfmPictureScale(id: string, revision?: string): number | undefined {
-  if (id !== PREVIEW_ID || revision !== SEASON_ONE_REVISION) return undefined;
-  // The 864px render contains up to 10px of embedded black padding at each side.
+  if (id !== PREVIEW_ID || !revision || !PADDED_PREVIEW_REVISIONS.has(revision)) return undefined;
+  // Both 864px cuts have up to 10px of baked-in side padding. The CSS bleed only covers layout gaps.
   return 864 / (864 - 2 * 10);
 }
 
@@ -66,22 +70,52 @@ const SEASON_ONE_CUES = PREVIEW_CUES.map(({ start, end, wordStarts, ...cue }, in
     : { ...cue, start: shiftToSeasonOne(start), end: shiftToSeasonOne(end), wordStarts: wordStarts.map(shiftToSeasonOne) },
 );
 
-/** Cues are cut-specific: never show the wrong speaker for an unreviewed video. */
-export function sacfmDialogueCues(id: string, revision?: string): readonly DialogueCue[] {
+/** Review the timing against the finished cut, not the requested shot times. */
+export function validSacfmDialogueCues(input: unknown, duration = Infinity): input is readonly DialogueCue[] {
+  if (!Array.isArray(input) || !input.length) return false;
+  let endOfPreviousCue = 0;
+  const speakers = new Set<SpeakerRole>();
+  for (const cue of input) {
+    if (!cue || (cue.speaker !== 'poster' && cue.speaker !== 'responder') ||
+        typeof cue.text !== 'string' || !cue.text.trim() || cue.text !== cue.text.trim() ||
+        !Number.isFinite(cue.start) || !Number.isFinite(cue.end) ||
+        cue.start < endOfPreviousCue || cue.end <= cue.start || cue.end > duration ||
+        !Array.isArray(cue.wordStarts) || cue.wordStarts.length !== cue.text.split(' ').length ||
+        !cue.wordStarts.every((time: number, index: number) => Number.isFinite(time) &&
+          time >= cue.start && time < cue.end && (index === 0 || time > cue.wordStarts[index - 1]))) return false;
+    endOfPreviousCue = cue.end;
+    speakers.add(cue.speaker);
+  }
+  return speakers.size === 2;
+}
+
+/** Cues are cut-specific: prefer timing stored with the video, then the original reviewed previews. */
+export function sacfmDialogueCues(id: string, revision?: string, reviewed?: unknown): readonly DialogueCue[] {
+  if (revision && validSacfmDialogueCues(reviewed)) return reviewed;
   if (id !== PREVIEW_ID || !revision) return [];
   if (revision === SEASON_ONE_REVISION) return SEASON_ONE_CUES;
   return ORIGINAL_PREVIEW_REVISIONS.has(revision) ? PREVIEW_CUES : [];
+}
+
+export function offsetSacfmDialogueCues(cues: readonly DialogueCue[], seconds: number): readonly DialogueCue[] {
+  const shift = (time: number) => Math.round((time + seconds) * 1000) / 1000;
+  return cues.map(({ start, end, wordStarts, ...cue }) => ({
+    ...cue, start: shift(start), end: shift(end), wordStarts: wordStarts.map(shift),
+  }));
 }
 
 export function dialogueAt(cues: readonly DialogueCue[], currentTime: number): DialogueCue | null {
   return cues.find(({ start, end }) => start <= currentTime && currentTime < end) ?? null;
 }
 
-export function visibleDialogueAt(cues: readonly DialogueCue[], currentTime: number): VisibleDialogue | null {
-  const cue = dialogueAt(cues, currentTime);
-  if (!cue) return null;
-  const nextWord = cue.wordStarts.findIndex((start) => start > currentTime);
-  if (nextWord === 0) return null;
-  const text = nextWord < 0 ? cue.text : cue.text.split(' ').slice(0, nextWord).join(' ');
-  return { speaker: cue.speaker, text };
+export function visibleDialogueAt(cues: readonly DialogueCue[], currentTime: number, role?: SpeakerRole): VisibleDialogue | null {
+  // Hold the most recent line until the first spoken word of its replacement.
+  for (let index = cues.length - 1; index >= 0; index--) {
+    const { speaker, text, wordStarts } = cues[index];
+    if ((!role || speaker === role) && wordStarts[0] <= currentTime) {
+      const nextWord = wordStarts.findIndex((start) => start > currentTime);
+      return { speaker, text: nextWord < 0 ? text : text.split(' ').slice(0, nextWord).join(' ') };
+    }
+  }
+  return null;
 }

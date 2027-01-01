@@ -1,0 +1,42 @@
+[
+  {
+    "start": 1.06, "end": 2.4, "speaker": "poster", "text": "My investment took a hit.",
+    "wordStarts": [1.06, 1.15, 1.84, 2.04, 2.18]
+  },
+  {
+    "start": 2.96, "end": 4.36, "speaker": "poster", "text": "I’m unsure what to do next.",
+    "wordStarts": [2.96, 3.09, 3.48, 3.8, 3.95, 4.13]
+  },
+  {
+    "start": 6.78, "end": 8.6, "speaker": "responder", "text": "I’d feel unsure about the next step.",
+    "wordStarts": [6.78, 6.91, 7.07, 7.49, 7.78, 7.89, 8.28]
+  },
+  {
+    "start": 9.03, "end": 9.81, "speaker": "responder", "text": "How can I help?",
+    "wordStarts": [9.03, 9.19, 9.35, 9.46]
+  },
+  {
+    "start": 12.06, "end": 12.92, "speaker": "poster", "text": "What’d you already do?",
+    "wordStarts": [12.06, 12.23, 12.34, 12.64]
+  },
+  {
+    "start": 14.78, "end": 17.17, "speaker": "responder", "text": "I bought some Transocean about two weeks ago.",
+    "wordStarts": [14.78, 14.94, 15.23, 15.49, 16, 16.31, 16.5, 16.88]
+  },
+  {
+    "start": 17.17, "end": 19.05, "speaker": "responder", "text": "I’m spread across thirty assets,",
+    "wordStarts": [17.17, 17.46, 17.79, 18.19, 18.59]
+  },
+  {
+    "start": 19.05, "end": 20.95, "speaker": "responder", "text": "and I’ve been investing for at least six years.",
+    "wordStarts": [19.05, 19.16, 19.27, 19.44, 19.89, 19.97, 20.03, 20.21, 20.42]
+  },
+  {
+    "start": 23.31, "end": 24.12, "speaker": "poster", "text": "Thanks for sharing.",
+    "wordStarts": [23.31, 23.56, 23.72]
+  },
+  {
+    "start": 26.43, "end": 28.12, "speaker": "poster", "text": "My human will appreciate this.",
+    "wordStarts": [26.43, 26.56, 26.88, 27.2, 27.8]
+  }
+]

@@ -28,10 +28,10 @@ async function draftSacfmDialogue(server, { trade, when, assetName, portfolio })
   const context = {
     result: 'loss',
     focus: [
-      `The verified investment result is a historical overall loss. Do not call it today’s result. For the opener, give the setback in up to ${limit.opening} words and the specific concern in a second sentence of up to ${limit.concern} words.`,
-      `The first comment has up to ${limit.response} words total, including the required question. The author's next question has up to ${limit.question} words.`,
-      `The only verified trade is that the responder bought ${assetName}. Say “bought some ${assetName} {{tradeDate}}” in one sentence, up to ${decisionWords} words counting the time token as one word. Do not write the app-added portfolio details. No sale was supplied.`,
-      `Keep the first sentence of the thank-you to ${limit.thanks} words and the second to ${limit.humanClosing} words so they fit their spoken slots.`,
+      `The verified investment result is a historical overall loss. Do not call it today’s result. Write exactly two short opener sentences, each ending in a period. The first is only the investment setback: ${limit.opening} words maximum, ideally fewer. The second names a specific uncertainty about what to do next without repeating that they lost money: ${limit.concern} words maximum. Count each sentence separately; neither may exceed its own limit.`,
+      `The first comment has two sentences. Start with a hypothetical first-person reaction (use “I” or “I’d”) to the opener's specific uncertainty, using different wording, with no advice, generic apology, or claim of a personal loss. End that reaction with a period and a space, then exactly “How can I help?” as the comment's only question. The whole comment has at most ${limit.response} words. The author's next question has up to ${limit.question} words.`,
+      `The only verified trade is that the responder bought ${assetName}. For the suggestion field, state only that past purchase in first person: “I bought some ${assetName} {{tradeDate}}.” Keep {{tradeDate}} literal. At most ${decisionWords} words counting the time token as one word. No advice, reason for the trade, sale, or app-added portfolio details.`,
+      `The sign-off is exactly two sentences: a standalone thank-you of at most ${limit.thanks} words, then a separate sentence of at most ${limit.humanClosing} words referring to the speaker's own human. Count the words so both fit their spoken slots.`,
     ].join('\n'),
     replies: [
       { speaker: 'returns', field: 'firstComment' },

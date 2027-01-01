@@ -23,6 +23,7 @@ test('SACFM uses one 4.5-second title card and fades the music away as the scene
     '-c:a', 'flac', '-f', 'flac', 'pipe:1',
   ]);
   const mixed = await finishSacfmVideo(source, music);
+  assert.equal(mixed.introSeconds, 4.5);
   const probe = inspectVideo(mixed.video);
   assert.equal(probe.picture.codec_name, 'h264');
   assert.equal(probe.sound.codec_name, 'aac');
@@ -82,6 +83,12 @@ test('SACFM uses one 4.5-second title card and fades the music away as the scene
   for (const center of [6.7, 8, 13, 20, 27, 32]) {
     assert.ok(level(440, center) < .02, `music must not return at ${center}s`);
   }
-  assert.ok(tone(1100, 4.1, 4.3) < 1 && tone(1100, 4.6, 4.8) > 500 && tone(1100, 32, 32.2) > 500,
-    'source sound starts with the moving picture and continues through the fade-out');
+  assert.ok(tone(1100, 4.1, 4.3) < 1 && tone(1100, 4.6, 4.8) > 500,
+    'source sound starts with the moving picture');
+  const fullSpeech = tone(1100, 30.1, 30.3);
+  assert.ok(tone(1100, 30.3, 30.4) / fullSpeech > .98, 'audio keeps its level until the picture fade');
+  const fadeMidpoint = 32.5 - 1 / 24 - 1;
+  assert.ok(Math.abs(tone(1100, fadeMidpoint - .05, fadeMidpoint + .05) / fullSpeech - Math.SQRT1_2) < .04,
+    'audio is fading halfway through the two-second picture fade');
+  assert.ok(tone(1100, 32.43, 32.46) / fullSpeech < .035, 'audio reaches silence as the picture goes black');
 });
