@@ -25,31 +25,31 @@ const titles = { date: ['Wednesday', '12/30/26'], time: '11:52pm', fadeSeconds: 
 const publishedTitle = { date: ['SEASON ONE'], time: '', fadeSeconds: 2, holdSeconds: .5 };
 const seasonTitle = playback.sacfmTitleCards(publishedTitle, seasonRevision);
 
-test('the video age is relative for 24 hours, then shows the UTC date and adds the year at the anniversary', () => {
+test('video and feed dates show a short year after the UTC calendar year changes', () => {
   const { postAge } = load('components/Home/LiveAgentFeed.tsx');
   const postedAt = '2026-10-25T23:59:00Z';
   const start = Date.parse(postedAt);
-  const anniversary = Date.parse('2027-10-25T23:59:00Z');
   for (const [minutes, expected] of [[0, 'now'], [.5, 'now'], [1, '1min ago'], [2, '2mins ago'], [60, '1hr ago'],
     [240, '4hrs ago'], [1439, '23hrs ago'], [1440, 'Oct 25'], [7 * 1440, 'Oct 25']]) {
     assert.equal(postAge(postedAt, start + minutes * 60_000, 'video'), expected);
   }
-  assert.equal(postAge(postedAt, anniversary - 1, 'video'), 'Oct 25');
-  assert.equal(postAge(postedAt, anniversary, 'video'), 'Oct 25, ’26');
-
-  const leapDay = '2024-02-29T12:00:00Z';
-  const leapAnniversary = Date.parse('2025-02-28T12:00:00Z');
-  assert.equal(postAge(leapDay, leapAnniversary - 1, 'video'), 'Feb 29');
-  assert.equal(postAge(leapDay, leapAnniversary, 'video'), 'Feb 29, ’24');
-
-  // Feeds keep compact labels for the first day and use the same date cutoffs as video.
+  const sample = '2026-12-30T23:52:50.211Z';
+  const newYear = Date.parse('2027-01-01T00:00:00Z');
+  for (const format of ['video', 'feed']) {
+    assert.equal(postAge(sample, newYear - 1, format), 'Dec 30');
+    assert.equal(postAge(sample, newYear, format), 'Dec 30, 26');
+    assert.equal(postAge('2024-02-29T12:00:00Z', newYear, format), 'Feb 29, 24');
+  }
+  // The relative first day still applies across midnight. Notifications keep their existing format.
+  const yesterday = '2026-12-31T23:00:00Z';
+  assert.equal(postAge(yesterday, newYear, 'video'), '1hr ago');
+  assert.equal(postAge(yesterday, newYear, 'feed'), '1hr');
+  assert.equal(postAge(yesterday, Date.parse('2027-01-01T23:00:00Z'), 'video'), 'Dec 31, 26');
   assert.equal(postAge(postedAt, start + 60_000), '1m');
   assert.equal(postAge(postedAt, start + 240 * 60_000), '4hr');
   assert.equal(postAge(postedAt, start + 24 * 3_600_000 - 1), '23hr');
   assert.equal(postAge(postedAt, start + 24 * 3_600_000), 'Oct 25');
-  assert.equal(postAge(postedAt, anniversary - 1), 'Oct 25');
-  assert.equal(postAge(postedAt, anniversary), 'Oct 25, ’26');
-  assert.equal(postAge(postedAt, start + 7 * 24 * 3_600_000, 'notification'), '7d');
+  assert.equal(postAge(sample, newYear, 'notification'), '1d');
 });
 
 test('date and time fade in sequence on the media clock without overlapping', () => {
@@ -189,6 +189,164 @@ test('adding the Season One intro shifts the repaired cut’s dialogue and keeps
   assert.equal(playback.visibleDialogueAt(cues, 31.1).text, 'My human');
 });
 
+test('Home preview loads only the pinned finished episode and leaves production alone', async () => {
+  const cut = 'phone-conversation-v13-seedance-join-v1';
+  const revision = `${cut}-season-one-score-v1`;
+  const videoUrl = 'https://example.invalid/video.mp4';
+  const episode = {
+    id, revision, videoUrl, poster: { name: 'Poster' }, responder: { name: 'Responder' },
+    qualityUrls: { 240: 'https://example.invalid/240p.mp4', 480: 'https://example.invalid/480p.mp4' },
+    dialogueCues: playback.offsetSacfmDialogueCues(require(`./sacfm-cues/${cut}.json`), 4.5),
+    finishing: { titleCards: publishedTitle },
+  };
+  const postedAt = '2026-12-30T20:00:00Z';
+  const env = { NODE_ENV: 'production' };
+  const element = (type, props) => ({ type, props });
+  let lookups = 0;
+  let reply = episode;
+  const { default: Featured } = load('app/SACFMtest/FeaturedSacfm.tsx', {
+    'react/jsx-runtime': { jsx: element },
+    '../../lib/sacfmPlayback': playback,
+    '../../lib/server/sacfm': {
+      readSacfmVideo: async (requestedId) => {
+        assert.equal(requestedId, id);
+        lookups++;
+        if (reply instanceof Error) throw reply;
+        return reply;
+      },
+      readSacfmProfileDetails: async () => ({
+        poster: { createdAt: postedAt, changePercent: -3 }, responder: { changePercent: 5 },
+      }),
+    },
+    './ConversationPlayer': 'player',
+    './page.module.css': { card: 'card', feedCard: 'feedCard' },
+  }, { process: { env } });
+  assert.equal(await Featured(), null);
+  assert.equal(lookups, 0);
+  env.NODE_ENV = 'development';
+  const card = await Featured();
+  assert.equal(card.type, 'article');
+  const player = card.props.children;
+  assert.equal(player.type, 'player');
+  assert.equal(player.props.videoUrl, videoUrl);
+  assert.equal(player.props.qualityUrls, episode.qualityUrls);
+  assert.equal(player.props.titles.date[0], 'SEASON ONE');
+  assert.equal(player.props.cues, episode.dialogueCues);
+  assert.equal(player.props.postedAt, postedAt);
+  assert.equal(player.props.poster.changePercent, -3);
+  assert.equal(player.props.responder.changePercent, 5);
+  assert.equal(player.props.playWhenVisible, true);
+  for (reply of [null, new Error('unavailable'), { ...episode, revision: cut }, { ...episode, dialogueCues: [] }]) {
+    assert.equal(await Featured(), null);
+  }
+});
+
+test('only renditions matching the currently published cut and mix are offered', async () => {
+  const version = 'a'.repeat(64);
+  let manifest = { version, revision, audioMix: 'end-audio-fade-v1' };
+  const metadata = { id, revision, createdAt: '2026-12-30T20:00:00Z', lines: [], finishing: { audioMix: manifest.audioMix } };
+  const { readSacfmVideo } = load('lib/server/sacfm.ts', {
+    './awsS3': {
+      getServerS3: () => ({ getObject: ({ Key }) => ({ promise: async () => {
+        if (Key.endsWith('/conversation.json')) return { Body: JSON.stringify(metadata) };
+        assert.ok(Key.endsWith('/playback.json'));
+        if (!manifest) throw new Error('Missing rendition manifest');
+        return { Body: JSON.stringify(manifest) };
+      } }) }),
+      getServerS3SignedGetUrl: ({ key }) => key,
+    },
+    './s3Bucket': { s3BucketNameOrThrow: () => 'test' },
+  });
+  const episode = await readSacfmVideo(id);
+  assert.equal(episode.qualityUrls[240], `ACF/SACFM/${id}/playback/${version}/240p.mp4`);
+  assert.equal(episode.qualityUrls[480], `ACF/SACFM/${id}/playback/${version}/480p.mp4`);
+  for (manifest of [null, { version: '../bad', revision, audioMix: metadata.finishing.audioMix },
+    { version, revision: seasonRevision, audioMix: metadata.finishing.audioMix },
+    { version, revision, audioMix: null }]) {
+    const legacy = await readSacfmVideo(id);
+    assert.equal(legacy.qualityUrls, undefined);
+    assert.equal(legacy.videoUrl, `ACF/SACFM/${id}/video.mp4`);
+  }
+});
+
+test('feed autoplay pauses off-screen or in a hidden tab, resumes in place and respects manual pause', () => {
+  const effects = [];
+  let intersection;
+  let observed;
+  let visibilityChange;
+  const document = {
+    hidden: false,
+    addEventListener(type, callback) { assert.equal(type, 'visibilitychange'); visibilityChange = callback; },
+    removeEventListener(type, callback) { assert.equal(type, 'visibilitychange'); assert.equal(visibilityChange, callback); visibilityChange = null; },
+  };
+  const element = (type, props) => ({ type, props });
+  const { default: Player } = load('app/SACFMtest/ConversationPlayer.tsx', {
+    react: {
+      useState: (initial) => [initial, () => {}],
+      useRef: (initial) => ({ current: initial }),
+      useEffect: (mount) => effects.push(mount),
+    },
+    'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'fragment' },
+    '../../components/Home/LiveAgentFeed': { Avatar: 'avatar', FeedAge: 'age', FeedPerformanceBadge: 'badge', NameLink: 'name' },
+    '../../lib/sacfmPlayback': playback,
+    './page.module.css': {},
+  }, {
+    document,
+    IntersectionObserver: class {
+      constructor(callback) { intersection = callback; }
+      observe(node) { observed = node; }
+      disconnect() { observed = null; }
+    },
+  });
+  const player = Player({ poster: { name: 'Poster' }, responder: { name: 'Responder' }, cues: [], playWhenVisible: true });
+  const [frameBox, controls] = player.props.children[0].props.children;
+  const { props } = frameBox.props.children[0];
+  assert.equal(props.autoPlay, false);
+  assert.equal(props.loop, true);
+  const video = {
+    paused: true, muted: props.muted, currentTime: 0,
+    async play() { this.paused = false; },
+    pause() { this.paused = true; },
+  };
+  const frame = {};
+  props.ref.current = video;
+  frameBox.props.ref.current = frame;
+  const cleanup = effects.map((mount) => mount());
+  const show = (isIntersecting) => intersection([{ isIntersecting }]);
+  assert.equal(observed, frame);
+  assert.equal(video.paused, true);
+  show(true);
+  assert.equal(video.paused, false);
+  assert.equal(video.muted, true);
+  video.muted = false;
+  video.currentTime = 8.5;
+  show(false);
+  assert.equal(video.paused, true);
+  show(true);
+  assert.equal(video.paused, false);
+  assert.equal(video.currentTime, 8.5);
+  assert.equal(video.muted, false);
+  document.hidden = true;
+  visibilityChange();
+  assert.equal(video.paused, true);
+  document.hidden = false;
+  visibilityChange();
+  assert.equal(video.paused, false);
+  const toggle = controls.props.children[0].props.onClick;
+  toggle();
+  show(false);
+  show(true);
+  assert.equal(video.paused, true);
+  toggle();
+  assert.equal(video.paused, false);
+  cleanup.forEach((dispose) => dispose?.());
+  assert.equal(video.paused, true);
+  assert.equal(observed, null);
+  assert.equal(visibilityChange, null);
+  show(true);
+  assert.equal(video.paused, true);
+});
+
 test('dialogue follows the player and uses invisible phrases to reserve space as words appear', () => {
   const stateValues = [];
   const refs = [];
@@ -219,10 +377,10 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
     cancelAnimationFrame: (key) => frames.delete(key),
   });
   const postedAt = '2026-12-30T20:00:00Z';
-  const renderPlayer = (titleCards = titles, pictureScale, playerCues = cues) => {
+  const renderPlayer = (titleCards = titles, pictureScale, playerCues = cues, qualityUrls) => {
     refIndex = 0;
     stateIndex = 0;
-    return Player({ poster: { name: 'Poster' }, responder: { name: 'Reply' }, cues: playerCues, titles: titleCards, postedAt, pictureScale });
+    return Player({ poster: { name: 'Poster' }, responder: { name: 'Reply' }, cues: playerCues, titles: titleCards, postedAt, pictureScale, qualityUrls });
   };
   const scale = playback.sacfmPictureScale(id, seasonRevision);
   const [seasonVideo, seasonOverlay] = renderPlayer(seasonTitle, scale).props.children[0].props.children[0].props.children;
@@ -268,6 +426,7 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
   assert.equal(props.controls, undefined);
   assert.equal(props.style, undefined);
   assert.equal(props.autoPlay, true);
+  assert.equal(props.loop, true);
   assert.equal(props.muted, true);
   assert.equal(props.playsInline, true);
   assert.equal(props.disablePictureInPicture, true);
@@ -333,7 +492,7 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
   assertDialogueText(cues[1].text, 'I’d be tempted');
   tickAt(22.93);
   assertDialogueText(cues[1].text, 'How');
-  props.onSeeking();
+  props.onSeeking(event);
   assert.equal(frames.size, 0);
   assertDialogueLine(renderPlayer().props.children[1], true);
   video.currentTime = 26;
@@ -359,15 +518,24 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
   assert.equal(getControls()[0].props['aria-label'], 'Pause');
   tickAt(37);
   assertDialogueText('Thanks for talking', cues[7].text);
-  video.currentTime = video.duration;
-  video.ended = true;
-  props.onEnded(event);
-  const [, endedProfiles] = renderPlayer().props.children;
-  assertDialogueLine(endedProfiles, true);
-  assertDialogueText(cues[8].text, cues[7].text, endedProfiles);
-  getControls()[0].props.onClick();
-  assert.equal(video.currentTime, 0);
+  tickAt(video.duration - .01);
+  assertDialogueText(cues[8].text, cues[7].text);
+  getControls()[3].props.onClick();
+  props.onVolumeChange(event);
+  // Browsers implement native looping as a seek to the beginning without pausing.
+  video.currentTime = 0;
+  video.seeking = true;
+  props.onSeeking(event);
+  assert.equal(frames.size, 0);
+  assert.equal(getControls()[0].props['aria-label'], 'Pause');
+  assert.equal(getControls()[1].props.style['--seek-progress'], '0%');
+  assert.equal(getControls()[3].props['aria-label'], 'Mute');
+  assert.equal(video.muted, false);
   assertDialogueText('', '');
+  video.seeking = false;
+  props.onSeeked(event);
+  tickAt(.5);
+  assert.equal(cards[0].props.ref.current.style.opacity, '0.25');
   tickAt(9.6);
   dispose();
   assert.equal(frames.size, 0);
@@ -380,4 +548,29 @@ test('dialogue follows the player and uses invisible phrases to reserve space as
   const uncuedProfiles = renderPlayer(titles, undefined, []).props.children[1];
   assertDialogueLine(uncuedProfiles, false);
   assert.ok(getDialogueSlots(uncuedProfiles).every((slot) => slot.props.children[0].length === 0));
+
+  const renderQuality = () => {
+    const [frame, controls] = renderPlayer(titles, undefined, cues, { 240: '240p.mp4', 480: '480p.mp4' }).props.children[0].props.children;
+    return [frame.props.children[0].props, controls.props.children];
+  };
+  let [media, qualityControls] = renderQuality();
+  assert.equal(media.src, '240p.mp4');
+  assert.equal(media.preload, 'auto');
+  assert.equal(qualityControls[2].props.children[0].type, 'svg', 'the quality icon replaces the runtime display');
+  const position = video.currentTime;
+  for (const [quality, paused] of [[480, false], [240, true]]) {
+    if (paused) qualityControls[0].props.onClick();
+    const select = qualityControls[2].props.children[1];
+    assert.equal(select.props['aria-label'], 'Video quality');
+    select.props.onChange({ currentTarget: { value: String(quality) } });
+    [media, qualityControls] = renderQuality();
+    assert.equal(media.src, `${quality}p.mp4`);
+    assert.equal(media.muted, false);
+    video.currentTime = 0;
+    video.paused = true; // Loading a new source pauses the media element and resets its clock.
+    media.onLoadedMetadata(event);
+    assert.equal(video.currentTime, position);
+    assert.equal(video.paused, paused);
+  }
+  dispose();
 });

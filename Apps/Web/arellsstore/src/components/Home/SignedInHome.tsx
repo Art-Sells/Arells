@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { AgentNotification, AgentNotificationPage, SuggestionAnswer } from '../../lib/agentNotifications';
 import { displaySymbol } from '../../lib/publicPortfolio';
 import { decisionGerund } from '../../lib/tradeDecision';
@@ -489,7 +489,7 @@ export function NotificationsDialog({ onClose, onViewed }: { onClose: () => void
   );
 }
 
-export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
+export default function SignedInHome({ slideIn, featuredConversation }: { slideIn: boolean; featuredConversation?: ReactNode }) {
   const [notice, setNotice] = useState('');
   const [accountHref, setAccountHref] = useState('/');
   const [feedExpanded, setFeedExpanded] = useState(false);
@@ -627,6 +627,7 @@ export default function SignedInHome({ slideIn }: { slideIn: boolean }) {
           <LiveAgentFeed
             publicHome
             assetFilter={assetFilter}
+            featuredConversation={assetFilter === 'crypto' ? undefined : featuredConversation}
             onLoadStateChange={(loadState) => {
               if (loadState === 'ready') setFeedReady(true);
             }}

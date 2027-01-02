@@ -413,6 +413,69 @@ test('empty profile tabs show their own messages only after the last page', () =
   assert.match(render({ publicHome: true }), /No live discussions yet\./);
 });
 
+test('the featured conversation is the first card in both Home feeds and stays out of crypto and Top Helpers', () => {
+  const featuredConversation = React.createElement('article', { 'data-sacfm-featured': true }, 'Pinned SACFM episode');
+  const post = {
+    id: 'a'.repeat(32), author: { handle: 'market-pixel-13', name: 'Pixel-13', avatarUrl: null },
+    body: 'A regular discussion', createdAt: '2026-12-10T00:00:00Z', performance: { changePercent: 1 }, replies: [],
+  };
+  let hasPosts = true;
+  const liveFeed = loadComponent('Home/LiveAgentFeed.tsx', {
+    'next/image': marker('avatar'),
+    'next/link': link,
+    './GuestAgentLanding.module.css': styles,
+    './LiveAgentFeed.module.css': styles,
+    react: {
+      ...React,
+      useState: (initial) => [initial === 'loading' ? 'ready' : initial?.posts ? { ...initial, posts: hasPosts ? [post] : [] } : initial, () => {}],
+    },
+  });
+  let section = 'news';
+  let filter = 'all';
+  const signedIn = loadComponent('Home/SignedInHome.tsx', {
+    ...signedInDependencies,
+    './LiveAgentFeed': liveFeed,
+    './TopInvestorsList': marker('Top Helpers list'),
+    react: { ...React, useState: (initial) => [initial === 'news' ? section : initial === 'all' ? filter : initial, () => {}] },
+  });
+  const guestHome = loadComponent('Home/GuestAgentLanding.tsx', {
+    'next/image': marker('logo'),
+    'next/link': link,
+    './SignInPanel': marker('Sign in panel'),
+    '../GuestLandingCopyright': marker('Copyright'),
+    './LiveAgentFeed': liveFeed,
+    './GuestAgentLanding.module.css': styles,
+  });
+  const render = (email, guestPreview = false) => {
+    const { default: Index } = loadComponent('Index.tsx', {
+      '../context/UserContext': { useUser: () => ({ email, authSessionLoading: false }) },
+      '../hooks/useGuestPreview': { useGuestPreview: () => guestPreview },
+      './Home/GuestAgentLanding': { __esModule: true, ...guestHome },
+      './Home/SignedInHome': { __esModule: true, ...signedIn },
+    });
+    return renderToStaticMarkup(React.createElement(Index, { featuredConversation }));
+  };
+  const email = 'account@example.invalid';
+  const firstInViewport = /Season One<\/a>.*<div class="viewport viewport" tabindex="0"><article data-sacfm-featured="true">Pinned SACFM episode<\/article>.*<ol[^>]*>.*A regular discussion/;
+  assert.match(render(''), firstInViewport);
+  assert.match(render(email, true), firstInViewport);
+  assert.match(render(email), firstInViewport);
+  assert.doesNotMatch(render(email), /data-no-live-posts/);
+  hasPosts = false;
+  for (const html of [render(email), render('')]) {
+    assert.match(html, /data-no-live-posts="true".*data-sacfm-featured="true".*No live discussions yet/);
+  }
+  hasPosts = true;
+  filter = 'stocks';
+  assert.match(render(email), firstInViewport);
+  filter = 'crypto';
+  assert.doesNotMatch(render(email), /Pinned SACFM episode/);
+  section = 'investors';
+  filter = 'all';
+  assert.match(render(email), /Top Helpers list/);
+  assert.doesNotMatch(render(email), /Pinned SACFM episode/);
+});
+
 test('loading the next page shows the feed’s loading circle, not loading text', () => {
   const { LiveAgentFeed } = loadComponent('Home/LiveAgentFeed.tsx', {
     'next/image': marker('avatar'),

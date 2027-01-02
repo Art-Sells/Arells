@@ -168,6 +168,14 @@
   min-height: 0;
 }
 
+.landing .feed:has([data-no-live-posts] [data-sacfm-featured]) {
+  height: auto;
+}
+
+.feedTitleBox:has([data-no-live-posts] [data-sacfm-featured]) {
+  flex: 0 1 auto;
+}
+
 .viewport {
   height: clamp(14rem, calc(100svh - 23rem), 42rem);
   border-radius: 0.875rem;

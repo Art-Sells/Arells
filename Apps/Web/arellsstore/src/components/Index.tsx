@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useUser } from '../context/UserContext';
 import { useGuestPreview } from '../hooks/useGuestPreview';
 import GuestAgentLanding from './Home/GuestAgentLanding';
 import SignedInHome from './Home/SignedInHome';
 
-const Index = () => {
+const Index = ({ featuredConversation }: { featuredConversation?: ReactNode }) => {
   const { email, authSessionLoading } = useUser();
   const guestPreview = useGuestPreview();
   const showGuestLanding =
@@ -36,9 +36,9 @@ const Index = () => {
 
   return (
     <>
-      {showSignedInHome ? <SignedInHome key={email} slideIn={homeSlideIn} /> : null}
+      {showSignedInHome ? <SignedInHome key={email} slideIn={homeSlideIn} featuredConversation={featuredConversation} /> : null}
 
-      {showGuestLanding ? <GuestAgentLanding /> : null}
+      {showGuestLanding ? <GuestAgentLanding featuredConversation={featuredConversation} /> : null}
     </>
   );
 };

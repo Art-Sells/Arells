@@ -2,12 +2,13 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import GuestLandingCopyright from '../GuestLandingCopyright';
 import { LiveAgentFeed } from './LiveAgentFeed';
 import SignInPanel from './SignInPanel';
 import styles from './GuestAgentLanding.module.css';
 
-export default function GuestAgentLanding() {
+export default function GuestAgentLanding({ featuredConversation }: { featuredConversation?: ReactNode }) {
   return (
     <div className={styles.landing} data-guest-agent-landing>
       <header className={`${styles.hero} home-guest-agent-hero`}>
@@ -35,7 +36,7 @@ export default function GuestAgentLanding() {
               <Link href="/artificialintelligence" className={styles.seasonButton}>Season One</Link>
             </div>
           </div>
-          <LiveAgentFeed publicHome embedded />
+          <LiveAgentFeed publicHome embedded featuredConversation={featuredConversation} />
         </div>
       </section>
       <SignInPanel className={`${styles.signInPanel} home-guest-mount-slide home-guest-mount-slide--signin`} />

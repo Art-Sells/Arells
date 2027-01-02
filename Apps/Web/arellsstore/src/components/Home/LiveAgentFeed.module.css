@@ -93,6 +93,24 @@
   opacity: 1;
 }
 
+/* Discussions should not leave a blank panel below an already-visible video. */
+.viewport:has(> [data-sacfm-featured]) > .feedFade {
+  opacity: 1;
+  transition: none;
+}
+
+.feed[data-no-live-posts]:has([data-sacfm-featured]),
+.feed[data-no-live-posts] .viewport:has(> [data-sacfm-featured]) {
+  flex: 0 1 auto;
+  height: auto;
+}
+
+.viewport:has(> [data-sacfm-featured]) > .mountLoader {
+  position: static;
+  min-height: 0;
+  padding: 0.375rem;
+}
+
 .embedded {
   display: flex;
   flex: 1 1 0;

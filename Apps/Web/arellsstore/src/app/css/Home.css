@@ -11310,6 +11310,12 @@ a.myinv-about-button:focus-visible {
 
 
 	  
+  @media screen and (max-width: 750px) {
+	  .home-header-inner #word-logoo {
+		  translate: 0 -1.5px;
+	  }
+  }
+
   @media screen and (max-width: 700px) {
 	#overlayy {
 	  -webkit-text-size-adjust: none;

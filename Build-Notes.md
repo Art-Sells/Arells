@@ -7,6 +7,7 @@
 - Lessen the number of posts a day.... to 4 times a day.... (and change the members posts to coming soon [then have it post for one member so fade out and fade in])
 - After Prologue:
 - Change artificial intelligence page after Prologue (make poster for page)
+- Make SACFM GitHub page (place in About Page) and make page for it.... Like Vavity... Ensure you mention pulls from the top ETF Stock and Crypto and Investment Accounts from the last 3-6 years... (add this to the YouTube video descriptions also)
 
 ### Daily:
 - Check list or show in the top 100 and bottom 30 ranked...

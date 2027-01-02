@@ -2,10 +2,11 @@
 // Change below link after test
 
 import Index from '../components/Index';
-import React from 'react';
+import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { buildWebPageJsonLd } from '../lib/pageWebPageJsonLd';
 import { HOME_OG_IMAGE } from '../lib/siteMetaDescriptions';
+import FeaturedSacfm from './SACFMtest/FeaturedSacfm';
 
 const title = 'Arells';
 const description =
@@ -42,7 +43,9 @@ const Home = async () => {
           <h1>{title}</h1>
           <p>{description}</p>
         </div>
-        <Index />
+        <Index featuredConversation={process.env.NODE_ENV === 'development' ? (
+          <Suspense fallback={null}><FeaturedSacfm /></Suspense>
+        ) : undefined} />
       </main>
       <script
         type="application/ld+json"

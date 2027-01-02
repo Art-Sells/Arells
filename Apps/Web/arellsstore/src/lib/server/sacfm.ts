@@ -1,6 +1,6 @@
 import type { FeedAuthor, FeedPerformance } from '../agentFeed';
 import type { DialogueCue, TitleCards } from '../sacfmPlayback';
-import { getServerS3, getServerS3SignedGetUrl } from './awsS3';
+import { getServerS3, getServerS3SignedGetUrl, isMissingS3Object } from './awsS3';
 import { readPublicSavedThread } from './publicPortfolioFeedStore';
 import { s3BucketNameOrThrow } from './s3Bucket';
 
@@ -19,11 +19,11 @@ export type SacfmConversation = {
   costCents: number;
   revision?: string;
   dialogueCues?: readonly DialogueCue[];
-  finishing?: { titleCards?: TitleCards };
+  finishing?: { titleCards?: TitleCards; audioMix?: string };
 };
-export type SacfmVideo = SacfmConversation & { videoUrl: string };
+export type SacfmVideo = SacfmConversation & { videoUrl: string; qualityUrls?: { 240: string; 480: string } };
 
-export function sacfmKey(id: string, file: 'video.mp4' | 'conversation.json'): string {
+export function sacfmKey(id: string, file: 'video.mp4' | 'conversation.json' | 'playback.json' | `playback/${string}/${240 | 480}p.mp4`): string {
   if (!POST_ID.test(id)) throw new Error('Invalid SACFM post id');
   return `${SACFM_PREFIX}${id}/${file}`;
 }
@@ -48,23 +48,45 @@ export async function readSacfmProfileDetails({ id, poster, responder, createdAt
   };
 }
 
+/** Read the published copy for a specific post, never anything in the renders directory. */
+export async function readSacfmVideo(id: string): Promise<SacfmVideo | null> {
+  const Bucket = s3BucketNameOrThrow();
+  const s3 = getServerS3();
+  try {
+    const [{ Body }, playback] = await Promise.all([
+      s3.getObject({ Bucket, Key: sacfmKey(id, 'conversation.json') }).promise(),
+      s3.getObject({ Bucket, Key: sacfmKey(id, 'playback.json') }).promise()
+        .then(({ Body }) => JSON.parse(String(Body)) as { version?: string; revision?: string | null; audioMix?: string | null })
+        .catch(() => null),
+    ]);
+    const conversation = JSON.parse(String(Body)) as SacfmConversation | null;
+    if (!conversation?.createdAt || !conversation.lines) return null;
+    const signedVideo = (file: 'video.mp4' | `playback/${string}/${240 | 480}p.mp4`) =>
+      getServerS3SignedGetUrl({ key: sacfmKey(id, file), responseContentType: 'video/mp4' });
+    const version = playback?.version;
+    const qualityUrls = typeof version === 'string' && /^[a-f0-9]{64}$/.test(version) &&
+      playback?.revision === (conversation.revision ?? null) && playback?.audioMix === (conversation.finishing?.audioMix ?? null)
+      ? { 240: signedVideo(`playback/${version}/240p.mp4`), 480: signedVideo(`playback/${version}/480p.mp4`) }
+      : undefined;
+    return {
+      ...conversation,
+      videoUrl: signedVideo('video.mp4'),
+      qualityUrls,
+    };
+  } catch (error) {
+    if (isMissingS3Object(error)) return null;
+    throw error;
+  }
+}
+
 /** Newest first. The bucket is private, so each video gets a link that lasts an hour. */
 export async function readSacfmVideos(): Promise<SacfmVideo[]> {
-  const s3 = getServerS3();
   const Bucket = s3BucketNameOrThrow();
-  const { CommonPrefixes = [] } = await s3.listObjectsV2({ Bucket, Prefix: SACFM_PREFIX, Delimiter: '/' }).promise();
+  const { CommonPrefixes = [] } = await getServerS3().listObjectsV2({ Bucket, Prefix: SACFM_PREFIX, Delimiter: '/' }).promise();
   const ids = CommonPrefixes
     .map(({ Prefix = '' }) => Prefix.slice(SACFM_PREFIX.length, -1))
     .filter((id) => POST_ID.test(id));
-  const videos = await Promise.all(ids.map(async (id) => {
-    const { Body } = await s3.getObject({ Bucket, Key: sacfmKey(id, 'conversation.json') }).promise();
-    const conversation = JSON.parse(String(Body)) as Partial<SacfmConversation>;
-    // Only finished videos have a date and lines. Skip folders another run started and left without a video.
-    if (!conversation.createdAt || !conversation.lines) return [];
-    return [{
-      ...conversation as SacfmConversation,
-      videoUrl: getServerS3SignedGetUrl({ key: sacfmKey(id, 'video.mp4'), responseContentType: 'video/mp4' }),
-    }];
-  }));
-  return videos.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, MAX_CONVERSATIONS);
+  const videos = await Promise.all(ids.map(readSacfmVideo));
+  return videos.filter((video) => video !== null)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, MAX_CONVERSATIONS);
 }

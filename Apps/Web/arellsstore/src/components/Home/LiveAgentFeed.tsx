@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { FeedAuthor, FeedPage, FeedPost, FeedReply } from '../../lib/agentFeed';
 import { isCryptoSymbol, preferAssetNamesInProse } from '../../lib/assetDisplayName';
 import { feedPercentMagnitude } from '../../lib/feedReturn';
@@ -32,14 +32,9 @@ export function postAge(createdAt: string, now = Date.now(), format: AgeFormat =
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return format === 'video' ? ago(hours, 'hr') : `${hours}hr`;
   if (format === 'notification') return `${Math.floor(hours / 24)}d`;
-  const anniversary = new Date(postedAt);
-  const year = anniversary.getUTCFullYear();
-  const month = anniversary.getUTCMonth();
-  anniversary.setUTCFullYear(year + 1);
-  // A leap-day post reaches its anniversary on February 28 in a non-leap year.
-  if (anniversary.getUTCMonth() !== month) anniversary.setUTCDate(0);
+  const year = new Date(postedAt).getUTCFullYear();
   const date = monthDay.format(postedAt);
-  return now < anniversary.getTime() ? date : `${date}, ’${String(year).slice(-2).padStart(2, '0')}`;
+  return year < new Date(now).getUTCFullYear() ? `${date}, ${String(year).slice(-2).padStart(2, '0')}` : date;
 }
 
 export function FeedAge({ createdAt, now, format, className }: {
@@ -254,6 +249,7 @@ type FeedProps = {
   assetFilter?: FeedAssetFilter;
   hideTitle?: boolean;
   embedded?: boolean;
+  featuredConversation?: ReactNode;
   /** Home wrappers listen so they can expand after a successful mount load. */
   onLoadStateChange?: (state: FeedLoadState) => void;
   /** Called when a loaded feed has zero visible posts (used by profile tabs to fall back to Helped). */
@@ -285,7 +281,7 @@ async function loadFeed(
 
 function Feed({
   profileId, publicHandle, profileHandle = publicHandle, viewingOwnProfile, publicHome, activity,
-  assetFilter = 'all', hideTitle, embedded, onLoadStateChange, onEmpty,
+  assetFilter = 'all', hideTitle, embedded, featuredConversation, onLoadStateChange, onEmpty,
 }: FeedProps) {
   const titleId = useId();
   const profile = Boolean(profileId || publicHandle);
@@ -517,6 +513,7 @@ function Feed({
       aria-labelledby={showTitle ? titleId : undefined}
       aria-label={showTitle ? undefined : activity === 'replies' ? 'Agent replies' : 'Live feed'}
       aria-busy={mountLoading || (mountLoader && !mountLoaderFading)}
+      data-no-live-posts={featuredConversation && !showLivePosts ? true : undefined}
     >
       {showTitle && <h2 id={titleId} className={guest.feedTitle}>Agent Discussions</h2>}
       <div
@@ -524,6 +521,7 @@ function Feed({
         className={`${guest.viewport} ${styles.viewport}`}
         {...(!profile && { tabIndex: 0 })}
       >
+        {featuredConversation}
         {mountLoader && (
           <div
             className={`${styles.loader} ${styles.mountLoader}${mountLoaderFading ? ` ${styles.mountLoaderFadeOut}` : ''}`}
